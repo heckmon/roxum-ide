@@ -10,7 +10,6 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:path/path.dart' as path;
 import 'package:universal_file_viewer/universal_file_viewer.dart';
 import 'package:vector_math/vector_math_64.dart' hide Colors;
-import '../ui/mdview.dart';
 import '../bloc/repo_bloc/repo_bloc.dart';
 import '../bloc/ui_bloc/ui_bloc.dart';
 import '../terminal/terminal.dart';
@@ -18,6 +17,7 @@ import '../utils/constants.dart';
 import '../utils/languages.dart';
 import '../utils/functions.dart';
 import '../utils/themes.dart';
+import 'mdview.dart';
 import 'webview.dart';
 import 'widgets.dart';
 
