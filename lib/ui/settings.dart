@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:code_forge/code_forge.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
@@ -3191,13 +3191,20 @@ int main() {
                             ),
                             child: CodeForge(
                               tabSize: tabSize,
-                              useSpaceAsTab: useSpaceAsTab,
-                              lineWrap: lineWrap,
-                              enableFolding: enableFolding,
-                              enableMinimap: false,
-                              selectionStyle: CodeSelectionStyle(
-                                selectionColor: Colors.blueAccent.withAlpha(80),
-                                cursorBubbleColor: Color(0xff007acc),
+                              codeForgeFeatures: CodeForgeFeatures(
+                                useSpaceAsTab: useSpaceAsTab,
+                                lineWrap: lineWrap,
+                                enableFolding: enableFolding,
+                                enableMinimap: false,
+                                enableGuideLines: isIndentEnabled,
+                                readOnly: true,
+                              ),
+                              codeForgeStyling: CodeForgeStyling(
+                                selectionStyle: CodeSelectionStyle(
+                                  selectionColor: Colors.blueAccent.withAlpha(80),
+                                  cursorBubbleColor: Color(0xff007acc),
+                                ),
+                                textStyle: TextStyle(fontFamily: fontFamily, fontSize: 16),
                               ),
                               key: ValueKey(CodeForgeDemoKey(
                                 theme: theme,
@@ -3208,12 +3215,9 @@ int main() {
                                 isDark: appThemeState.appTheme.isDark,
 
                               )),
-                              enableGuideLines: isIndentEnabled,
                               language: languages[7].language,
                               editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[theme],
-                              textStyle: TextStyle(fontFamily: fontFamily, fontSize: 16),
                               initialText: demoCode,
-                              readOnly: true,
                               verticalScrollPhysics: NeverScrollableScrollPhysics(),
                             ),
                           ),

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:code_forge/code_forge.dart';
@@ -591,14 +591,17 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
                   final primaryMode = widget.language.language;
 
                   return CodeForge(
-                    enableMinimap: false,
+                    codeForgeFeatures: CodeForgeFeatures(
+                      enableMinimap: false,
+                      useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
+                      lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
+                      enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
+                      enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
+                    ),
                     tabSize: (configState.codeForgeConfig['tabSize'] ?? 2) as int,
-                    useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
                     key: ValueKey('${widget.filePath.path}:${widget.language.name}'),
                     horizontalScrollController: null,
                     verticalScrollController: null,
-                    lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
-                    enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
                     language: primaryMode,
                     extraLanguages: (() {
                       if (ext == '.tsx' || ext == '.jsx' || ext == '.md') {
@@ -612,20 +615,21 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
                     })(),
                     customCodeSnippets: widget.language.customCodeSnippet,
                     filePath: widget.filePath.path,
-                    enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
-                    selectionStyle: CodeSelectionStyle(
-                      selectionColor: Colors.blueAccent.withAlpha(80),
-                      cursorBubbleColor: Colors.blue,
-                    ),
-                    matchHighlightStyle: const MatchHighlightStyle(
-                      currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
-                      otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
+                    codeForgeStyling: CodeForgeStyling(
+                      selectionStyle: CodeSelectionStyle(
+                        selectionColor: Colors.blueAccent.withAlpha(80),
+                        cursorBubbleColor: Colors.blue,
+                      ),
+                      matchedWordStyle: const MatchedWordStyle(
+                        currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
+                        otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
+                      ),
+                      textStyle: TextStyle(
+                        fontFamily: configState.codeForgeConfig['fontFamily'],
+                        fontSize: configState.fontSize,
+                      ),
                     ),
                     editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[configState.codeForgeConfig['theme']],
-                    textStyle: TextStyle(
-                      fontFamily: configState.codeForgeConfig['fontFamily'],
-                      fontSize: configState.fontSize,
-                    ),
                     controller: codeController,
                     undoController: widget.undoRedoController,
                     findController: widget.findController,

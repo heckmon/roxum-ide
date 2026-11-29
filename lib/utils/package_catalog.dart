@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'constants.dart';
 import 'languages.dart';
@@ -235,8 +235,8 @@ class PackageCatalogService {
     ),
     Extension(
       name: 'ZLS',
-      details: 'Language server for java, kotlin and swift',
-      archiveName: 'libkmplsp.so',
+      details: 'Language server for zig',
+      archiveName: 'libzls.so',
       parentName: 'zls',
       archiveSize: 19,
       url: '',

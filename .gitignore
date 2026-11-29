@@ -49,7 +49,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 /android/build
-bundletool-all-*.jar
+bundletool*.jar
 app.apks
 app-debug.apks
 .prebuilt/
