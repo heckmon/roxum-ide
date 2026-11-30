@@ -4,7 +4,7 @@ name: Translate README
 on:
   push:
     branches:
-      - main
+      - playstore-version
     paths:
       - README.md
 
