@@ -20,7 +20,6 @@ class RepoStatusLoaded extends RepoStatusState {
   final String rawOutput;
   final List<CommitNode>? commits;
 
-  /// Last graph loading error, if any. The previous [commits] are kept.
   final String? graphError;
   final String? currentBranch;
   final List<String> branches;

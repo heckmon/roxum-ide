@@ -12641,8 +12641,6 @@ const double _graphBranchOffset = 6;
 const double _graphIncomingStop = 4;
 const double _graphLaneShiftHeight = 7;
 
-/// Pass-through lanes change column at the bottom of the row, below the commit
-/// node. This is the single rule that keeps every lane shift away from nodes.
 Path _passThroughPath(double fromX, double toX, double rowHeight) {
   final shiftStart = rowHeight - _graphLaneShiftHeight;
   return Path()
@@ -12667,7 +12665,6 @@ class GitGraphPainter extends CustomPainter {
   final Color backgroundColor;
   final double maxWidth;
 
-  /// Width reserved for this row's lanes; its text starts right after them.
   final double graphWidth;
 
   GitGraphPainter({
@@ -12691,12 +12688,9 @@ class GitGraphPainter extends CustomPainter {
     final commitX = rowInfo.commitLane * laneWidth + laneWidth / 2;
     final commitY = rowHeight / 2;
 
-    // Keep the graph inside its capped lane columns; the text starts after it.
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(0, 0, graphWidth, rowHeight));
 
-    // Draw the incoming lane first so a converging branch carries its colour
-    // into the node without a T-shaped colour change on the lane.
     if (rowInfo.hasIncoming) {
       linePaint.color = _getGraphColor(rowInfo.colorIndex);
       canvas.drawLine(
@@ -12766,7 +12760,6 @@ class GitGraphPainter extends CustomPainter {
     }
   }
 
-  /// Draws the merge badge and returns the horizontal space it occupies.
   double _drawMergeBadge(Canvas canvas, double x, Color color) {
     final badgePainter = TextPainter(
       text: TextSpan(
@@ -12825,7 +12818,6 @@ class GitGraphPainter extends CustomPainter {
           paint,
         );
       }
-      // Incoming edges always converge from another lane.
       return;
     }
 
@@ -12833,35 +12825,25 @@ class GitGraphPainter extends CustomPainter {
       case GraphLineKind.passThrough:
         canvas.drawPath(_passThroughPath(fromX, toX, rowHeight), paint);
       case GraphLineKind.incoming:
-        // The edge leaves its own lane vertically, then approaches the node
-        // diagonally, so it never runs along the parent's lane.
         final direction = commitX > fromX ? 1.0 : -1.0;
         final offset = min(_graphBranchOffset, (commitX - fromX).abs() / 2);
         final path = Path()
           ..moveTo(fromX, 0)
           ..cubicTo(
-            fromX,
-            _graphBranchOffset,
-            commitX - direction * offset,
-            commitY - _graphBranchOffset,
-            commitX,
-            commitY,
+            fromX, _graphBranchOffset,
+            commitX - direction * offset + (laneWidth / 1.5), commitY - _graphBranchOffset + (laneWidth / 4),
+            commitX, commitY,
           );
         canvas.drawPath(path, paint);
       case GraphLineKind.outgoing:
-        // The edge leaves the node diagonally and bends into the parent's
-        // lane, so the branch arm never runs on top of the current lane.
         final direction = toX > fromX ? 1.0 : -1.0;
         final offset = min(_graphBranchOffset, (toX - fromX).abs() / 2);
         final path = Path()
           ..moveTo(commitX, commitY)
           ..cubicTo(
-            commitX + direction * offset,
-            commitY + _graphBranchOffset,
-            toX,
-            rowHeight - offset,
-            toX,
-            rowHeight,
+            commitX + direction * offset, commitY + _graphBranchOffset,
+            toX - (laneWidth / 4), rowHeight - offset - (laneWidth / 1.5),
+            toX, rowHeight,
           );
         canvas.drawPath(path, paint);
     }
@@ -12907,16 +12889,9 @@ class GitGraphPainter extends CustomPainter {
   }
 }
 
-/// Gap between a row's lane columns and its commit text.
 const double gitGraphTextGap = 4;
-
-/// Maximum number of lane columns rendered by the graph.
 const int gitGraphMaxLanes = 16;
 
-/// Scrolling commit history; the lane layout is cached per commit list.
-///
-/// Treat [commits] as immutable: the cache refreshes when a new list instance
-/// arrives, not when the same list is mutated in place.
 class GitCommitGraph extends StatefulWidget {
   final List<CommitNode> commits;
   final AppTheme appTheme;
@@ -12961,10 +12936,8 @@ class _GitCommitGraphState extends State<GitCommitGraph> {
       }
     }
 
-    // Reserve enough width for the widest visible row plus room for its text.
     final int visibleLaneCount = min(maxLaneCount, gitGraphMaxLanes);
-    final double maxGraphWidth =
-        visibleLaneCount * laneWidth + gitGraphTextGap;
+    final double maxGraphWidth = visibleLaneCount * laneWidth + gitGraphTextGap;
     final double contentWidth = max(500.0, maxGraphWidth + 260.0);
 
     return SingleChildScrollView(
@@ -12979,12 +12952,9 @@ class _GitCommitGraphState extends State<GitCommitGraph> {
           itemCount: rowInfos.length,
           itemBuilder: (context, index) {
             final rowInfo = rowInfos[index];
-            // Each row only reserves the space of its own lanes. The text
-            // follows the graph closely instead of being pushed to the right
-            // by the widest row in the entire history.
             final double rowGraphWidth =
-                min(rowInfo.laneCount, gitGraphMaxLanes) * laneWidth +
-                gitGraphTextGap;
+              min(rowInfo.laneCount, gitGraphMaxLanes) * laneWidth +
+              gitGraphTextGap;
             return SizedBox(
               height: rowHeight,
               child: CustomPaint(
@@ -13009,7 +12979,6 @@ class _GitCommitGraphState extends State<GitCommitGraph> {
   }
 }
 
-/// The loaded commit graph with an optional refresh-error banner.
 class CommitGraphView extends StatelessWidget {
   final List<CommitNode> commits;
   final String? graphError;
