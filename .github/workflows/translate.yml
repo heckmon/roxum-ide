@@ -1,13 +1,10 @@
-
 name: Translate README
 
 on:
   push:
-    branches:
-      - playstore-version
+    branches: [playstore-version]
     paths:
       - README.md
-
   workflow_dispatch:
 
 permissions:
@@ -15,59 +12,46 @@ permissions:
 
 jobs:
   translate:
-    name: Translate README
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          persist-credentials: true
+          ref: ${{ github.ref_name }}
 
-      - name: Translate with Gemini
-        uses: artryazanov/gemini-readme-translator@v1
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          api_key: ${{ secrets.GEMINI_API_KEY }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          model: 'gemini-3.1-flash-lite'
-          languages: 'zh-CN, es'
-          add_language_menu: 'true'
-          use_absolute_links: 'false'
-          menu_style: '> 🌐 **Languages:** [English](README.md) | [简体中文](README-CN.md) | [Español](README-ES.md)'
-          skip_commit: 'true'
+          node-version: 24
+
+      - name: Translate README
+        uses: ikhsan3adi/markdown-translator@v3
+        with:
+          LANG: |
+            zh-CN
+            es
+          FILES: README.md
+          COMMIT: 'false'
+          PUSH: 'false'
+          INCREMENTAL: 'true'
 
       - name: Rename translated files
         run: |
-          set -euo pipefail
-
-          test -f README.zh-CN.md
-          test -f README.es.md
-
           mv README.zh-CN.md README-CN.md
           mv README.es.md README-ES.md
 
-      - name: Fix language navigation links
-        run: |
-          for file in README.md README-CN.md README-ES.md; do
-            sed -i \
-              -e 's/README\.zh-CN\.md/README-CN.md/g' \
-              -e 's/README\.es\.md/README-ES.md/g' \
-              "$file"
-          done
-
       - name: Commit translations
         run: |
-          set -e
-
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add README.md README-CN.md README-ES.md
+          git add README-CN.md README-ES.md
 
           if git diff --cached --quiet; then
-            echo "No changes to commit."
+            echo "No translation changes to commit."
             exit 0
           fi
 
-          git commit -m "docs: update translated READMEs"
-          git push origin HEAD:${{ github.ref_name }}
+          git commit -m "docs: update README translations"
+          git push origin HEAD:${GITHUB_REF_NAME}
