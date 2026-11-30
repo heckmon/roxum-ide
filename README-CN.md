@@ -56,12 +56,6 @@ Roxum IDE 是一款基于 Flutter 构建、以移动设备为优先的 Android �
 - **支持 SSH，可连接远程系统。**
 - **支持集成外部 AI 服务提供商，实现 Agentic Editing（智能代理辅助编辑）。**
 
-## 2.11.0 版本更新
-
-- 改进了代码执行功能。
-- Roxum 内置的 Markdown 引擎已迁移至 GitHub-Flavored Markdown（GFM）。
-- 修复了文件打开相关的问题。
-
 ---
 
 ### 应用截图

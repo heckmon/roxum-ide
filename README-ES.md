@@ -56,12 +56,6 @@ Combina edición de código, herramientas de terminal, integración con Git/GitH
 - **Compatibilidad con SSH para conectarse a sistemas remotos.**
 - **Integración con proveedores externos de IA para la edición mediante agentes (Agentic Editing).**
 
-## Novedades de la versión 2.11.0
-
-- Mejoras en la ejecución de código.
-- El motor Markdown integrado de Roxum se ha migrado a GitHub-Flavored Markdown (GFM).
-- Corrección de errores al abrir archivos.
-
 ---
 
 ### Galería
