@@ -29,6 +29,7 @@ jobs:
         with:
           api_key: ${{ secrets.GEMINI_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          model: 'gemini-3.1-flash-lite'
           languages: 'zh-CN, es'
           add_language_menu: 'true'
           use_absolute_links: 'false'
