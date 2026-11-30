@@ -7,10 +7,17 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.NonNull
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -19,7 +26,6 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -45,6 +51,9 @@ class MainActivity : FlutterActivity() {
     private val PICK_DIR_REQUEST = 9001
 
     private var immersiveNavigationEnabled = false
+    private var systemNavigationBarVisible =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+    private var consumingBarTouch = false
 
     private var pendingSafResult: MethodChannel.Result? = null
     private var pfdEventSink: EventChannel.EventSink? = null
@@ -66,6 +75,13 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         splitInstallService = SplitInstallService(applicationContext)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
+                val hidden =
+                    visibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
+                systemNavigationBarVisible = !hidden
+            }
+        }
         handleIncomingIntent(intent)
     }
 
@@ -92,6 +108,79 @@ class MainActivity : FlutterActivity() {
         applyImmersiveNavigation()
     }
 
+    private fun navigationBarInsets(insets: WindowInsetsCompat): Insets {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return insets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.navigationBars(),
+            )
+        }
+        val stable = insets.stableInsets
+        if (stable.left + stable.right + stable.bottom > 0) {
+            return Insets.of(stable.left, 0, stable.right, stable.bottom)
+        }
+        val bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+        if (bars.left + bars.right + bars.bottom > 0) return bars
+        return legacyNavigationBarInsets()
+    }
+
+    private fun legacyNavigationBarInsets(): Insets {
+        val rotation = windowManager.defaultDisplay.rotation
+        if (resources.configuration.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        ) {
+            val width = systemDimension("navigation_bar_width")
+            if (width > 0) {
+                return if (rotation == Surface.ROTATION_270) {
+                    Insets.of(width, 0, 0, 0)
+                } else {
+                    Insets.of(0, 0, width, 0)
+                }
+            }
+        }
+        val height = systemDimension("navigation_bar_height")
+        return Insets.of(0, 0, 0, height)
+    }
+
+    private fun systemDimension(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** Keeps touches in the visible navigation bar band out of the app. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!immersiveNavigationEnabled) {
+            consumingBarTouch = false
+            return super.dispatchTouchEvent(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val insets = ViewCompat.getRootWindowInsets(window.decorView)
+            val barInsets = insets?.let(::navigationBarInsets)
+            val width = window.decorView.width
+            val height = window.decorView.height
+            val inBar = barInsets != null && (
+                (barInsets.bottom > 0 && event.y >= height - barInsets.bottom) ||
+                    (barInsets.right > 0 && event.x >= width - barInsets.right) ||
+                    (barInsets.left > 0 && event.x <= barInsets.left)
+                )
+            val barVisible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets?.isVisible(WindowInsetsCompat.Type.navigationBars())
+                    ?: false
+            } else {
+                systemNavigationBarVisible
+            }
+            consumingBarTouch = barVisible && inBar
+        }
+        if (consumingBarTouch) {
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                consumingBarTouch = false
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     /**
      * Keeps the status bar visible, preserves the edge-to-edge layout and
      * upgrades the navigation bar to transient (sticky) immersive mode.
@@ -110,6 +199,12 @@ class MainActivity : FlutterActivity() {
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.navigationBars())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            val hidden =
+                window.decorView.systemUiVisibility and
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
+            systemNavigationBarVisible = !hidden
+        }
     }
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
@@ -144,6 +239,18 @@ class MainActivity : FlutterActivity() {
                     immersiveNavigationEnabled = true
                     applyImmersiveNavigation()
                     result.success(null)
+                }
+                "getNavigationBarInsets" -> {
+                    val insets = ViewCompat.getRootWindowInsets(window.decorView)
+                        ?.let(::navigationBarInsets)
+                    val density = resources.displayMetrics.density.toDouble()
+                    result.success(
+                        mapOf(
+                            "left" to (insets?.left ?: 0).toDouble() / density,
+                            "right" to (insets?.right ?: 0).toDouble() / density,
+                            "bottom" to (insets?.bottom ?: 0).toDouble() / density,
+                        ),
+                    )
                 }
                 else -> result.notImplemented()
             }
@@ -293,6 +400,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            window.decorView.setOnSystemUiVisibilityChangeListener(null)
+        }
         splitInstallService.unregisterListener()
         pfdEventSink = null
         super.onDestroy()
