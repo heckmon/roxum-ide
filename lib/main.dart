@@ -154,7 +154,10 @@ class _MainAppState extends State<MainApp> {
               ),
             ),
 
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
 
             supportedLocales: AppLocalizations.supportedLocales,
             
