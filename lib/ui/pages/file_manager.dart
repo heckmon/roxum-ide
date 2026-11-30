@@ -7,11 +7,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:path/path.dart' as path;
 
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../utils/constants.dart';
-import '../utils/functions.dart';
-import '../utils/languages.dart';
-import '../utils/themes.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/constants.dart';
+import '../../utils/functions.dart';
+import '../../utils/languages.dart';
+import '../../utils/themes.dart';
 import 'editor_page.dart';
 
 class FileManagerPage extends StatefulWidget {

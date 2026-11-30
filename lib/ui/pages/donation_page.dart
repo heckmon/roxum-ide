@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
 
 class BuyMeCoffee extends StatelessWidget {
   const BuyMeCoffee({super.key});

@@ -9,10 +9,10 @@ import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/linear_percent_indicator.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../utils/constants.dart';
-import '../utils/functions.dart';
-import '../utils/languages.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/constants.dart';
+import '../../utils/functions.dart';
+import '../../utils/languages.dart';
 
 class _PfdRuntimeConfig {
   final String moduleName;

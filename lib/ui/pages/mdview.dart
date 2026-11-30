@@ -6,10 +6,10 @@ import 'package:markdown/markdown.dart' as m;
 import 'package:re_highlight/re_highlight.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
 import 'package:zikzak_inappwebview/zikzak_inappwebview.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../utils/functions.dart';
-import '../utils/languages.dart';
-import '../utils/themes.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/functions.dart';
+import '../../utils/languages.dart';
+import '../../utils/themes.dart';
 
 final _highlight = Highlight();
 const _htmlEscape = HtmlEscape();

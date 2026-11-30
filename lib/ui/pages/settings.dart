@@ -11,16 +11,18 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:re_highlight/styles/vs2015.dart';
+import 'package:roxum/ui/widgets/flutter_switch.dart';
+import 'package:roxum/ui/widgets/gguf_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:xterm2/xterm.dart';
-import '../utils/constants.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../utils/functions.dart';
-import '../utils/languages.dart';
-import '../utils/themes.dart';
+import '../../utils/constants.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/functions.dart';
+import '../../utils/languages.dart';
+import '../../utils/themes.dart';
 import 'downloads.dart';
-import 'widgets.dart';
+import '../widgets/small_widgets.dart';
 
 class Settings extends StatefulWidget {
   const Settings({super.key});

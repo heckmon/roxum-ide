@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
-import 'package:roxum/ui/editor_page.dart';
+import 'package:roxum/ui/pages/editor_page.dart';
 import 'package:roxum/utils/constants.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/github_language_colors.dart';

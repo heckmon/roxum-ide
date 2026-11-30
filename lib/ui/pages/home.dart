@@ -18,15 +18,15 @@ import 'menu_screen.dart';
 import 'project_screen.dart';
 import 'downloads.dart';
 import 'settings.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../terminal/terminal.dart';
-import '../ui/contribute.dart';
-import '../ui/github_page.dart';
-import '../utils/constants.dart';
-import '../utils/functions.dart';
-import '../utils/languages.dart';
-import '../utils/themes.dart';
-import 'widgets.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../terminal/terminal.dart';
+import 'contribute.dart';
+import 'github_page.dart';
+import '../../utils/constants.dart';
+import '../../utils/functions.dart';
+import '../../utils/languages.dart';
+import '../../utils/themes.dart';
+import '../widgets/small_widgets.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key});

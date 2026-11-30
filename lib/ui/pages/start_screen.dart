@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/utils/constants.dart';
-import '../ui/home.dart';
-import '../utils/functions.dart';
+import 'home.dart';
+import '../../utils/functions.dart';
 
 const List<String> javaTools = [
   'jar',

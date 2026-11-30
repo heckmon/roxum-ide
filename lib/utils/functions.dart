@@ -3946,6 +3946,69 @@ Future<List<RawResult>> searchIsolate(SearchParams p) async {
   return results;
 }
 
+int lineCount(String? text) {
+  if (text == null || text.isEmpty) return 0;
+  return text.split('\n').length;
+}
+
+({int added, int removed}) pendingDiffCounts(PendingEditFile? pending) {
+  if (pending == null) return (added: 0, removed: 0);
+
+  var added = 0;
+  var removed = 0;
+  for (final hunk in pending.editHunks) {
+    if (hunk.type == 'added') {
+      added += lineCount(hunk.addedText ?? hunk.newText);
+      continue;
+    }
+    if (hunk.type == 'removed') {
+      removed += lineCount(hunk.removedText ?? hunk.oldText);
+      continue;
+    }
+    added += lineCount(hunk.addedText);
+    removed += lineCount(hunk.removedText);
+  }
+
+  return (added: added, removed: removed);
+}
+
+int lineAtOffset(String text, int offset) {
+  if (text.isEmpty) return 0;
+  final safeOffset = offset.clamp(0, text.length);
+  return '\n'.allMatches(text.substring(0, safeOffset)).length;
+}
+
+({int start, int end}) resolveDisplayLineRange(
+  PendingEditFile pending,
+  EditHunk hunk,
+) {
+  final needle = hunk.oldText;
+  if (needle.isNotEmpty) {
+    final first = pending.oldText.indexOf(needle);
+    if (first >= 0) {
+      final second = pending.oldText.indexOf(needle, first + 1);
+      if (second == -1) {
+        final start = lineAtOffset(pending.oldText, first);
+        final endOffset = (first + needle.length - 1).clamp(first, pending.oldText.length);
+        final end = lineAtOffset(pending.oldText, endOffset);
+        return (start: start, end: end);
+      }
+    }
+  }
+
+  return (start: hunk.sourceStartLine, end: hunk.sourceEndLine);
+}
+
+String extractGitFilename(String gitStatusLine) {
+  String fileName = gitStatusLine.substring(2).trim();
+
+  if (fileName.startsWith('"') && fileName.endsWith('"')) {
+    fileName = fileName.substring(1, fileName.length - 1);
+  }
+
+  return fileName;
+}
+
 class InvertedIndex {
   final Map<String, Map<String, List<int>>> _index = {};
   bool _ready = false;

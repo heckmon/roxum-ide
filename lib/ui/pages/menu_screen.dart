@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../ui/editor_page.dart';
-import '../utils/constants.dart';
-import '../utils/languages.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import 'editor_page.dart';
+import '../../utils/constants.dart';
+import '../../utils/languages.dart';
 
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
