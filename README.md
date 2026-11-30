@@ -54,10 +54,10 @@ It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runt
 - **SSH support for connecting with remote systems.**  
 - **Intergrate with external AI providers for agentic editing.**
 
-## What's new in 2.11.0:
- - Enhanced code execution
- - Roxum's built-in Markdown engine has been migrated to GitHub-Flavored Markdown (GFM).
- - Fixed file opening bugs.
+## What's new in 2.12.0:
+  - FIX: Block quote pair closing issue.
+  - FIX: Navigation buttons issue via [#61](https://github.com/heckmon/roxum-ide/pull/61).
+  - FEATURE: Enhanced git graph via [#63](https://github.com/heckmon/roxum-ide/pull/63).
 
 ---
 ### Gallery

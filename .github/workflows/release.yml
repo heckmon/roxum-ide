@@ -182,10 +182,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Roxum v${{ github.ref_name }}
-          body: |
-              - Enhanced code execution
-              - Roxum's built-in Markdown engine has been migrated to GitHub-Flavored Markdown (GFM).
-              - Fixed file opening bugs.
+          body_path: distribution/whatsnew/whatsnew-en-US
           generate_release_notes: false
           draft: false
           files: |

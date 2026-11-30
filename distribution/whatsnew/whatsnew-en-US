@@ -1,5 +1,4 @@
-What's new in Roxum v2.10.0
-
-- Enhanced code execution
-- Roxum's built-in Markdown engine has been migrated to GitHub-Flavored Markdown (GFM).
-- Fixed file opening bugs.
+What's new in Roxum v2.12.0
+- FIX: Block quote pair closing issue.
+- FIX: Navigation buttons issue via [#61](https://github.com/heckmon/roxum-ide/pull/61).
+- FEATURE: Enhanced git graph via [#63](https://github.com/heckmon/roxum-ide/pull/63).
