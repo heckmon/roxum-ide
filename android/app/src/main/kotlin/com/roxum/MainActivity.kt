@@ -51,9 +51,11 @@ class MainActivity : FlutterActivity() {
     private val PICK_DIR_REQUEST = 9001
 
     private var immersiveNavigationEnabled = false
+    private var imeVisible = false
     private var systemNavigationBarVisible =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.R
     private var consumingBarTouch = false
+    private val applyNavigation = Runnable { applyImmersiveNavigation() }
 
     private var pendingSafResult: MethodChannel.Result? = null
     private var pfdEventSink: EventChannel.EventSink? = null
@@ -148,7 +150,7 @@ class MainActivity : FlutterActivity() {
 
     /** Keeps touches in the visible navigation bar band out of the app. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (!immersiveNavigationEnabled) {
+        if (!immersiveNavigationEnabled || imeVisible) {
             consumingBarTouch = false
             return super.dispatchTouchEvent(event)
         }
@@ -198,7 +200,11 @@ class MainActivity : FlutterActivity() {
         // app and must not bring the navigation bar back.
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        if (imeVisible) {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             val hidden =
                 window.decorView.systemUiVisibility and
@@ -251,6 +257,15 @@ class MainActivity : FlutterActivity() {
                             "bottom" to (insets?.bottom ?: 0).toDouble() / density,
                         ),
                     )
+                }
+                "setImeVisible" -> {
+                    val visible = call.argument<Boolean>("visible") ?: false
+                    if (visible != imeVisible) {
+                        imeVisible = visible
+                        window.decorView.removeCallbacks(applyNavigation)
+                        window.decorView.post(applyNavigation)
+                    }
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }
@@ -400,6 +415,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeCallbacks(applyNavigation)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window.decorView.setOnSystemUiVisibilityChangeListener(null)
         }

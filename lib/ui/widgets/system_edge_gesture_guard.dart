@@ -19,6 +19,7 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
 
   EdgeInsets _barInsets = EdgeInsets.zero;
   int _loadGeneration = 0;
+  bool? _lastKeyboardVisible;
 
   @override
   void initState() {
@@ -28,7 +29,21 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final wasKeyboardVisible = _lastKeyboardVisible;
+    if (keyboardVisible == wasKeyboardVisible) return;
+    _lastKeyboardVisible = keyboardVisible;
+    _setImeVisible(keyboardVisible);
+    if (wasKeyboardVisible == true && !keyboardVisible) {
+      _loadInsets();
+    }
+  }
+
+  @override
   void didChangeMetrics() {
+    if (_lastKeyboardVisible == true) return;
     _loadInsets();
   }
 
@@ -68,15 +83,31 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
     }
   }
 
+  Future<void> _setImeVisible(bool visible) async {
+    try {
+      await _channel.invokeMethod<void>('setImeVisible', {
+        'visible': visible,
+      });
+    } on PlatformException {
+      _lastKeyboardVisible = null;
+    } on MissingPluginException {
+      _lastKeyboardVisible = null;
+    } catch (error) {
+      _lastKeyboardVisible = null;
+      debugPrint('Failed to report keyboard visibility: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
 
     return Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
-        if (_barInsets.bottom > 0)
+        if (!keyboardVisible && _barInsets.bottom > 0)
           Positioned(
             left: 0,
             right: 0,
@@ -87,7 +118,7 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
               gestures: _upwardGestures(gestureSettings),
             ),
           ),
-        if (_barInsets.left > 0)
+        if (!keyboardVisible && _barInsets.left > 0)
           Positioned(
             left: 0,
             top: 0,
@@ -101,7 +132,7 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
               ),
             ),
           ),
-        if (_barInsets.right > 0)
+        if (!keyboardVisible && _barInsets.right > 0)
           Positioned(
             right: 0,
             top: 0,
