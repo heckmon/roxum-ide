@@ -2,8 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Claims drags on the system navigation bar edges so revealing the bar does
-/// not scroll the app. Taps and other gestures pass through.
 class SystemEdgeGestureGuard extends StatefulWidget {
   const SystemEdgeGestureGuard({super.key, required this.child});
 
@@ -13,8 +11,7 @@ class SystemEdgeGestureGuard extends StatefulWidget {
   State<SystemEdgeGestureGuard> createState() => _SystemEdgeGestureGuardState();
 }
 
-class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
-    with WidgetsBindingObserver {
+class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard> with WidgetsBindingObserver {
   static const _channel = MethodChannel('roxum/system_ui');
 
   EdgeInsets _barInsets = EdgeInsets.zero;
@@ -74,10 +71,6 @@ class _SystemEdgeGestureGuardState extends State<SystemEdgeGestureGuard>
       );
       if (nextInsets == _barInsets) return;
       setState(() => _barInsets = nextInsets);
-    } on PlatformException {
-      // Keep the current band if the platform cannot report it.
-    } on MissingPluginException {
-      // Keep the current band if the channel is unavailable.
     } catch (error) {
       debugPrint('Failed to read navigation bar insets: $error');
     }
@@ -167,7 +160,6 @@ class _GuardBand extends StatelessWidget {
   }
 }
 
-// The empty start handler is required for the recognizer to win.
 Map<Type, GestureRecognizerFactory> _upwardGestures(
   DeviceGestureSettings? gestureSettings,
 ) {
