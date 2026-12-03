@@ -8,6 +8,7 @@ import 'package:roxum/l10n/app_localizations.dart';
 import 'bloc/repo_bloc/repo_bloc.dart';
 import 'bloc/ui_bloc/ui_bloc.dart';
 import 'ui/pages/start_screen.dart';
+import 'ui/widgets/system_edge_gesture_guard.dart';
 import 'utils/functions.dart';
 import 'utils/themes.dart';
 import 'terminal/terminal.dart';
@@ -155,7 +156,15 @@ class _MainAppState extends State<MainApp> {
             ],
 
             supportedLocales: AppLocalizations.supportedLocales,
-            
+
+            builder: (context, child) {
+              final content = child ?? const SizedBox.shrink();
+              if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+                return content;
+              }
+              return SystemEdgeGestureGuard(child: content);
+            },
+
             home: SafeArea(
               top: false,
               child: const StartScreen()
