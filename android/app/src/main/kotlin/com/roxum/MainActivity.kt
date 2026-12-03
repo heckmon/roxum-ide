@@ -110,6 +110,32 @@ class MainActivity : FlutterActivity() {
         applyImmersiveNavigation()
     }
 
+    private fun restoreNavigationBar() {
+        immersiveNavigationEnabled = false
+
+        window.decorView.removeCallbacks(applyNavigation)
+
+        window.decorView.post {
+            val controller = WindowCompat.getInsetsController(
+                window,
+                window.decorView
+            )
+
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+
+            controller.show(
+                WindowInsetsCompat.Type.navigationBars()
+            )
+
+            window.decorView.post {
+                val insets = ViewCompat.getRootWindowInsets(
+                    window.decorView
+                )
+            }
+        }
+    }
+
     private fun navigationBarInsets(insets: WindowInsetsCompat): Insets {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return insets.getInsetsIgnoringVisibility(
@@ -183,21 +209,12 @@ class MainActivity : FlutterActivity() {
         return super.dispatchTouchEvent(event)
     }
 
-    /**
-     * Keeps the status bar visible, preserves the edge-to-edge layout and
-     * upgrades the navigation bar to transient (sticky) immersive mode.
-     * WindowInsetsControllerCompat maps this to the platform controller on
-     * Android 11+ and to the equivalent legacy flags on older versions.
-     */
     private fun applyImmersiveNavigation() {
         if (!immersiveNavigationEnabled) return
 
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         controller.show(WindowInsetsCompat.Type.statusBars())
-        // Transient behavior reveals the bars only for an intentional swipe
-        // from the screen edge; ordinary content scrolls and taps stay in the
-        // app and must not bring the navigation bar back.
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (imeVisible) {
@@ -243,9 +260,18 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "enableImmersiveNavigation" -> {
                     immersiveNavigationEnabled = true
-                    applyImmersiveNavigation()
+
+                    window.decorView.post {
+                        applyImmersiveNavigation()
+                    }
+
                     result.success(null)
                 }
+                "disableImmersiveNavigation" -> {
+                    restoreNavigationBar()
+                    result.success(null)
+                }
+
                 "getNavigationBarInsets" -> {
                     val insets = ViewCompat.getRootWindowInsets(window.decorView)
                         ?.let(::navigationBarInsets)

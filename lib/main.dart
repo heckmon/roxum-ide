@@ -68,17 +68,8 @@ class _MainAppState extends State<MainApp> {
 
   Future<void> _configureSystemUi() async {
     try {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        await _systemUiChannel.invokeMethod<void>(
-          'enableImmersiveNavigation',
-        );
-        return;
-      }
-
-      await SystemChrome.setEnabledSystemUIMode(
-        SystemUiMode.manual,
-        overlays: [SystemUiOverlay.top],
-      );
+      await _systemUiChannel.invokeMethod<void>('enableImmersiveNavigation');
+      return;
     } catch (error, stackTrace) {
       debugPrint('Failed to configure system UI: $error\n$stackTrace');
     }
