@@ -16,6 +16,7 @@ import 'package:roxum/ui/widgets/find_word.dart';
 import 'package:roxum/ui/widgets/source_control.dart';
 import 'package:universal_file_viewer/universal_file_viewer.dart';
 import 'package:vector_math/vector_math_64.dart' hide Colors;
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/repo_bloc/repo_bloc.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../terminal/terminal.dart';
@@ -26,8 +27,6 @@ import '../../utils/themes.dart';
 import 'mdview.dart';
 import 'webview.dart';
 import '../widgets/small_widgets.dart';
-
-const String _linker64 = '/system/bin/linker64';
 
 class DiagnosticsTickBloc extends Cubit<int> {
   DiagnosticsTickBloc() : super(0);
@@ -2239,7 +2238,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   size: 20,
                                                 ),
                                               ),
-                                              fileIconBuilder: (ext) {
+                                              fileIconBuilder: (ext, fileName) {
+                                                if(ext == '') return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
                                                 final normalizedExt = ext.toLowerCase().startsWith('.')
                                                   ? ext.toLowerCase()
                                                   : '.${ext.toLowerCase()}';
@@ -2247,7 +2247,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   return const Icon(
                                                     Icons.image,
                                                     color: Colors.green,
-                                                    size: 20,
+                                                    size: 17,
                                                   );
                                                 }
 
@@ -2255,7 +2255,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   case '.pdf':
                                                     return Icon(
                                                       Icons.picture_as_pdf,
-                                                      size: 20,
+                                                      size: 17,
                                                       color: Colors.red,
                                                     );
                                                   case '.doc':
@@ -2263,21 +2263,21 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                     return FaIcon(
                                                       FontAwesomeIcons.fileWord,
                                                       color: Colors.blue,
-                                                      size: 18.5,
+                                                      size: 15.5,
                                                     );
                                                   case '.ppt':
                                                   case '.pptx':
                                                     return FaIcon(
                                                       FontAwesomeIcons.filePowerpoint,
                                                       color: Colors.deepOrangeAccent,
-                                                      size: 18.5,
+                                                      size: 15.5,
                                                     );
                                                   case '.xls':
                                                   case '.xlsx':
                                                     return FaIcon(
                                                       FontAwesomeIcons.fileExcel,
                                                       color: Colors.lightGreen,
-                                                      size: 18.5,
+                                                      size: 15.5,
                                                     );
                                                   case '.csv':
                                                     return FaIcon(
@@ -2291,14 +2291,14 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   case '.mkv':
                                                     return Icon(
                                                       Icons.movie,
-                                                      size: 20,
+                                                      size: 17,
                                                       color: Colors.orangeAccent
                                                     );
                                                 }
 
                                                 return SizedBox(
-                                                  height: 20,
-                                                  width: 20,
+                                                  height: 17,
+                                                  width: 17,
                                                   child:languages.firstWhere(
                                                     (lang) => lang.extension.contains(normalizedExt.replaceFirst('.', '')),
                                                     orElse: () => languages[0]).icon ?? langtxt.icon,
@@ -2327,19 +2327,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   Icons.keyboard_arrow_down_sharp,
                                                   color: Colors.grey,
                                                 ),
-                                                folderClosedicon:SvgPicture.asset(
-                                                    'assets/icons/folder.svg',
-                                                    height: 23,
-                                                    width: 23,
-                                                  ),
-                                                folderOpenedicon: SvgPicture.asset(
-                                                  'assets/icons/open-file-folder.svg',
-                                                  height: 23,
-                                                  width: 23,
-                                                ),
                                                 folderNameStyle: TextStyle(
                                                   color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 19,
+                                                  fontSize: 15.5,
                                                   fontWeight: appTheme.isDark
                                                     ? FontWeight.w400
                                                     : FontWeight.w500,
@@ -2353,7 +2343,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                 ),
                                                 fileNameStyle: TextStyle(
                                                   color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 18.5,
+                                                  fontSize: 15.5,
                                                   fontWeight: appTheme.isDark
                                                     ? FontWeight.w400
                                                     : FontWeight.w400,
@@ -2999,7 +2989,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           context,
                                           "trap 'rm -f \"$exePath\"' EXIT; "
                                           "$compiler -fPIE -pie \"${filePath.path}\" -o \"$exePath\" "
-                                          "&& $_linker64 \"$exePath\"",
+                                          "&& $linker64 \"$exePath\"",
                                           widget.rootDir,
                                         );
                                         break;
@@ -3057,7 +3047,7 @@ zig build-obj "${filePath.path}" \\
 # 3. Link with clang (same linker used by Go and Rust)
 clang -pie "$zigObj" "$tlsObj" -o "$zigExe" -lc -lm -ldl
 
-$_linker64 "$zigExe"
+$linker64 "$zigExe"
 ''';
                                         runCode(context, zigCommand, widget.rootDir);
                                         break;
@@ -3075,7 +3065,7 @@ export CGO_ENABLED=1
 trap 'rm -f "$goExe"' EXIT
 echo "Compiling..."
 go build -o "$goExe" "${filePath.path}"
-$_linker64 "$goExe"
+$linker64 "$goExe"
 ''';
                                         runCode(context, goCommand, widget.rootDir);
                                         break;
@@ -3098,7 +3088,7 @@ $_linker64 "$goExe"
                                           rustCommand =
 '''
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=clang
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER=$_linker64
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER=$linker64
 cargo run --release
 ''';
                                         } else {
@@ -3108,7 +3098,7 @@ cargo run --release
 set -e
 trap 'rm -f "$rustExe"' EXIT
 rustc "${filePath.path}" -o "$rustExe" -C linker=clang --sysroot "$runtimesDir/rust"
-$_linker64 "$rustExe"
+$linker64 "$rustExe"
 ''';
                                         }
 

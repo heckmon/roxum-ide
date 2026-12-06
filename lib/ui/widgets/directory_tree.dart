@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class DirectoryTreeViewerCustom extends StatefulWidget {
   final String rootPath;
@@ -24,7 +26,7 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
   final void Function(File)? onFileTap;
   final List<Widget>? folderActions;
   final List<Widget>? fileActions;
-  final Widget Function(String fileExtension)? fileIconBuilder;
+  final Widget Function(String fileExtension, String fileName)? fileIconBuilder;
   final AppTheme appTheme;
   final ActiveEditorState? activeEditorState;
 
@@ -513,8 +515,8 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
               children: [
                 ownPrefix,
                 isUnfolded(directory.path)
-                  ? widget.folderStyle?.folderOpenedicon ?? FolderStyle().folderOpenedicon
-                  : widget.folderStyle?.folderClosedicon ?? FolderStyle().folderClosedicon,
+                  ? SvgPicture(directoryToIcon(path.basename(directory.path), isExpanded: true))
+                  : SvgPicture(directoryToIcon(path.basename(directory.path))),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -760,7 +762,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
         child: Row(
           children: [
             prefix,
-            widget.fileIconBuilder?.call(path.extension(file.path).toLowerCase())
+            widget.fileIconBuilder?.call(path.extension(file.path).toLowerCase(), path.basename(file.path))
             ?? widget.fileStyle?.fileIcon
             ?? FileStyle().fileIcon,
             const SizedBox(width: 8),

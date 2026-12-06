@@ -1,15 +1,15 @@
 name: roxum
 description: "A minimal and powerful IDE for Android."
 publish_to: 'none'
-version: 2.13.0+48
+version: 2.14.0+49
 
 environment:
-  sdk: ^3.14.0
+  sdk: ^3.14.2
 
 dependencies:
   android_intent_plus: ^6.0.0
   bloc: ^9.2.2
-  code_forge: ^12.0.0
+  code_forge: ^12.2.0
   cryptography: ^2.9.0
   dartssh2: ^4.2.0
   diff_match_patch: ^0.4.1
@@ -42,8 +42,9 @@ dependencies:
   universal_file_viewer: { git: https://github.com/heckmon/universal_file_viewer.git }
   url_launcher: ^6.3.3
   vector_math: ^2.4.4
-  xterm2: ^5.5.0
-  zikzak_inappwebview: ^6.7.0
+  vscode_material_icon_theme: ^5.37.0
+  xterm2: ^5.6.0
+  zikzak_inappwebview: ^6.7.1
 
   cupertino_ui: any
 dev_dependencies:
@@ -56,7 +57,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
-    - assets/material_icons/
     - assets/webview/
     - assets/fonts/
     - assets/certificates/

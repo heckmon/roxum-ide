@@ -54,9 +54,9 @@ It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runt
 - **SSH support for connecting with remote systems.**  
 - **Intergrate with external AI providers for agentic editing.**
 
-## What's new in 2.13.0:
-  - FIX: Navigation buttons immersion issue on Android 16.
-  - FIX: [#66](https://github.com/heckmon/roxum-ide/issues/66).
+## What's new in 2.14.0:
+  - FIX: Weird color for bracket pair matching.
+  - ENHANCEMENT: Enhanced file explorer with real material file icons.
 
 ---
 ### Gallery

@@ -747,8 +747,6 @@ const popupBtnLightTheme = PopupMenuThemeData(color: Color.fromARGB(255, 235, 23
 const progressTheme = ProgressIndicatorThemeData(color: Color(0xff0e639c));
 
 class FolderStyle {
-  final dynamic folderClosedicon;
-  final dynamic folderOpenedicon;
   final TextStyle? folderNameStyle;
   final dynamic iconForCreateFolder;
   final dynamic iconForCreateFile;
@@ -764,8 +762,6 @@ class FolderStyle {
     this.iconForCreateFolder = const Icon(Icons.create_new_folder),
     this.iconForCreateFile = const FaIcon(FontAwesomeIcons.fileCirclePlus, size: 20),
     this.iconForDeleteFolder = const Icon(Icons.delete),
-    this.folderClosedicon = const Icon(Icons.folder),
-    this.folderOpenedicon = const Icon(Icons.folder_open),
   });
 }
 class FileStyle {

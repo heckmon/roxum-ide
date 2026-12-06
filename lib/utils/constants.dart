@@ -10,3 +10,4 @@ const filesDir = "/storage/emulated/0/Android/media/com.roxum/Files";
 const tempDir = "$appDir/temps";
 const extensionDir = "$appDir/extensions";
 const homeDir = "$appDir/Home";
+const linker64 = '/system/bin/linker64';

@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
 import 'package:roxum/utils/constants.dart';
+import 'package:vscode_material_icon_theme/name_to_icon.dart';
 
 import 'additional_grammars/zig.dart';
 
@@ -351,7 +352,7 @@ final langtxt = Language(
   details: 'A normal text file.',
   language: txt,
   helloWorld: 'Hello World',
-  icon: SvgPicture.asset('assets/material_icons/document.svg',height: 35,width: 35)
+  icon: SvgPicture(fileToIcon('file.txt') ,height: 35,width: 35)
 );
 final langpython = Language(
   name: 'Python',
@@ -360,7 +361,7 @@ final langpython = Language(
   language: builtinAllLanguages['python'],
   helloWorld: 'print("Hello, World!")',
   command: 'python',
-  icon: SvgPicture.asset('assets/material_icons/python.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.py'), height: 35, width: 35),
   type: 'interpreted',
   lspExecutable: "/data/data/com.roxum/bin/ty",
 );
@@ -371,7 +372,7 @@ final langjavascript = Language(
   language: builtinAllLanguages['javascript'],
   helloWorld: 'console.log("Hello, World!");',
   command: 'node',
-  icon: SvgPicture.asset('assets/material_icons/javascript.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.js'), height: 35, width: 35),
   type: 'interpreted',
   lspExecutable: "/data/data/com.roxum/bin/node",
   args: ["--stdio"]
@@ -383,7 +384,7 @@ final langjsx = Language(
   language: builtinAllLanguages['javascript'],
   helloWorld: 'const App = () => <h1>Hello, World!</h1>;',
   command: 'node',
-  icon: SvgPicture.asset('assets/material_icons/react.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.jsx'), height: 35, width: 35),
   type: 'interpreted',
   lspExecutable: "/data/data/com.roxum/bin/node",
   args: ["--stdio"]
@@ -395,7 +396,7 @@ final langtypescript = Language(
   language: builtinAllLanguages['typescript'],
     helloWorld: 'console.log("Hello, World!");',
     command: 'tsc',
-    icon: SvgPicture.asset('assets/material_icons/typescript.svg',height: 35,width: 35),
+    icon: SvgPicture(fileToIcon('file.ts'), height: 35, width: 35),
     type: 'interpreted',
     lspExecutable: "/data/data/com.roxum/bin/node",
     args: ["--stdio"]
@@ -407,7 +408,7 @@ final langtsx = Language(
   language: builtinAllLanguages['typescript'],
   helloWorld: 'const App = (): JSX.Element => <h1>Hello, World!</h1>;',
   command: 'tsc',
-  icon: SvgPicture.asset('assets/material_icons/react.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.tsx'), height: 35, width: 35),
   type: 'interpreted',
   lspExecutable: "/data/data/com.roxum/bin/node",
   args: ["--stdio"]
@@ -418,7 +419,7 @@ final langjava = Language(
   details: 'A platform-independent language for enterprise and web apps.',
   language: builtinAllLanguages['java'],
   helloWorld:'public class tempCode{\n  public static void main(String[] args){ \n    System.out.println("Hello, World!");\n  }\n}',
-  icon: SvgPicture.asset('assets/material_icons/java.svg', height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.java'), height: 35, width: 35),
   command: 'javac',
   type: 'compiled',
   lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
@@ -430,7 +431,7 @@ final langc = Language(
   language: builtinAllLanguages['c'],
   helloWorld:'#include <stdio.h> \n\nint main(){\n  printf("Hello, World!");\n  return 0;\n}',
   command: 'clang',
-  icon: SvgPicture.asset('assets/material_icons/c.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.c'), height: 35, width: 35),
   type: 'compiled',
   lspExecutable: "/data/data/com.roxum/bin/ccls",
 );
@@ -442,7 +443,7 @@ final langH = Language(
   language: builtinAllLanguages['c'],
   helloWorld: "",
   lspExecutable: "/data/data/com.roxum/bin/ccls",
-  icon: SvgPicture.asset('assets/material_icons/h.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.h'), height: 35, width: 35),
 );
 
 final langcpp = Language(
@@ -452,7 +453,7 @@ final langcpp = Language(
   language: builtinAllLanguages['cpp'],
   helloWorld:'#include <iostream> \n\nint main(){\n  std::cout << "Hello, World!" << std::endl;\n  return 0; }',
   command: 'clang++',
-  icon: SvgPicture.asset('assets/material_icons/cpp.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.cpp'), height: 35, width: 35),
   type: 'compiled',
   lspExecutable: "/data/data/com.roxum/bin/ccls",
 );
@@ -465,7 +466,7 @@ final langdart = Language(
   helloWorld: 'void main(){\n print("Hello, World!");\n}',
   command: 'dart',
   type: 'compiled(no binary)',
-  icon: SvgPicture.asset('assets/material_icons/dart.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.dart'), height: 35, width: 35),
   customCodeSnippet: [
     CustomCodeSnippet(
       label: 'if',
@@ -501,7 +502,7 @@ final langhtml = Language(
 </body>
 </html>
 ''',
-  icon: SvgPicture.asset('assets/material_icons/html.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.html'), height: 35, width: 35),
   args: ["--stdio"],
   lspExecutable: "/data/data/com.roxum/bin/node",
 );
@@ -513,7 +514,7 @@ final langcss = Language(
   helloWorld: '/* Hello, World! */',
   lspExecutable: "/data/data/com.roxum/bin/node",
   args: ["--stdio"],
-  icon: SvgPicture.asset('assets/material_icons/css.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.css'), height: 35, width: 35),
 );
 final langscss = Language(
   name: 'SCSS',
@@ -521,7 +522,7 @@ final langscss = Language(
   details: 'Enhances CSS with features like variables and nesting.',
   language: builtinAllLanguages['scss'],
   helloWorld: '/* Hello, World! */',
-  icon: SvgPicture.asset('assets/material_icons/sass.svg',height:35,width:35),
+  icon: SvgPicture(fileToIcon('file.scss'), height: 35, width: 35),
 );
 final langless = Language(
   name: 'Less',
@@ -529,7 +530,7 @@ final langless = Language(
   details: 'A CSS pre-processor with a more dynamic syntax.',
   language: builtinAllLanguages['less'],
   helloWorld: '/* Hello, World! */',
-  icon: SvgPicture.asset('assets/material_icons/less.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.less'), height: 35, width: 35),
 );
 final langphp = Language(
   name: 'PHP',
@@ -537,14 +538,14 @@ final langphp = Language(
   details: 'A server-side language for dynamic web development.',
   language: builtinAllLanguages['php'],
   helloWorld: '<?php echo "Hello, World!"; ?>',
-  icon: SvgPicture.asset('assets/material_icons/php.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.php'), height: 35, width: 35),
   command: 'php');
 final langsql = Language(
   name: 'SQL',
   extension: ['sql'],
   details: 'Used for querying and managing relational databases.',
   language: builtinAllLanguages['sql'],
-  icon: SvgPicture.asset('assets/material_icons/database.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.sql'), height: 35, width: 35),
   helloWorld: '-- Hello, World!',
 );
 final langxml = Language(
@@ -552,7 +553,7 @@ final langxml = Language(
   extension: ['xml'],
   details:'Markup language primarily used to store and transport structured data.',
   language: builtinAllLanguages['xml'],
-  icon: SvgPicture.asset('assets/material_icons/xml.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.xml'), height: 35, width: 35),
   helloWorld:'<catalog>\n <book id="1">\n  <title>Learning XML</title>\n  <author>John Doe</author>\n  <price>29.99</price>\n </book>\n</catalog>',
 );
 final langswift = Language(
@@ -562,7 +563,7 @@ final langswift = Language(
   language: builtinAllLanguages['swift'],
   helloWorld: 'print("Hello, World!")',
   command: 'swift',
-  icon: SvgPicture.asset('assets/material_icons/swift.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.swift'), height: 35, width: 35),
   type: 'compiled',
   lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
 );
@@ -573,7 +574,7 @@ final langkotlin = Language(
   language: builtinAllLanguages['kotlin'],
   helloWorld: 'fun main(){\n println("Hello, World!")\n}',
   command: 'kotlinc',
-  icon: SvgPicture.asset('assets/material_icons/kotlin.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.kt'), height: 35, width: 35),
   type: 'compiled',
   lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
 );
@@ -584,7 +585,7 @@ final langcsharp = Language(
   language: builtinAllLanguages['csharp'],
   helloWorld:'using System;\n\nclass Program{\n static void Main(){\n  Console.WriteLine("Hello, World!");\n  }\n }',
   command: 'mcs',
-  icon: SvgPicture.asset('assets/material_icons/csharp.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.cs'), height: 35, width: 35),
   type: 'compiled'
 );
 final langrust = Language(
@@ -594,7 +595,7 @@ final langrust = Language(
   language: builtinAllLanguages['rust'],
   helloWorld: 'fn main(){\n println!("Hello, World!");\n}',
   command: 'rustc',
-  icon: SvgPicture.asset('assets/material_icons/rust.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.rs'), height: 35, width: 35),
   type: 'compiled',
   lspExecutable: '/data/data/com.roxum/bin/rust-analyzer',
 );
@@ -605,7 +606,7 @@ final langgo = Language(
   language: builtinAllLanguages['go'],
   helloWorld:'package main\n\nimport "fmt"\n\nfunc main(){\n fmt.Println("Hello, World!")\n}',
   command: 'go run',
-  icon: SvgPicture.asset('assets/material_icons/go_gopher.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.go'), height: 35, width: 35),
   type: 'compiled(no binary)',
   lspExecutable: '/data/data/com.roxum/bin/gopls',
 );
@@ -616,7 +617,7 @@ final langruby = Language(
   language: builtinAllLanguages['ruby'],
   helloWorld: 'puts "Hello, World!"',
   command: 'ruby',
-  icon: SvgPicture.asset('assets/material_icons/ruby.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.rb'), height: 35, width: 35),
   type: 'compiled(no binary)'
 );
 final langjson = Language(
@@ -624,7 +625,7 @@ final langjson = Language(
   extension: ['json'],
   details: 'A lightweight format for data interchange.',
   language: builtinAllLanguages['json'],
-  icon: SvgPicture.asset('assets/material_icons/json.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.json'), height: 35, width: 35),
   lspExecutable: "/data/data/com.roxum/bin/node",
   args: ["--stdio"],
   helloWorld: '{ "hello": "world" }',
@@ -635,7 +636,7 @@ final langmarkdown = Language(
   details: 'A markup language for formatting plain text.',
   language: builtinAllLanguages['markdown'],
   args: ["--stdio"],
-  icon: SvgPicture.asset('assets/material_icons/markdown.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.md'), height: 35, width: 35),
   helloWorld: '# Hello, World!',
 );
 final langyaml = Language(
@@ -643,7 +644,7 @@ final langyaml = Language(
   extension: ['yml','yaml'],
   details: 'A readable data serialization format.',
   language: builtinAllLanguages['yaml'],
-  icon: SvgPicture.asset('assets/material_icons/yaml.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.yaml'), height: 35, width: 35),
   helloWorld: '# Hello, World!',
 );
 final langr = Language(
@@ -651,7 +652,7 @@ final langr = Language(
   extension: ['r'],
   details: 'Used for statistical computing and data visualization.',
   language: builtinAllLanguages['r'],
-  icon: SvgPicture.asset('assets/material_icons/r.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.r'), height: 35, width: 35),
   helloWorld: 'cat("Hello, World!")',
   type: 'interpreted'
 );
@@ -661,17 +662,17 @@ final langscala = Language(
   details: 'Combines functional and object-oriented programming.',
   language: builtinAllLanguages['scala'],
   command: 'scalac',
-  icon: SvgPicture.asset('assets/material_icons/scala.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.scala'), height: 35, width: 35),
   helloWorld:'object Hello{\n def main(args: Array[String]) = {\n  println("Hello, World!")  \n} \n}',
   type: 'compiled'
 );
 final langlua = Language(
   name: 'Lua',
-  extension: ['lua'],
+  extension: ['lua', 'luau'],
   details:'A lightweight scripting language often used in game development.',
   language: builtinAllLanguages['lua'],
   command: 'lua',
-  icon: SvgPicture.asset('assets/material_icons/lua.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.lua'), height: 35, width: 35),
   helloWorld: 'print("Hello, World!")',
   type: 'compiled(no binary)',
   lspExecutable: '/data/data/com.roxum/bin/emmyluals',
@@ -683,7 +684,7 @@ final langbash = Language(
   language: builtinAllLanguages['bash'],
   helloWorld: 'echo "Hello, World!"',
   command: 'bash',
-  icon: SvgPicture.asset('assets/material_icons/console.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.sh'), height: 35, width: 35),
   lspExecutable: '$binDir/node',
   args: ["start"],
   type: 'interpreted'
@@ -694,7 +695,7 @@ final langhaskell = Language(
   details: 'A purely functional language with strong static typing.',
   language: builtinAllLanguages['haskell'],
   helloWorld: 'main = putStrLn "Hello, World!"',
-  icon: SvgPicture.asset('assets/material_icons/haskell.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.hs'), height: 35, width: 35),
 );
 final langelixir = Language(
   name: 'Elixir',
@@ -704,7 +705,7 @@ final langelixir = Language(
   helloWorld: 'IO.puts "Hello, World!"',
   command: 'elixir',
   type: 'compiled(no binary)',
-  icon: SvgPicture.asset('assets/material_icons/elixir.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.ex'), height: 35, width: 35),
 );
 final langobjectivec = Language(
   name: 'Objective C',
@@ -713,7 +714,7 @@ final langobjectivec = Language(
   language: builtinAllLanguages['objectivec'],
   helloWorld:'#import <Foundation/Foundation.h> \nint main() {\n NSLog(@"Hello, World!");\n return 0;\n}',
   command: 'gcc',
-  icon: SvgPicture.asset('assets/material_icons/objective-c.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.m'), height: 35, width: 35),
   type: 'compiled'
 );
 final langfsharp = Language(
@@ -724,7 +725,7 @@ final langfsharp = Language(
   helloWorld: 'printfn "Hello, World!"',
   command: 'mono',
   type: 'compiled',
-  icon: SvgPicture.asset('assets/material_icons/fsharp.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.fs'), height: 35, width: 35),
 );
 final langperl = Language(
   name: 'Perl',
@@ -734,7 +735,7 @@ final langperl = Language(
   helloWorld: 'print "Hello, World!";',
   command: 'perl',
   type: 'interpreted',
-  icon: SvgPicture.asset('assets/material_icons/perl.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.pl'), height: 35, width: 35),
 ); 
 final langclojure = Language(
   name: 'Clojure',
@@ -743,21 +744,15 @@ final langclojure = Language(
   language: builtinAllLanguages['clojure'],
   helloWorld: '(println "Hello, World!")',
   command: 'lein run',
-  icon: SvgPicture.asset('assets/material_icons/clojure.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.clj'), height: 35, width: 35),
 );
 final langarduino = Language(
   name: 'Arduino',
   extension: ['ino'],
-  details:
-      'Used to program Arduino microcontrollers for interactive devices.',
+  details: 'Used to program Arduino microcontrollers for interactive devices.',
   language: builtinAllLanguages['arduino'],
-  helloWorld:
-      'void setup(){\n  Serial.begin(9600);\n} \n\nvoid loop(){\n  Serial.println("Hello, World!");\n  delay(1000);\n}',
-  icon: SvgPicture.asset(
-    'assets/icons/file-type-arduino.svg',
-    height: 35,
-    width: 35,
-  )
+  helloWorld: 'void setup(){\n  Serial.begin(9600);\n} \n\nvoid loop(){\n  Serial.println("Hello, World!");\n  delay(1000);\n}',
+  icon: SvgPicture(fileToIcon('file.ino'), height: 35, width: 35)
 );
 final langx86asm = Language(
   name: 'x86 assembly',
@@ -765,7 +760,7 @@ final langx86asm = Language(
   details: 'Low-level language for x86 processors.',
   language: builtinAllLanguages['x86asm'],
   helloWorld:'mov eax, 0 \nmov ebx, 4 \nmov ecx, msg \nmov edx, 13 \nint 0x80 \nret \nmsg db "Hello, World!", 0',
-  icon: SvgPicture.asset('assets/material_icons/assembly.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.asm'), height: 35, width: 35),
 );
 final langarmasm = Language(
   name: 'ARM assembly',
@@ -773,7 +768,7 @@ final langarmasm = Language(
   details:'Low-level language for ARM processors, common in embedded systems.',
   language: builtinAllLanguages['armasm'],
   helloWorld:'.section .data \nmsg: .asciz "Hello, World!" \n.section .text \n.global _start \n_start: \nldr r0, =msg \nmov r7, #4 \nsvc #0',
-  icon: SvgPicture.asset('assets/material_icons/assembly.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.s'), height: 35, width: 35),
 );
 final langavrasm = Language(
   name: 'AVR assembly',
@@ -781,7 +776,7 @@ final langavrasm = Language(
   details: 'Assembly language for AVR microcontrollers in embedded systems.',
   language: builtinAllLanguages['avrasm'],
   helloWorld:'.section .data \nmsg: .asciz "Hello, World!" \n.section .text \n.global _start \n_start: \nldi r16, low(msg) \nout 0x20, r16 \nldi r16, high(msg) \nout 0x21, r16',
-  icon: SvgPicture.asset('assets/material_icons/assembly.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.asm'), height: 35, width: 35),
 );
 final langcoffeescript = Language(
     name: 'Coffeescript',
@@ -791,7 +786,7 @@ final langcoffeescript = Language(
     helloWorld: 'console.log "Hello, World!"',
     command: 'coffee',
     type: 'interpreted',
-    icon: SvgPicture.asset('assets/material_icons/coffeescript.svg',height: 35,width: 35),
+    icon: SvgPicture(fileToIcon('file.coffee'), height: 35, width: 35),
   );
 
 final langaccesslog = Language(
@@ -800,7 +795,7 @@ final langaccesslog = Language(
   details: 'Common format for logging web server requests.',
   language: builtinAllLanguages['accesslog'],
   helloWorld: '# Placeholder for Hello, World!',
-  icon: SvgPicture.asset('assets/material_icons/log.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.log'), height: 35, width: 35),
 );
 final langada = Language(
   name: 'Ada',
@@ -808,7 +803,7 @@ final langada = Language(
   details: 'A structured, statically typed, high-level language.',
   language: builtinAllLanguages['ada'],
   helloWorld: 'with Ada.Text_IO; use Ada.Text_IO;\nbegin\n  Put_Line("Hello, World!");\nend;',
-  icon: SvgPicture.asset('assets/material_icons/ada.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.ada'), height: 35, width: 35),
 );
 final langangelscript = Language(
   name: 'AngelScript',
@@ -816,12 +811,7 @@ final langangelscript = Language(
   details: 'A scripting language designed for game development.',
   language: builtinAllLanguages['angelscript'],
   helloWorld: 'void main() {\n print("Hello, World!");\n}',
-  icon: SvgPicture.asset(
-    'assets/material_icons/angelscript.svg',
-    height: 40,
-    width: 40,
-    colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn)
-  ),
+  icon: SvgPicture(fileToIcon('file.as'), height: 35, width: 35)
 );
 final langbrainfuck = Language(
   name: 'Brainfuck',
@@ -829,7 +819,7 @@ final langbrainfuck = Language(
   details: 'A minimalist, esoteric programming language.',
   language: builtinAllLanguages['brainfuck'],
   helloWorld: '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+<<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.',
-  icon: SvgPicture.asset('assets/material_icons/brainfuck.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.bf'), height: 35, width: 35),
 );
 final langcmake = Language(
   name: 'CMake',
@@ -837,7 +827,7 @@ final langcmake = Language(
   details: 'Cross-platform build system.',
   language: builtinAllLanguages['cmake'],
   helloWorld: '# Placeholder for Hello, World!',
-  icon: SvgPicture.asset('assets/material_icons/cmake.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.cmake'), height: 35, width: 35),
 );
 final langd = Language(
   name: 'D',
@@ -845,7 +835,7 @@ final langd = Language(
   details: 'A system programming language with C-like syntax and features.',
   language: builtinAllLanguages['d'],
   helloWorld: 'import std.stdio; void main() { writeln("Hello, World!"); }',
-  icon: SvgPicture.asset('assets/material_icons/d.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.d'), height: 35, width: 35),
 );
 final langerlang = Language(
   name: 'Erlang',
@@ -853,7 +843,7 @@ final langerlang = Language(
   details: 'A language for building scalable, fault-tolerant systems.',
   language: builtinAllLanguages['erlang'],
   helloWorld: 'io:format("Hello, World!~n").',
-  icon: SvgPicture.asset('assets/material_icons/erlang.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.erl'), height: 35, width: 35),
 );
 final langfortran = Language(
   name: 'Fortran',
@@ -861,7 +851,7 @@ final langfortran = Language(
   details: 'A language for numerical and scientific computing.',
   language: builtinAllLanguages['fortran'],
   helloWorld: 'program hello\n  print *, "Hello, World!"\nend program hello',
-  icon: SvgPicture.asset('assets/material_icons/fortran.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.f90'), height: 35, width: 35),
 );
 final langgradle = Language(
   name: 'Gradle',
@@ -869,7 +859,7 @@ final langgradle = Language(
   details: 'Configuration file used for Android development.',
   language: builtinAllLanguages['gradle'],
   helloWorld: 'program hello\n  print *, "Hello, World!"\nend program hello',
-  icon: SvgPicture.asset('assets/material_icons/gradle.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.gradle'), height: 35, width: 35),
 );
 final langgroovy = Language(
   name: 'Groovy',
@@ -877,7 +867,7 @@ final langgroovy = Language(
   details: 'A language for the JVM with dynamic and static features.',
   language: builtinAllLanguages['groovy'],
   helloWorld: 'println "Hello, World!"',
-  icon: SvgPicture.asset('assets/material_icons/groovy.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.groovy'), height: 35, width: 35),
 );
 final langjulia = Language(
   name: 'Julia',
@@ -885,7 +875,7 @@ final langjulia = Language(
   details: 'A high-performance language for technical computing.',
   language: builtinAllLanguages['julia'],
   helloWorld: 'println("Hello, World!")',
-  icon: SvgPicture.asset('assets/material_icons/julia.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.jl'), height: 35, width: 35),
 );
 final langlisp = Language(
   name: 'Lisp',
@@ -893,7 +883,7 @@ final langlisp = Language(
   details: 'A family of functional, symbolic programming languages.',
   language: builtinAllLanguages['lisp'],
   helloWorld: '(print "Hello, World!")',
-  icon: SvgPicture.asset('assets/material_icons/lisp.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.lisp'), height: 35, width: 35),
 );
 final langverilog = Language(
   name: 'Verilog',
@@ -901,7 +891,7 @@ final langverilog = Language(
   details: 'A hardware description language used in digital design.',
   language: builtinAllLanguages['verilog'],
   helloWorld: 'module hello;\ninitial begin\n  \$display("Hello, World!");\nend\nendmodule',
-  icon: SvgPicture.asset('assets/material_icons/verilog.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.v'), height: 35, width: 35),
 );
 final langZig = Language(
   name: 'Zig',
@@ -909,7 +899,7 @@ final langZig = Language(
   details: 'Zig is a general-purpose programming language and toolchain for maintaining robust, optimal and reusable software.',
   language: langzig,
   helloWorld: 'const std = @import("std");\npub fn main() void {\n  std.debug.print("Hello, World!", .{});\n}',
-  icon: SvgPicture.asset('assets/material_icons/zig.svg',height: 35,width: 35),
+  icon: SvgPicture(fileToIcon('file.zig'), height: 35, width: 35),
   lspExecutable: '/data/data/com.roxum/bin/zls',
 );
 final langOCaml = Language(
@@ -918,7 +908,7 @@ final langOCaml = Language(
   details: 'An industrial-strength functional programming language with an emphasis on expressiveness and safety.',
   language: builtinAllLanguages['ocaml'],
   helloWorld: 'let () = print_endline "Hello, World!"',
-  icon: SvgPicture.asset('assets/material_icons/ocaml.svg',height: 35,width: 35)
+  icon: SvgPicture(fileToIcon('file.ml'), height: 35, width: 35),
 );
 
 List<Language> languages = [

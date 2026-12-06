@@ -157,10 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: code_forge
-      sha256: b79e71f1156d3b0c3868678dc13b150dd3ebb176a118498d979d8eb2d77f4144
+      sha256: c709dba738ee1dfd8a109bb35cd3986c87ad7c5dff6b9613ecc45e2ba9b3abe7
       url: "https://pub.dev"
     source: hosted
-    version: "12.0.0"
+    version: "12.2.0"
   collection:
     dependency: transitive
     description:
@@ -1404,6 +1404,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "15.4.0"
+  vscode_material_icon_theme:
+    dependency: "direct main"
+    description:
+      name: vscode_material_icon_theme
+      sha256: bb97923e7242262106fce803d2dbd3ed82ff62c1101b291d843a31e357f69da0
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.37.0"
   watcher:
     dependency: transitive
     description:
@@ -1480,10 +1488,10 @@ packages:
     dependency: "direct main"
     description:
       name: xterm2
-      sha256: "8df8c689c120f8c165d4354ead20d130ea00094247c860ba63920a8f07ee7d73"
+      sha256: "712b3a75685fee29a7f536f8cff51dc2558c279a804ab4e4ca94a7fa02b1f7d4"
       url: "https://pub.dev"
     source: hosted
-    version: "5.5.0"
+    version: "5.6.0"
   xterm2_core:
     dependency: transitive
     description:
@@ -1504,74 +1512,74 @@ packages:
     dependency: "direct main"
     description:
       name: zikzak_inappwebview
-      sha256: "4b35aa2ebc7964db03997b3b73477afe8ffac7430b9753a34bbf76f8be3938c1"
+      sha256: "83b6e031b0ac1828366516a6a5825293ee270a9592f74bc526067deb096e7dbc"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_android:
     dependency: transitive
     description:
       name: zikzak_inappwebview_android
-      sha256: "641176a297f6ff64d29bf1af842b5cd9f4c5cd891614d81dd091427ad02e07fa"
+      sha256: "54eceecd26e849e2972e5a0c570946f5ebbb289a666689b2eb4f6e1b6493d0ab"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_ios:
     dependency: transitive
     description:
       name: zikzak_inappwebview_ios
-      sha256: "1dcd1cfe76134a4479b8d7b3f8d49d4d76b17e2b7f87531c45fa5a5e0239ea25"
+      sha256: "3258b83228922bfa91c10e0532161e8d14c8f1e49546336be413fa0db4466c3e"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_linux:
     dependency: transitive
     description:
       name: zikzak_inappwebview_linux
-      sha256: "3f9422ee9366f0b7b765c43fcce57ed78b6642125f2e67d3616c54b155919954"
+      sha256: "55aad4ac08cb9831355c9e11f60fbe64527ad3479bb1c07bfb7cc04d5cec155b"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_macos:
     dependency: transitive
     description:
       name: zikzak_inappwebview_macos
-      sha256: "516047e0cce7bc0250395a9e1e24f072192875aa827e6abf138f2c6d9c3ffd6e"
+      sha256: e430cced2289c3aa783445d4ccdf36e435d9cbe0f8f6f4e47f3583f421aea281
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_platform_interface:
     dependency: transitive
     description:
       name: zikzak_inappwebview_platform_interface
-      sha256: "9f403aaa6fe3b80b841bad17320cdb276babfb924a8736c3136bf5593fd85eb7"
+      sha256: e67c01680acc3fab7d739e016c4486bdfee297bd78c3ceb80d5f7ee7a747b6a4
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_web:
     dependency: transitive
     description:
       name: zikzak_inappwebview_web
-      sha256: "17d4f43b5061e6a58d52554acbe077b36cc6ebc3e53360a981431c4d29edb321"
+      sha256: "6850233b7264c09c5be6b85ee8b6087e541bd8967a71dc59b8713747a58b6b29"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_inappwebview_windows:
     dependency: transitive
     description:
       name: zikzak_inappwebview_windows
-      sha256: "6d83a3b5714504ef4bcf9ae780e559bd467487ae8212c3913af2acc4e6ef5b22"
+      sha256: "7306fb0a1ea19a094c3584597d43ef6d5250484e90874d24d1cf433735621639"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zikzak_webview_windows:
     dependency: transitive
     description:
       name: zikzak_webview_windows
-      sha256: ae8ba6d2dc8a942d5e4772e547ecaaf233c5f08929726ba83373a657dfefec11
+      sha256: "851e405c54e63c190837447718ee6bf907dcd3bac8bea4443515cf4fdba0a801"
       url: "https://pub.dev"
     source: hosted
-    version: "6.7.0"
+    version: "6.7.1"
   zmodem:
     dependency: transitive
     description:
@@ -1613,5 +1621,5 @@ packages:
     source: hosted
     version: "7.6.1"
 sdks:
-  dart: ">=3.14.0 <4.0.0"
+  dart: ">=3.14.2 <4.0.0"
   flutter: ">=3.50.0"
