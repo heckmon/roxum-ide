@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import 'about.dart';
 import 'donation_page.dart';
 import 'file_manager.dart';
@@ -1742,7 +1743,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                       details: "Unknown language",
                                                       language: unknown,
                                                       helloWorld: "Unknown type of file",
-                                                      icon: null
                                                     );
                                                   })(),
                                                   isProject: false,
@@ -1782,56 +1782,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                               );
                                             }
 
-                                            switch (path.extension(entryPath).toLowerCase()) {
-                                              case '.pdf':
-                                                return Icon(
-                                                  Icons.picture_as_pdf,
-                                                  size: 25,
-                                                  color: Colors.red,
-                                                );
-                                              case '.doc':
-                                              case '.docx':
-                                                return FaIcon(
-                                                  FontAwesomeIcons.fileWord,
-                                                  color: Colors.blue,
-                                                  size: 23.5,
-                                                );
-                                              case '.ppt':
-                                              case '.pptx':
-                                                return FaIcon(
-                                                  FontAwesomeIcons.filePowerpoint,
-                                                  color: Colors.deepOrangeAccent,
-                                                  size: 23.5,
-                                                );
-                                              case '.xls':
-                                              case '.xlsx':
-                                                return FaIcon(
-                                                  FontAwesomeIcons.fileExcel,
-                                                  color: Colors.lightGreen,
-                                                  size: 23.5,
-                                                );
-                                              case '.csv':
-                                                return FaIcon(
-                                                  FontAwesomeIcons.fileCsv,
-                                                  color: Colors.lightGreen,
-                                                  size: 23.5,
-                                                );
-                                              case '.mp4':
-                                              case '.avi':
-                                              case '.mov':
-                                              case '.mkv':
-                                                return Icon(
-                                                  Icons.movie,
-                                                  color: Colors.orangeAccent,
-                                                  size: 25
-                                                );
-                                            }
-
-                                            final matchingLang = languages.where(
-                                              (lang) =>lang.extension.contains(
-                                                path.extension(entryPath).toLowerCase().replaceFirst(".",""))).toList();
-                                            if (matchingLang.isNotEmpty) return matchingLang[0].icon;
-                                            return langtxt.icon;
+                                            return SvgPicture(fileToIcon(path.basename(entryPath)));
                                           })(),
                                         ),
                                       ),

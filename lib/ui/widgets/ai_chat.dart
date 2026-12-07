@@ -20,6 +20,7 @@ import 'package:roxum/utils/copilot_chat.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class AIChat extends StatefulWidget {
   final String filePath, workspacePath;
@@ -2750,12 +2751,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                 SizedBox(
                                                   height: 18,
                                                   width: 18,
-                                                  child: languages.firstWhere(
-                                                    (item) => item.extension.contains(
-                                                      path.extension(widget.filePath).isNotEmpty ? path.extension(widget.filePath).substring(1) : '',
-                                                    ),
-                                                    orElse: () => languages.first,
-                                                  ).icon,
+                                                  child: SvgPicture(fileToIcon(path.basename(widget.filePath))),
                                                 ),
                                                 SizedBox(width: 3),
                                                 Text(

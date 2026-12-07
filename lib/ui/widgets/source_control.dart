@@ -14,8 +14,8 @@ import 'package:roxum/utils/ai.dart';
 import 'package:roxum/utils/constants.dart';
 import 'package:roxum/utils/copilot_chat.dart';
 import 'package:roxum/utils/functions.dart';
-import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class SourceControl extends StatefulWidget {
   final AppTheme appTheme;
@@ -4521,20 +4521,7 @@ $diffText
                                                           color: repoIndicator.$2.withValues(alpha: 0.1),
                                                           borderRadius: BorderRadius.circular(6),
                                                         ),
-                                                        child: (() {
-                                                          try {
-                                                            return languages.singleWhere((lang) => 
-                                                              lang.extension.contains(
-                                                                path.extension(path.basename(fileName),).replaceAll('.','',)
-                                                              )).icon;
-                                                          } catch (e) {
-                                                            return Icon(
-                                                              Icons .insert_drive_file,
-                                                              size: 18,
-                                                              color: repoIndicator.$2,
-                                                            );
-                                                          }
-                                                        })(),
+                                                        child: SvgPicture(fileToIcon(path.basename(fileName)))
                                                       ),
                                                       const SizedBox(
                                                         width: 12,
@@ -4681,21 +4668,7 @@ $diffText
                                                           color: repoIndicator.$2.withValues(alpha: 0.1),
                                                           borderRadius: BorderRadius.circular(6),
                                                         ),
-                                                        child: (() {
-                                                          try {
-                                                            return languages.singleWhere((lang)
-                                                              => lang.extension.contains(path.extension(
-                                                                  path.basename(fileName)).replaceAll('.', ''),
-                                                                  ),
-                                                                ).icon;
-                                                          } catch (e) {
-                                                            return Icon(
-                                                              Icons.insert_drive_file,
-                                                              size: 18,
-                                                              color: repoIndicator.$2,
-                                                            );
-                                                          }
-                                                        })(),
+                                                        child: SvgPicture(fileToIcon(path.basename(fileName)))
                                                       ),
                                                       const SizedBox(width: 12,),
                                                       Expanded(

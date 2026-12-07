@@ -15,6 +15,7 @@ import 'package:roxum/utils/ai.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class CodeEditor extends StatefulWidget {
   final File filePath;
@@ -993,7 +994,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                               SizedBox(
                                 height:14,
                                 width: 14,
-                                child: lang.icon
+                                child: SvgPicture(fileToIcon("file.${lang.extension[0]}")),
                               ),
                               Text(
                                 lang.name,

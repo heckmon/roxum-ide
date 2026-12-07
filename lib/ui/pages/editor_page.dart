@@ -368,78 +368,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   }
 
   Widget _buildTabIconForEditor(ActiveEditor editor, AppTheme appTheme) {
-    if (isImageFilePath(editor.file.path) || isSvgFilePath(editor.file.path)) {
-      return Icon(
-        Icons.image,
-        size: 16,
-        color: Colors.green,
-      );
-    }
-
-    switch (path.extension(editor.file.path).toLowerCase()) {
-      case '.pdf':
-        return Icon(
-          Icons.picture_as_pdf,
-          size: 16,
-          color: Colors.red,
-        );
-      case '.doc':
-      case '.docx':
-        return FaIcon(
-          FontAwesomeIcons.fileWord,
-          color: Colors.blue,
-          size: 15.5,
-        );
-      case '.ppt':
-      case '.pptx':
-        return FaIcon(
-          FontAwesomeIcons.filePowerpoint,
-          color: Colors.deepOrangeAccent,
-          size: 15.5,
-        );
-      case '.xls':
-      case '.xlsx':
-        return FaIcon(
-          FontAwesomeIcons.fileExcel,
-          color: Colors.lightGreen,
-          size: 15.5,
-        );
-      case '.csv':
-        return FaIcon(
-          FontAwesomeIcons.fileCsv,
-          color: Colors.lightGreen,
-          size: 15.5,
-        );
-      case '.mp4':
-      case '.avi':
-      case '.mov':
-      case '.mkv':
-        return Icon(
-          Icons.movie,
-          color: Colors.orangeAccent,
-          size: 16,
-        );
-    }
-
-    final icon = editor.languageDetails.icon;
-    if (icon is Widget) {
-      return SizedBox(
-        height: 16,
-        width: 16,
-        child: FittedBox(
-          fit: BoxFit.contain,
-          child: icon,
-        ),
-      );
-    }
-
-    return Icon(
-      Icons.insert_drive_file,
-      size: 16,
-      color: appTheme.isDark
-        ? const Color(0xffc0c0c0)
-        : const Color(0xff4b4b4b),
-    );
+    return SvgPicture(fileToIcon(path.basename(editor.file.path)), height: 16, width: 16);
   }
 
   Future<ActiveEditor> _buildEditorForFile(File file) async {
@@ -2238,71 +2167,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   size: 20,
                                                 ),
                                               ),
-                                              fileIconBuilder: (ext, fileName) {
-                                                if(ext == '') return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
-                                                final normalizedExt = ext.toLowerCase().startsWith('.')
-                                                  ? ext.toLowerCase()
-                                                  : '.${ext.toLowerCase()}';
-                                                if (isImageFilePath('preview$normalizedExt') || isSvgFilePath('preview$normalizedExt')) {
-                                                  return const Icon(
-                                                    Icons.image,
-                                                    color: Colors.green,
-                                                    size: 17,
-                                                  );
-                                                }
-
-                                                switch (normalizedExt) {
-                                                  case '.pdf':
-                                                    return Icon(
-                                                      Icons.picture_as_pdf,
-                                                      size: 17,
-                                                      color: Colors.red,
-                                                    );
-                                                  case '.doc':
-                                                  case '.docx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileWord,
-                                                      color: Colors.blue,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.ppt':
-                                                  case '.pptx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.filePowerpoint,
-                                                      color: Colors.deepOrangeAccent,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.xls':
-                                                  case '.xlsx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileExcel,
-                                                      color: Colors.lightGreen,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.csv':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileCsv,
-                                                      color: Colors.lightGreen,
-                                                      size: 18.5,
-                                                    );
-                                                  case '.mp4':
-                                                  case '.avi':
-                                                  case '.mov':
-                                                  case '.mkv':
-                                                    return Icon(
-                                                      Icons.movie,
-                                                      size: 17,
-                                                      color: Colors.orangeAccent
-                                                    );
-                                                }
-
-                                                return SizedBox(
-                                                  height: 17,
-                                                  width: 17,
-                                                  child:languages.firstWhere(
-                                                    (lang) => lang.extension.contains(normalizedExt.replaceFirst('.', '')),
-                                                    orElse: () => languages[0]).icon ?? langtxt.icon,
-                                                );
+                                              fileIconBuilder: (fileName) {
+                                                return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
                                               },
                                               folderStyle: FolderStyle(
                                                 iconForCreateFolder: Icon(

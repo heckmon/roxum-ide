@@ -1,5 +1,7 @@
+import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import 'editor_page.dart';
 import '../../utils/constants.dart';
@@ -13,7 +15,7 @@ class MenuScreen extends StatelessWidget {
     final List<Card> allLangs = languages
         .map((e) => Card(child: ListTile(
           shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-          leading: e.icon ?? langtxt.icon,
+          leading: SvgPicture(fileToIcon("file.${e.extension[0]}")),
           title: Padding(
             padding: const EdgeInsets.only(left: 5),
             child: Text(e.name),
@@ -66,7 +68,7 @@ class MenuScreen extends StatelessWidget {
                           .map((e) => Card(child: ListTile(
                             shape: const RoundedRectangleBorder(
                               borderRadius: BorderRadius.all(Radius.circular(10))),
-                            leading: e.icon ?? langtxt.icon,
+                            leading: SvgPicture(fileToIcon("file.${e.extension[0]}")),
                             title: Padding(
                               padding: const EdgeInsets.only(left: 5),
                               child: Text(e.name),

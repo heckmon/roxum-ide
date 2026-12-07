@@ -26,7 +26,7 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
   final void Function(File)? onFileTap;
   final List<Widget>? folderActions;
   final List<Widget>? fileActions;
-  final Widget Function(String fileExtension, String fileName)? fileIconBuilder;
+  final Widget Function(String fileName)? fileIconBuilder;
   final AppTheme appTheme;
   final ActiveEditorState? activeEditorState;
 
@@ -762,7 +762,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
         child: Row(
           children: [
             prefix,
-            widget.fileIconBuilder?.call(path.extension(file.path).toLowerCase(), path.basename(file.path))
+            widget.fileIconBuilder?.call(path.basename(file.path))
             ?? widget.fileStyle?.fileIcon
             ?? FileStyle().fileIcon,
             const SizedBox(width: 8),
