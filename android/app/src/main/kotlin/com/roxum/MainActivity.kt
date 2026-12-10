@@ -230,8 +230,61 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // Keep this list in sync with GeneratedPluginRegistrant: it is generated
+    // from pubspec.lock at build time and gitignored, so nothing verifies
+    // this hand-maintained copy automatically. Update both when adding or
+    // removing a plugin dependency.
+    private fun registerPluginsExceptUnsupportedLlama(flutterEngine: FlutterEngine) {
+        val plugins = flutterEngine.plugins
+        fun add(name: String, plugin: () -> io.flutter.embedding.engine.plugins.FlutterPlugin) {
+            try {
+                plugins.add(plugin())
+            } catch (e: Throwable) {
+                // Throwable, not Exception: a plugin whose native library is
+                // missing for this ABI throws LinkageError (e.g.
+                // UnsatisfiedLinkError) from its static initializer, which
+                // must not abort registration of the remaining plugins.
+                Log.e(TAG, "Error registering plugin $name", e)
+            }
+        }
+
+        add("android_file_picker") { com.mr.flutter.plugin.filepicker.FilePickerPlugin() }
+        add("android_intent_plus") { dev.fluttercommunity.plus.androidintent.AndroidIntentPlugin() }
+        add("flutter_archive") { com.kineapps.flutterarchive.FlutterArchivePlugin() }
+        add("flutter_file_downloader") { com.odehbros.flutter_file_downloader.FlutterFileDownloaderPlugin() }
+        add("flutter_secure_storage") { com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin() }
+        add("flutter_web_auth_2") { com.linusu.flutter_web_auth_2.FlutterWebAuth2Plugin() }
+        add("jni") { com.github.dart_lang.jni.JniPlugin() }
+        add("jni_flutter") { com.github.dart_lang.jni_flutter.JniFlutterPlugin() }
+        if (hasLlamaNativeLibrary()) {
+            add("llama_flutter_android") { com.write4me.llama_flutter_android.LlamaFlutterAndroidPlugin() }
+        } else {
+            Log.w(TAG, "Skipping llama_flutter_android: libllama_jni.so not available")
+        }
+        add("open_file_android") { com.crazecoder.openfile.OpenFilePlugin() }
+        add("shared_preferences_android") { io.flutter.plugins.sharedpreferences.SharedPreferencesPlugin() }
+        add("url_launcher_android") { io.flutter.plugins.urllauncher.UrlLauncherPlugin() }
+        add("video_player_android") { io.flutter.plugins.videoplayer.VideoPlayerPlugin() }
+        add("zikzak_inappwebview_android") {
+            wtf.zikzak.zikzak_inappwebview_android.InAppWebViewFlutterPlugin()
+        }
+    }
+
+    private fun hasLlamaNativeLibrary(): Boolean {
+        // System.loadLibrary only searches the primary native library dir,
+        // never a sibling ABI dir, so that is the only place that counts.
+        val nativeDir = applicationInfo.nativeLibraryDir ?: return false
+        return File(nativeDir, "libllama_jni.so").exists()
+    }
+
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
+        // FlutterActivity.configureFlutterEngine() auto-registers every plugin.
+        // The llama plugin only ships an ARM64 native library; instantiating it
+        // on x86_64 throws UnsatisfiedLinkError from its static initializer and
+        // the generated registrant aborts before SharedPreferencesPlugin runs.
+        // Register the same set explicitly, skipping only llama when its
+        // native library is absent for the running ABI.
+        registerPluginsExceptUnsupportedLlama(flutterEngine)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
