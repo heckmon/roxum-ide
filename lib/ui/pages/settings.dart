@@ -128,6 +128,7 @@ int main() {
     return 0;
 }''';
   final List<String> models = [
+    "AI/ML API",
     "Gemini",
     "Claude",
     "OpenAI",
