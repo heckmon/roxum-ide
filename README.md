@@ -54,9 +54,8 @@ It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runt
 - **SSH support for connecting with remote systems.**  
 - **Intergrate with external AI providers for agentic editing.**
 
-## What's new in 2.14.0:
-  - FIX: Weird color for bracket pair matching.
-  - ENHANCEMENT: Enhanced file explorer with real material file icons.
+## What's new in 2.14.1:
+  - ENHANCEMENT: Added AI/ML API via [#68](https://github.com/heckmon/roxum-ide/pull/68).
 
 ---
 ### Gallery
