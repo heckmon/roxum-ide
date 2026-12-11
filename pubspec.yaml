@@ -1,23 +1,23 @@
 name: roxum
 description: "A minimal and powerful IDE for Android."
 publish_to: 'none'
-version: 2.14.0+49
+version: 2.14.1+50
 
 environment:
   sdk: ^3.14.2
 
 dependencies:
   android_intent_plus: ^6.0.0
-  bloc: ^9.2.2
-  code_forge: ^12.2.0
+  bloc: ^9.2.3
+  code_forge: ^12.3.2
   cryptography: ^2.9.0
-  dartssh2: ^4.2.0
+  dartssh2: ^4.3.0
   diff_match_patch: ^0.4.1
   equatable: ^2.1.0
-  file_picker: ^13.4.1
+  file_picker: ^13.6.1
   flutter: { sdk: flutter }
   flutter_archive: ^6.3.2
-  flutter_bloc: ^9.1.2
+  flutter_bloc: ^9.1.3
   flutter_colorpicker: ^1.1.0
   flutter_file_downloader: ^2.1.1
   flutter_json: ^0.2.0
@@ -28,11 +28,11 @@ dependencies:
   flutter_svg: ^2.5.1
   flutter_web_auth_2: ^6.1.0
   font_awesome_flutter: ^11.0.0
-  html: ^0.15.6
-  http: ^1.2.2
+  html: ^0.15.8
+  http: ^1.7.0
   intl: ^0.20.2
   llama_flutter_android: { git: https://github.com/heckmon/Llama-Flutter.git }
-  markdown: ^7.3.1
+  markdown: ^7.4.0
   markdown_widget: ^2.3.2+8
   material_ui: any
   path: ^1.9.0

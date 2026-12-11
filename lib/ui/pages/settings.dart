@@ -128,13 +128,12 @@ int main() {
     return 0;
 }''';
   final List<String> models = [
-    "AI/ML API",
     "Gemini",
     "Claude",
     "OpenAI",
     "Grok",
     "DeepSeek",
-    "Gorq",
+    "AI/ML API",
     "TogetherAI",
     "Perplexity",
     "OpenRouter",
