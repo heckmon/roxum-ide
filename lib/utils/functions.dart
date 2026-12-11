@@ -337,7 +337,7 @@ Map<String, String> gitEnvs(String sharedPath) => {
   'HOME': homeDir,
   'GIT_EXEC_PATH': '$binDir/git-core',
   'GIT_SSL_CAINFO': '$certDir/cacert.pem',
-  'LD_LIBRARY_PATH': "$sharedPath:$libDir",
+  'LD_LIBRARY_PATH': [sharedPath, libDir].where((p) => p.isNotEmpty).join(':'),
   'ROXUM_SHARED_PATH': sharedPath,
 };
 
