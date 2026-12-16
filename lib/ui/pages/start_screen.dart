@@ -153,6 +153,7 @@ class _StartScreenState extends State<StartScreen> {
       {'src': '$sharedPath/libicudata.so', 'dst': '$libDir/libicudata.so.78'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/bash'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/sh'},
+      {'src': '$sharedPath/libqjs.so', 'dst': '$binDir/qjs'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-https'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-http'},
       {'src': '$sharedPath/libccls.so', 'dst': '$binDir/ccls'},
@@ -205,6 +206,19 @@ class _StartScreenState extends State<StartScreen> {
       final certBytes = await rootBundle.load('assets/certificates/cacert.pem');
       File('$certDir/cacert.pem').writeAsBytesSync(certBytes.buffer.asUint8List());
     }
+
+    final extSvrDir = Directory(extServerDir);
+    if(!extSvrDir.existsSync()) {
+      await extSvrDir.create(recursive: true);
+    }
+
+    final eventJs = await rootBundle.load('assets/extension/event.js');
+    final extHostJs = await rootBundle.load('assets/extension/extension_host.js');
+    final roxApiJs = await rootBundle.load('assets/extension/roxum_api.js');
+
+    File('$extServerDir/event.js').writeAsBytesSync(eventJs.buffer.asUint8List());
+    File('$extServerDir/extension_host.js').writeAsBytesSync(extHostJs.buffer.asUint8List());
+    File('$extServerDir/roxum_api.js').writeAsBytesSync(roxApiJs.buffer.asUint8List());
 
     await Process.run(
       "$binDir/git",
