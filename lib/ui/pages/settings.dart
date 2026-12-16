@@ -133,7 +133,7 @@ int main() {
     "OpenAI",
     "Grok",
     "DeepSeek",
-    "Gorq",
+    "AI/ML API",
     "TogetherAI",
     "Perplexity",
     "OpenRouter",

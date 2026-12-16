@@ -1759,6 +1759,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Perplexity():
       case OpenRouter():
       case FireWorks():
+      case AimlApi():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1828,6 +1829,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Perplexity():
       case OpenRouter():
       case FireWorks():
+      case AimlApi():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {

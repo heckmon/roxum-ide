@@ -937,6 +937,16 @@ class FireWorks extends OpenAiCompatible {
   FireWorks({required this.apiKey, required this.model});
 }
 
+class AimlApi extends OpenAiCompatible {
+  static const String defaultModel = "openai/gpt-4.1-mini";
+
+  @override
+  String get baseUrl => "https://api.aimlapi.com/v1";
+  @override
+  final String apiKey, model;
+  AimlApi({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;

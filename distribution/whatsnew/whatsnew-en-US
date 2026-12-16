@@ -1,3 +1,2 @@
-What's new in Roxum v2.14.0
-  - FIX: Weird color for bracket pair matching.
-  - ENHANCEMENT: Enhanced file explorer with real material file icons.
+What's new in Roxum v2.14.1:
+  - ENHANCEMENT: Added AI/ML API via #68
