@@ -237,7 +237,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         showDialog(
           context: context,
           builder: (_) => Dialog(
-            backgroundColor: context.read<AppThemeBloc>().state.appTheme.isDark
+            backgroundColor: context.read<AppThemeCubit>().state.appTheme.isDark
               ? const Color(0xff2b2b2b)
               : const Color.fromARGB(255, 240, 240, 240),
             child: Container(
@@ -252,7 +252,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     l10n.failedToCloneRepo,
                     style: TextStyle(
                       color: context
-                        .read<AppThemeBloc>()
+                        .read<AppThemeCubit>()
                         .state
                         .appTheme
                         .selectScreenCardTextColor,
@@ -265,7 +265,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     e.toString(),
                     style: TextStyle(
                       color: context
-                        .read<AppThemeBloc>()
+                        .read<AppThemeCubit>()
                         .state
                         .appTheme
                         .selectScreenCardTextColor,
@@ -296,7 +296,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     context.read<GithubAuthCubit>().refresh();
-    return BlocBuilder<AppThemeBloc, AppThemeState>(
+    return BlocBuilder<AppThemeCubit, AppThemeState>(
       builder: (context, appThemestate) {
         return BlocListener<PackageCatalogCubit, PackageCatalogState>(
           listenWhen: (previous, current) =>
@@ -657,23 +657,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ),
                 IconButton(
                   tooltip: l10n.appTheme,
-                  onPressed: () async {
-                    final prefs = await SharedPreferences.getInstance();
-                    final String? current = prefs.getString("savedAppTheme");
-                    if (current == "dark") {
-                      if (context.mounted) {
-                        context.read<AppThemeBloc>().add(
-                          AppThemeEvent(appTheme: LightTheme()),
-                        );
-                      }
-                      prefs.setString("savedAppTheme", "light");
+                  onPressed: () {
+                    final appThemeCubit = context.read<AppThemeCubit>();
+                    if (appThemeCubit.state.appTheme.isDark) {
+                      context.read<AppThemeCubit>().changeAppTheme(LightTheme());
                     } else {
-                      if (context.mounted) {
-                        context.read<AppThemeBloc>().add(
-                          AppThemeEvent(appTheme: DarkTheme()),
-                        );
-                      }
-                      prefs.setString("savedAppTheme", "dark");
+                      context.read<AppThemeCubit>().changeAppTheme(DarkTheme());
                     }
                   },
                   icon: appThemestate.appTheme.appThemeIcon,

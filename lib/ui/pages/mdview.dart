@@ -46,7 +46,7 @@ class _MdViewState extends State<MdView> {
   }
 
   String _buildHtml() {
-    final config = context.read<ConfigBloc>().state.codeForgeConfig;
+    final config = context.read<ConfigCubit>().state.codeForgeConfig;
     final editorTheme = getMergedHighlightThemes(config)[config['theme']] ??
         atomOneDarkTheme;
     final highlighter = _CodeHighlighter(editorTheme);

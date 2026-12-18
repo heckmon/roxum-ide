@@ -325,7 +325,7 @@ class _DownloadManagerState extends State<DownloadManager> {
 
   @override
   void initState() {
-    appThemeState = context.read<AppThemeBloc>().state;
+    appThemeState = context.read<AppThemeCubit>().state;
     _pfdInstallEvents = NativeChannel.moduleInstallEvents().asBroadcastStream();
     super.initState();
 
@@ -383,7 +383,7 @@ class _DownloadManagerState extends State<DownloadManager> {
     Extension? extensionMetadata,
   }) async {
     final l10n = AppLocalizations.of(context)!;
-    final downloadBloc = context.read<DownloadManagerBloc>();
+    final downloadBloc = context.read<DownloadManagerCubit>();
     final normalizedParentName = packageParentName?.toLowerCase();
 
     if (_hasAnotherDownloadInProgress(index)) {
@@ -551,7 +551,7 @@ class _DownloadManagerState extends State<DownloadManager> {
   Future<bool> _finalizeModuleOnlyInstall({
     required BuildContext context,
     required int index,
-    required DownloadManagerBloc downloadBloc,
+    required DownloadManagerCubit downloadBloc,
     required _PfdRuntimeConfig config,
     required String? packageParentName,
     required Extension? extensionMetadata,
@@ -763,7 +763,7 @@ class _DownloadManagerState extends State<DownloadManager> {
   Future<bool> _ensurePfdFeatureInstalled(
     BuildContext context,
     int index,
-    DownloadManagerBloc downloadBloc,
+    DownloadManagerCubit downloadBloc,
     {
     required _PfdRuntimeConfig config,
     }
@@ -850,7 +850,7 @@ class _DownloadManagerState extends State<DownloadManager> {
   }
 
   Future<void> _startExtraction(
-    DownloadManagerBloc downloadBloc,
+    DownloadManagerCubit downloadBloc,
     int index,
     String archivePath,
     String extractDir,
@@ -1497,7 +1497,7 @@ class _DownloadManagerState extends State<DownloadManager> {
                         trailing: SizedBox(
                           height: 50,
                           width: 100,
-                          child: BlocBuilder<DownloadManagerBloc, DownloadManagerState>(
+                          child: BlocBuilder<DownloadManagerCubit, DownloadManagerState>(
                             builder: (context, downloadState) {
                               final percent = downloadState.downloadProgress[index] ?? 0;
                               final File archiveFile = File("$runtimesDir/${runtimeItems[index].archiveName}");
@@ -1634,7 +1634,7 @@ class _DownloadManagerState extends State<DownloadManager> {
                                                   runtimePfdConfig.moduleName,
                                                 );
                                               }
-                                              context.read<DownloadManagerBloc>().removeDownload(index);
+                                              context.read<DownloadManagerCubit>().removeDownload(index);
                                               setState(() {
                                                 loadingIndexes.remove(index);
                                               });
@@ -1792,7 +1792,7 @@ class _DownloadManagerState extends State<DownloadManager> {
                         trailing: SizedBox(
                           height: 50,
                           width: 100,
-                          child: BlocBuilder<DownloadManagerBloc, DownloadManagerState>(
+                          child: BlocBuilder<DownloadManagerCubit, DownloadManagerState>(
                             builder: (context, downloadState) {
                               final percent = downloadState.downloadProgress[extensionIndex] ?? 0;
                               final File archiveFile = File("$extensionDir/${extensionItems[index].archiveName}");
@@ -1918,7 +1918,7 @@ class _DownloadManagerState extends State<DownloadManager> {
                                                   extensionPfdConfig.moduleName,
                                                 );
                                               }
-                                              context.read<DownloadManagerBloc>().removeDownload(extensionIndex);
+                                              context.read<DownloadManagerCubit>().removeDownload(extensionIndex);
                                               setState(() {
                                                 loadingIndexes.remove(extensionIndex);
                                               });

@@ -362,7 +362,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return BlocBuilder<AppThemeBloc, AppThemeState>(
+    return BlocBuilder<AppThemeCubit, AppThemeState>(
       builder: (context, appThemestate) {
         final appTheme = appThemestate.appTheme;
         return Scaffold(

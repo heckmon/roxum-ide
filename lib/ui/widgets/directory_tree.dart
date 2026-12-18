@@ -99,8 +99,8 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     return (defaultColor, null);
   }
 
-  bool isUnfolded(String dirPath) => context.read<FolderBloc>().state.folderStates[dirPath] ?? false;
-  void toggleFolder(String dirPath) => context.read<FolderBloc>().toggleFolder(dirPath);
+  bool isUnfolded(String dirPath) => context.read<FolderCubit>().state.folderStates[dirPath] ?? false;
+  void toggleFolder(String dirPath) => context.read<FolderCubit>().toggleFolder(dirPath);
 
   bool _isPathWithinRoot(String entityPath) {
     final normalizedRoot = path.normalize(widget.rootPath);
@@ -796,13 +796,13 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
   }
 
   void _expandAllFolders() {
-    final folderBloc = context.read<FolderBloc>();
+    final folderBloc = context.read<FolderCubit>();
     final allPaths = _getAllDirectoryPaths(Directory(widget.rootPath));
     folderBloc.setAllFoldersExpanded(allPaths, true);
   }
 
   void _collapseAllFolders() {
-    final folderBloc = context.read<FolderBloc>();
+    final folderBloc = context.read<FolderCubit>();
     final allPaths = _getAllDirectoryPaths(Directory(widget.rootPath));
     folderBloc.setAllFoldersExpanded(allPaths, false);
   }
@@ -1066,7 +1066,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     if (widget.enableGitFeatures) {
       return BlocBuilder<RepoStatusBloc, RepoStatusState>(
         builder: (context, repoState) {
-          return BlocBuilder<FolderBloc, FolderState>(
+          return BlocBuilder<FolderCubit, FolderState>(
             builder: (context, folderState) {
               return SingleChildScrollView(
                 child: _buildDirectoryTree(
@@ -1080,7 +1080,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
         },
       );
     } else {
-      return BlocBuilder<FolderBloc, FolderState>(
+      return BlocBuilder<FolderCubit, FolderState>(
         builder: (context, folderState) {
           return SingleChildScrollView(
             child: _buildDirectoryTree(

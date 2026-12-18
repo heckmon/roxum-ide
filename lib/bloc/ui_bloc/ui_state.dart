@@ -6,10 +6,8 @@ class StackState {
 }
 
 class ConfigState {
-  final double fontSize;
   final Map<String, dynamic> codeForgeConfig;
   const ConfigState({
-    required this.fontSize,
     required this.codeForgeConfig
   });
   ConfigState copyWith({
@@ -17,20 +15,14 @@ class ConfigState {
     Map<String, dynamic>? codeForgeConfig
   }){
     return ConfigState(
-      fontSize: fontSize ?? this.fontSize,
       codeForgeConfig: codeForgeConfig ?? this.codeForgeConfig
     );
   }
 }
 
-class GeneralState{
-  final Map<String, dynamic> generalSettings;
-  GeneralState({required this.generalSettings});
-}
-
 class MenuSearchState {
-  final List<Card> searchedLangs;
-  const MenuSearchState({required this.searchedLangs});
+  final List<Language> searchedLangs;
+  const MenuSearchState(this.searchedLangs);
 }
 
 class FindWordState {

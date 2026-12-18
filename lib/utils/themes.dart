@@ -807,6 +807,7 @@ class EditingFieldStyle {
 
 abstract class AppTheme{
   bool get isDark;
+  String get text;
   Color get scaffoldBg;
   Color get selectScreenCardsBg;
   Color get selectScreenCardTextColor;
@@ -827,6 +828,8 @@ abstract class AppTheme{
 class DarkTheme extends AppTheme{
   @override
   bool get isDark => true;
+  @override
+  String get text => "dark";
   @override
   Color get scaffoldBg => const Color(0xff181818);
   @override
@@ -860,6 +863,8 @@ class DarkTheme extends AppTheme{
 class LightTheme extends AppTheme{
   @override
   bool get isDark => false;
+  @override
+  String get text => "light";
   @override
   Color get scaffoldBg => Colors.white;
   @override

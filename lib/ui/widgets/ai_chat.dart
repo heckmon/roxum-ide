@@ -2520,7 +2520,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       },
       child: BlocBuilder<AIChatUIBloc, AIChatUIState>(
         builder: (context, aiChatUIState) {
-          return BlocBuilder<AppThemeBloc, AppThemeState>(
+          return BlocBuilder<AppThemeCubit, AppThemeState>(
             builder: (context, appThemeState) {
               return BlocBuilder<AIBloc, AIState>(
                 builder: (context, aiState) {
@@ -2784,7 +2784,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                             ),
                                           ),
                                           Expanded(
-                                            child: BlocBuilder<ConfigBloc, ConfigState>(
+                                            child: BlocBuilder<ConfigCubit, ConfigState>(
                                               builder: (context, configState) {
                                                 final theme = getMergedHighlightThemes(
                                                   configState.codeForgeConfig

@@ -351,7 +351,7 @@ class _StartScreenState extends State<StartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = context.read<AppThemeBloc>().state.appTheme;
+    final theme = context.read<AppThemeCubit>().state.appTheme;
     return Scaffold(
       body: Center(
         child: isDone

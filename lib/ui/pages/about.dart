@@ -11,7 +11,7 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final color = context.read<AppThemeBloc>().state.appTheme.selectScreenCardTextColor;
+    final color = context.read<AppThemeCubit>().state.appTheme.selectScreenCardTextColor;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.aboutRoxum),

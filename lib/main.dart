@@ -87,18 +87,17 @@ class _MainAppState extends State<MainApp> {
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (_) => ExtensionCubit(ExtensionManagerState(extensionManager))),
-        BlocProvider(create: (_) => ConfigBloc(codeForgeConfig: jsonDecode(widget.codeForgeConfig))),
-        BlocProvider(create: (_) => FolderBloc()),
+        BlocProvider(create: (_) => ConfigCubit(jsonDecode(widget.codeForgeConfig))),
+        BlocProvider(create: (_) => FolderCubit()),
         BlocProvider(create: (_) => GitCommitBloc()),
         BlocProvider(create: (_) => RecentCubit(RecentState(recent: jsonDecode(widget.recent)))),
-        BlocProvider(create: (_) => AppThemeBloc(appTheme: themeMap[widget.appTheme]!)),
+        BlocProvider(create: (_) => AppThemeCubit(themeMap[widget.appTheme]!)),
         BlocProvider(create: (_) => WebViewBloc()),
-        BlocProvider(create: (_) => MenuSearchBloc()),
-        BlocProvider(create: (_) => DownloadManagerBloc()),
+        BlocProvider(create: (_) => MenuSearchCubit()),
+        BlocProvider(create: (_) => DownloadManagerCubit()),
         BlocProvider(create: (_) => PackageCatalogCubit()),
         BlocProvider(create: (_) => GithubAuthCubit()),
         BlocProvider(create: (_) => ChatSessionBloc()..add(LoadChatSessions())),
-        BlocProvider(create: (_) => GeneralBloc({"autoSave": jsonDecode(widget.codeForgeConfig)['autoSave'] as bool})),
         BlocProvider(create: (_) => CopilotBloc()),
         BlocProvider(create: (_) => CopilotChatBloc()),
         BlocProvider(create: (_) => LocalLlamaBloc()),
@@ -110,7 +109,7 @@ class _MainAppState extends State<MainApp> {
         BlocProvider(create: (_) => TerminalSessionBloc(
           initialFontSize: ((){
             try {
-              final raw = context.read<ConfigBloc>().state.codeForgeConfig['terminalFontSize'];
+              final raw = context.read<ConfigCubit>().state.codeForgeConfig['terminalFontSize'];
               if (raw is num) return raw.toDouble();
               if (raw is String) return double.tryParse(raw) ?? 14.0;
             } catch (_) {}
@@ -125,7 +124,7 @@ class _MainAppState extends State<MainApp> {
           copilotBloc: context.read<CopilotBloc>(),
         )),
       ],
-      child: BlocBuilder<AppThemeBloc, AppThemeState>(
+      child: BlocBuilder<AppThemeCubit, AppThemeState>(
         builder: (context, appThemeState) {
           context.read<GgufDownloadCubit>().onTaskCompleted = (task) async {
             final result = await GgufModel.registerGgufModelWithAI(task);

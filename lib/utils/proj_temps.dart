@@ -39,7 +39,7 @@ class PlainTemplates extends ProjectTemplates {
     if (await dir.exists() && !(await dir.list().isEmpty)) {
       if (!context.mounted) return;
 
-      final appTheme = context.read<AppThemeBloc>().state.appTheme;
+      final appTheme = context.read<AppThemeCubit>().state.appTheme;
       final shouldOverwrite = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(

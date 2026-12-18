@@ -39,7 +39,7 @@ class ContributePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AppThemeBloc, AppThemeState>(
+    return BlocBuilder<AppThemeCubit, AppThemeState>(
       builder: (context, appThemeState) {
         final theme = appThemeState.appTheme;
         final isDark = theme.isDark;

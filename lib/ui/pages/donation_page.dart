@@ -33,7 +33,7 @@ class BuyMeCoffee extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return BlocBuilder<AppThemeBloc, AppThemeState>(
+    return BlocBuilder<AppThemeCubit, AppThemeState>(
       builder: (context, appThemeState) {
         return Scaffold(
           backgroundColor: appThemeState.appTheme.scaffoldBg,

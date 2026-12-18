@@ -1765,6 +1765,7 @@ Future<String> getCodeForgeConfig() async {
     "terminalTheme": "classic-green",
     "fontFamily": "jetBrainsMono",
     "terminalFontSize": 14.0,
+    "editorFontSize": 15.0,
     "isAIEnabled": true,
     "manualCompletion": true,
     "autoSave": true,
@@ -1778,8 +1779,7 @@ Future<String> getCodeForgeConfig() async {
   }
   try {
     final Map<String, dynamic> storedConfig = jsonDecode(configString);
-    final mergedConfig = Map<String, dynamic>.from(defaultConfig)
-      ..addAll(storedConfig);
+    final mergedConfig = Map<String, dynamic>.from(defaultConfig)..addAll(storedConfig);
     return jsonEncode(mergedConfig);
   } catch (e) {
     return jsonEncode(defaultConfig);

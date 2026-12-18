@@ -225,7 +225,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
   }
 
   Future<bool> _confirmOverwriteExternalTarget(FileSystemEntity entity) async {
-    final appTheme = context.read<AppThemeBloc>().state.appTheme;
+    final appTheme = context.read<AppThemeCubit>().state.appTheme;
     final itemName = path.basename(entity.path);
 
     return await showDialog<bool>(
@@ -493,7 +493,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: context.read<AppThemeBloc>().state.appTheme.isDark
+      backgroundColor: context.read<AppThemeCubit>().state.appTheme.isDark
           ? const Color(0xff1f1f1f)
           : Colors.white,
       builder: (sheetContext) {
@@ -652,7 +652,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.watch<AppThemeBloc>().state.appTheme;
+    final appTheme = context.watch<AppThemeCubit>().state.appTheme;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mini File Manager'),
@@ -865,7 +865,7 @@ class _NamePromptDialogState extends State<_NamePromptDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.read<AppThemeBloc>().state.appTheme;
+    final appTheme = context.read<AppThemeCubit>().state.appTheme;
 
     return Dialog(
       backgroundColor: Colors.transparent,

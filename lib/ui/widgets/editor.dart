@@ -45,8 +45,6 @@ class CodeEditor extends StatefulWidget {
 }
 
 class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMixin {
-  double _initialFontSize = 10.0;
-  double _currentScale = 1.0;
   Timer? _saveTimer, _statusRefreshTimer;
   Timer? _copilotDebounceTimer;
   StreamSubscription<CopilotState>? _copilotSubscription;
@@ -75,10 +73,9 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
         controller.openFile = widget.filePath.path;
         controller.notifyListeners();
       }
-    } catch (_) {
-    }
-    final generalState = context.read<GeneralBloc>().state;
-    final configState = context.read<ConfigBloc>().state;
+    } catch (_) {}
+
+    final configState = context.read<ConfigCubit>().state;
     
     _setupCopilotListener();
     
@@ -90,7 +87,7 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
         _requestCopilotCompletion();
       }
       
-      if (generalState.generalSettings['autoSave'] ?? true) {
+      if (configState.codeForgeConfig['autoSave'] ?? true) {
         _saveTimer?.cancel();
         _saveTimer = Timer(const Duration(milliseconds: 85), () {
           try {
@@ -261,84 +258,62 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
   Widget build(BuildContext context) {
     super.build(context);
     final codeController = widget.codeController;
-    return BlocBuilder<GeneralBloc, GeneralState>(
-      builder: (context, generalState) {
-        return BlocBuilder<ConfigBloc, ConfigState>(
-          builder: (context, configState) {
-            return GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onScaleStart: (details) {
-                if (details.pointerCount == 2) {
-                  _initialFontSize = configState.fontSize;
-                }
-              },
-              onScaleUpdate: (details) {
-                if (details.pointerCount == 2) {
-                  _currentScale = details.scale;
-                  double newFontSize = _initialFontSize * _currentScale;
-                  newFontSize = newFontSize.clamp(8.0, 48.0);
-                  context.read<ConfigBloc>().add(
-                    SetFontSize(fontSize: newFontSize),
-                  );
-                }
-              },
-              child: BlocBuilder<AIBloc, AIState>(
-                builder: (context, aiState) {
-                  final ext = path.extension(widget.filePath.path).toLowerCase();
-                  final primaryMode = widget.language.language;
-
-                  return CodeForge(
-                    codeForgeFeatures: CodeForgeFeatures(
-                      enableMinimap: false,
-                      useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
-                      lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
-                      enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
-                      enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
-                    ),
-                    tabSize: (configState.codeForgeConfig['tabSize'] ?? 2) as int,
-                    key: ValueKey('${widget.filePath.path}:${widget.language.name}'),
-                    horizontalScrollController: null,
-                    verticalScrollController: null,
-                    language: primaryMode,
-                    extraLanguages: (() {
-                      if (ext == '.tsx' || ext == '.jsx' || ext == '.md') {
-                        final Mode? xmlMode = langxml.language;
-                        if (xmlMode != null) {
-                          return <Mode>[xmlMode];
-                        }
-                      }
-
-                      return const <Mode>[];
-                    })(),
-                    customCodeSnippets: widget.language.customCodeSnippet,
-                    filePath: widget.filePath.path,
-                    codeForgeStyling: CodeForgeStyling(
-                      selectionStyle: CodeSelectionStyle(
-                        selectionColor: Colors.blueAccent.withAlpha(80),
-                        cursorBubbleColor: Colors.blue,
-                      ),
-                      matchedWordStyle: const MatchedWordStyle(
-                        currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
-                        otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
-                      ),
-                      textStyle: TextStyle(
-                        fontFamily: configState.codeForgeConfig['fontFamily'],
-                        fontSize: configState.fontSize,
-                      ),
-                    ),
-                    editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[configState.codeForgeConfig['theme']],
-                    controller: codeController,
-                    undoController: widget.undoRedoController,
-                    findController: widget.findController,
-                    finderBuilder: (context, findController) {
-                      return FindPanelWidget(
-                        controller: findController,
-                        onClose: widget.onFindPanelClose,
-                      );
-                    },
-                  );
-                },
+    return BlocBuilder<ConfigCubit, ConfigState>(
+      builder: (context, configState) {
+        return BlocBuilder<AIBloc, AIState>(
+          builder: (context, aiState) {
+            final ext = path.extension(widget.filePath.path).toLowerCase();
+            final primaryMode = widget.language.language;
+        
+            return CodeForge(
+              codeForgeFeatures: CodeForgeFeatures(
+                enableMinimap: false,
+                useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
+                lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
+                enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
+                enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
               ),
+              tabSize: (configState.codeForgeConfig['tabSize'] ?? 2) as int,
+              key: ValueKey('${widget.filePath.path}:${widget.language.name}'),
+              horizontalScrollController: null,
+              verticalScrollController: null,
+              language: primaryMode,
+              extraLanguages: (() {
+                if (ext == '.tsx' || ext == '.jsx' || ext == '.md') {
+                  final Mode? xmlMode = langxml.language;
+                  if (xmlMode != null) {
+                    return <Mode>[xmlMode];
+                  }
+                }
+        
+                return const <Mode>[];
+              })(),
+              customCodeSnippets: widget.language.customCodeSnippet,
+              filePath: widget.filePath.path,
+              codeForgeStyling: CodeForgeStyling(
+                selectionStyle: CodeSelectionStyle(
+                  selectionColor: Colors.blueAccent.withAlpha(80),
+                  cursorBubbleColor: Colors.blue,
+                ),
+                matchedWordStyle: const MatchedWordStyle(
+                  currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
+                  otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: configState.codeForgeConfig['fontFamily'],
+                  fontSize: configState.codeForgeConfig['editorFontSize'],
+                ),
+              ),
+              editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[configState.codeForgeConfig['theme']],
+              controller: codeController,
+              undoController: widget.undoRedoController,
+              findController: widget.findController,
+              finderBuilder: (context, findController) {
+                return FindPanelWidget(
+                  controller: findController,
+                  onClose: widget.onFindPanelClose,
+                );
+              },
             );
           },
         );
@@ -372,9 +347,9 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   late final AppTheme appTheme;
   late final CodeForgeController controller;
   late final UndoRedoController undoRedoController;
-  late Language language;
   late final File file;
   late final String ext;
+  late Language language;
   final GlobalKey<_CodeEditorState> _editorKey = GlobalKey();
   final cursor = ValueNotifier<({int line, int col})>((line: 0, col: 0));
   final isGeneratingCompletion = ValueNotifier<bool>(false);
@@ -416,7 +391,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     if (selectedLanguage.name == language.name) return;
 
     final activeEditorBloc = context.read<ActiveEditorBloc>();
-    final codeForgeConfig = context.read<ConfigBloc>().state.codeForgeConfig;
+    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
 
     LspConfig? nextLspConfig;
     if (codeForgeConfig['enableLSP'] == true) {
@@ -881,7 +856,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   Widget build(BuildContext context) {
     final sctrl = ScrollController();
     super.build(context);
-    final codeForgeConfig = context.watch<ConfigBloc>().state.codeForgeConfig;
+    final codeForgeConfig = context.watch<ConfigCubit>().state.codeForgeConfig;
     final activeEditorBloc = context.watch<ActiveEditorBloc>();
     final lspLanguageId = _lspLanguageIdForPath(language, file.path);
     final lspCacheKey = ActiveEditorBloc.buildLspCacheKey(
@@ -1219,15 +1194,21 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           Tooltip(
                             message: "zoom in",
                             child: bottomTool(appTheme.isDark, Icons.zoom_in, () {
-                              double currentFontSize = context.read<ConfigBloc>().state.fontSize;
-                              context.read<ConfigBloc>().add(SetFontSize(fontSize: currentFontSize * 1.15));
+                              final currentState = context.read<ConfigCubit>().state;
+                              final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
+                              final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
+                              newConfig['editorFontSize'] = (currentFontSize * 1.15).clamp(8.0, 35.0);
+                              context.read<ConfigCubit>().updateConfig(newConfig);
                             }),
                           ),
                           Tooltip(
                             message: "zoom out",
                             child: bottomTool(appTheme.isDark, Icons.zoom_out, () {
-                              double currentFontSize = context.read<ConfigBloc>().state.fontSize;
-                              context.read<ConfigBloc>().add(SetFontSize(fontSize: currentFontSize * 0.9));
+                              final currentState = context.read<ConfigCubit>().state;
+                              final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
+                              final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
+                              newConfig['editorFontSize'] = (currentFontSize * 0.9).clamp(8.0, 35.0);
+                              context.read<ConfigCubit>().updateConfig(newConfig);
                             }),
                           ),
                           Tooltip(
@@ -1392,7 +1373,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                                         orElse: () => languages[0],
                                       );
                             
-                                      final config = context.read<ConfigBloc>().state.codeForgeConfig;
+                                      final config = context.read<ConfigCubit>().state.codeForgeConfig;
                                       LspConfig? lspConfig;
                                       if (config['enableLSP']) {
                                         lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(

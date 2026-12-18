@@ -557,14 +557,14 @@ class _SetupTerminalState extends State<SetupTerminal> {
   }
 
   Future<void> _saveTerminalFontSize(double fontSize) async {
-    final configState = context.read<ConfigBloc>().state;
+    final configState = context.read<ConfigCubit>().state;
     final currentConfig = Map<String, dynamic>.from(configState.codeForgeConfig);
     currentConfig['terminalFontSize'] = fontSize;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('codeForgeConfig', jsonEncode(currentConfig));
     if (!mounted) return;
-    context.read<ConfigBloc>().add(ChangeConfigEvent(currentConfig));
+    context.read<ConfigCubit>().updateConfig(currentConfig);
   }
 
   void _onTerminalFontSizeChanged(double fontSize) {
@@ -1361,8 +1361,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
       child: BlocBuilder<TerminalSessionBloc, TerminalSessionState>(
         builder: (context, state) {
           final activeRuntime = _activeRuntime();
-          final appTheme = context.watch<AppThemeBloc>().state.appTheme;
-          final configState = context.watch<ConfigBloc>().state;
+          final appTheme = context.watch<AppThemeCubit>().state.appTheme;
+          final configState = context.watch<ConfigCubit>().state;
           final activeTerminalTheme = terminalThemePresetById(
             configState.codeForgeConfig['terminalTheme']?.toString(),
           );

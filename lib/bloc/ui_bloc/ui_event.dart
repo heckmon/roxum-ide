@@ -9,26 +9,6 @@ sealed class RestEvent extends UiEvent {}
 @immutable
 sealed class AIEvent extends UiEvent{}
 
-class StackIndexChange extends UiEvent {
-  final int stackValue;
-  StackIndexChange({required this.stackValue});
-}
-
-class SetFontSize extends UiEvent{
-  final double fontSize;
-  SetFontSize({required this.fontSize});
-}
-
-class ChangeConfigEvent extends UiEvent{
-  final Map<String, dynamic> codeForgeConfig;
-  ChangeConfigEvent(this.codeForgeConfig);
-}
-
-class Search extends UiEvent {
-  final List<Card> searchedLangs;
-  Search({required this.searchedLangs});
-}
-
 class FindWord extends UiEvent {
   final String word;
   final bool matchCase, matchWholeWord, isRegex;
@@ -86,11 +66,6 @@ class FileTreeEvent extends UiEvent{
   FileTreeEvent({required this.folderStates});
 }
 
-class AppThemeEvent extends UiEvent{
-  final AppTheme appTheme;
-  AppThemeEvent({required this.appTheme});
-}
-
 class EditorEvent {}
 
 class ActiveEditorEvent extends EditorEvent{
@@ -145,12 +120,6 @@ class DownloadProgressEvent extends UiEvent{
   final Map<String, double>? downloadProgress;
 
   DownloadProgressEvent(this.downloadProgress);
-}
-
-class GeneralEvent extends UiEvent {
-  final Map<String, dynamic> generalSettings; 
-
-  GeneralEvent({required this.generalSettings});
 }
 
 class AIChatEvent extends UiEvent {

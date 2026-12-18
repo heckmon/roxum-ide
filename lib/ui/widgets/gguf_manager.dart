@@ -53,7 +53,7 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.watch<AppThemeBloc>().state.appTheme;
+    final appTheme = context.watch<AppThemeCubit>().state.appTheme;
     final isDark = appTheme.isDark;
     final textColor = appTheme.selectScreenCardTextColor;
 

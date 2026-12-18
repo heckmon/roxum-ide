@@ -1883,10 +1883,8 @@ int main() {
   }
 
   Future<void> _saveCodeForgeConfig(Map<String, dynamic> currentState) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('codeForgeConfig', jsonEncode(currentState));
     if (mounted) {
-      context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+      context.read<ConfigCubit>().updateConfig(currentState);
     }
   }
 
@@ -2322,7 +2320,7 @@ int main() {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ConfigBloc, ConfigState>(
+    return BlocBuilder<ConfigCubit, ConfigState>(
       builder: (context, configState) {
         final theme = configState.codeForgeConfig['theme'];
         final fontFamily = configState.codeForgeConfig['fontFamily'];
@@ -2333,7 +2331,7 @@ int main() {
         final tabSize = configState.codeForgeConfig['tabSize'] ?? 2;
         final terminalThemeId = (configState.codeForgeConfig['terminalTheme'] ?? defaultTerminalThemeId).toString();
         final selectedTerminalThemePreset = terminalThemePresetById(terminalThemeId);
-        return BlocBuilder<AppThemeBloc, AppThemeState>(
+        return BlocBuilder<AppThemeCubit, AppThemeState>(
           builder: (context, appThemeState) {
             return Scaffold(
               appBar: AppBar(
@@ -2359,36 +2357,25 @@ int main() {
                         "Auto Save",
                         Icon(Icons.save, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
                         appThemeState.appTheme.isDark,
-                        trailing: BlocBuilder<GeneralBloc, GeneralState>(
-                          builder: (context, generalState) {
-                            return FlutterSwitch(
-                              borderRadius: 5,
-                              width: 65,
-                              height: 26,
-                              toggleSize: 32,
-                              toggleColor: Color(0xff007ACC),
-                              inactiveToggleColor: Colors.white,
-                              activeColor: appThemeState.appTheme.isDark ? Color(0xff303030) : Color(0xffb0c6fe),
-                              activeIcon: Text("On", style: TextStyle(color: Colors.white)),
-                              inactiveIcon: Text("Off", style: TextStyle(color: Colors.grey)),
-                              toggleShape: BoxShape.rectangle,
-                              toggleBorderRadius: .circular(4),
-                              padding: 2,
-                              value: generalState.generalSettings['autoSave'] ?? true,
-                              onToggle: (value) async{
-                                final prefs = await SharedPreferences.getInstance();
-                                final currentState = configState.codeForgeConfig;
-                                currentState['autoSave'] = value;
-                                await prefs.setString('codeForgeConfig', jsonEncode(currentState));
-                                prefs.setInt("fontSize", value ? 20 : 15);
-                                if(context.mounted) {
-                                  final currentval = context.read<GeneralBloc>().state.generalSettings;
-                                  currentval['autoSave'] = value;
-                                  context.read<GeneralBloc>().add(GeneralEvent(generalSettings: currentval));
-                                }
-                              }
-                            );
-                          },
+                        trailing: FlutterSwitch(
+                          borderRadius: 5,
+                          width: 65,
+                          height: 26,
+                          toggleSize: 32,
+                          toggleColor: Color(0xff007ACC),
+                          inactiveToggleColor: Colors.white,
+                          activeColor: appThemeState.appTheme.isDark ? Color(0xff303030) : Color(0xffb0c6fe),
+                          activeIcon: Text("On", style: TextStyle(color: Colors.white)),
+                          inactiveIcon: Text("Off", style: TextStyle(color: Colors.grey)),
+                          toggleShape: BoxShape.rectangle,
+                          toggleBorderRadius: .circular(4),
+                          padding: 2,
+                          value: configState.codeForgeConfig['autoSave'] ?? true,
+                          onToggle: (value) {
+                            final Map<String, dynamic> currentState = Map.from(configState.codeForgeConfig);
+                            currentState['autoSave'] = value;
+                            context.read<ConfigCubit>().updateConfig(currentState);
+                          }
                         ),
                       ),
                       settingsDivider,
@@ -2418,15 +2405,12 @@ int main() {
                           activeIcon: Icon(Icons.dark_mode, color: Colors.white,),
                           inactiveIcon: Icon(Icons.light_mode),
                           value: appThemeState.appTheme.isDark,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
-                            if(value){
-                              if(context.mounted) context.read<AppThemeBloc>().add(AppThemeEvent(appTheme: DarkTheme()));
-                              prefs.setString("savedAppTheme", "dark");
-                            }
-                            else{
-                              if(context.mounted) context.read<AppThemeBloc>().add(AppThemeEvent(appTheme: LightTheme()));
-                              prefs.setString("savedAppTheme", "light");
+                          onToggle: (value) {
+                            final appThemeCubit = context.read<AppThemeCubit>();
+                            if (appThemeCubit.state.appTheme.isDark) {
+                              context.read<AppThemeCubit>().changeAppTheme(LightTheme());
+                            } else {
+                              context.read<AppThemeCubit>().changeAppTheme(DarkTheme());
                             }
                           }
                         )
@@ -2581,14 +2565,12 @@ int main() {
                                                   color: Colors.transparent,
                                                   child: InkWell(
                                                     borderRadius: BorderRadius.circular(12),
-                                                    onTap: () async {
+                                                    onTap: () {
                                                       setDialogState(() => selectedTheme = themeName);
-                                                      final prefs = await SharedPreferences.getInstance();
                                                       final currentState = configState.codeForgeConfig;
                                                       currentState['theme'] = themeName;
-                                                      await prefs.setString('codeForgeConfig', jsonEncode(currentState));
                                                       if (context.mounted) {
-                                                        context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                                                        context.read<ConfigCubit>().updateConfig(currentState);
                                                         Navigator.of(dialogContext).pop();
                                                       }
                                                     },
@@ -2661,7 +2643,7 @@ int main() {
                                                                 if (!context.mounted) {
                                                                   return;
                                                                 }
-                                                                final refreshedConfigState = context.read<ConfigBloc>().state;
+                                                                final refreshedConfigState = context.read<ConfigCubit>().state;
                                                                 setDialogState(() {
                                                                   mergedThemes
                                                                     ..clear()
@@ -2895,14 +2877,12 @@ int main() {
                                               color: Colors.transparent,
                                               child: InkWell(
                                                 borderRadius: BorderRadius.circular(12),
-                                                onTap: () async {
+                                                onTap: () {
                                                   setDialogState(() => selectedFont = fontName);
                                                   final currentState = configState.codeForgeConfig;
                                                   currentState['fontFamily'] = fontName;
-                                                  final prefs = await SharedPreferences.getInstance();
-                                                  await prefs.setString('codeForgeConfig', jsonEncode(currentState));
                                                   if (context.mounted) {
-                                                    context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                                                    context.read<ConfigCubit>().updateConfig(currentState);
                                                     Navigator.of(dialogContext).pop();
                                                   }
                                                 },
@@ -3024,12 +3004,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: isIndentEnabled,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['indentLineStatus'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            if(context.mounted) context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -3056,13 +3034,11 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: useSpaceAsTab,
-                          onToggle: (value) async {
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = Map<String, dynamic>.from(configState.codeForgeConfig)
                               ..['useSpaceAsTab'] = value;
-                            await prefs.setString("codeForgeConfig", jsonEncode(currentState));
                             if (context.mounted) {
-                              context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                              if(context.mounted) context.read<ConfigCubit>().updateConfig(currentState);
                             }
                           },
                         ),
@@ -3102,11 +3078,7 @@ int main() {
                           if (selectedSize == null || !context.mounted) return;
                           final currentState = Map<String, dynamic>.from(configState.codeForgeConfig)
                             ..['tabSize'] = selectedSize;
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString("codeForgeConfig", jsonEncode(currentState));
-                          if (context.mounted) {
-                            context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                          }
+                          context.read<ConfigCubit>().updateConfig(currentState);
                         },
                         "Tab size",
                         Icon(
@@ -3140,12 +3112,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: lineWrap,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['lineWrap'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -3172,12 +3142,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: enableFolding,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['enableFolding'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -5907,14 +5875,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: configState.codeForgeConfig['enableLSP'] ?? true,
-                          onToggle: (val) async {
-                            final prefs = await SharedPreferences.getInstance();
-                            if(context.mounted){
-                              final currentConfig = configState.codeForgeConfig;
-                              currentConfig['enableLSP'] = val;
-                              context.read<ConfigBloc>().add(ChangeConfigEvent(currentConfig));
-                              prefs.setString('codeForgeConfig', jsonEncode(currentConfig));
-                            }
+                          onToggle: (val) {
+                            final currentConfig = configState.codeForgeConfig;
+                            currentConfig['enableLSP'] = val;
+                            context.read<ConfigCubit>().updateConfig(currentConfig);
                           }
                         ),
                       ),
@@ -6053,15 +6017,11 @@ int main() {
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: () async {
-                                        final prefs = await SharedPreferences.getInstance();
+                                      onPressed: () {
                                         final currentConfig = configState.codeForgeConfig;
                                         currentConfig["LSPFeatureToggle"] = currentFeatureToggle;
-                                        await prefs.setString('codeForgeConfig', jsonEncode(currentConfig));
-                                        if (context.mounted) {
-                                          context.read<ConfigBloc>().add(ChangeConfigEvent(currentConfig));
-                                          Navigator.pop(context);
-                                        }
+                                        context.read<ConfigCubit>().updateConfig(currentConfig);
+                                        Navigator.pop(context);
                                       },
                                       child: Text(
                                         "OK",

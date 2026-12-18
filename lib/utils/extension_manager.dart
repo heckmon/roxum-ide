@@ -126,7 +126,6 @@ class ExtensionManager {
     if (previous == root) return;
     currentProjectRoot = root;
 
-    // Internal state. Only send after the handshake, or it breaks `initialize`.
     if (_isReady) {
       send({
         'type': 'event',

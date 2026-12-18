@@ -25,38 +25,35 @@ import '../../utils/themes.dart';
 part 'ui_event.dart';
 part 'ui_state.dart';
 
-class StackBloc extends Bloc<StackIndexChange, StackState> {
-  StackBloc() : super(const StackState(stackIndex: 0)) {
-    on<StackIndexChange>((event, emit)=>emit(StackState(stackIndex: event.stackValue)));
+class StackCubit extends Cubit<StackState> {
+  StackCubit() : super(const StackState(stackIndex: 0));
+
+  void updateIndex(int index) {
+    emit(StackState(stackIndex: index));
   }
 }
 
-class ConfigBloc extends Bloc<UiEvent, ConfigState>{
+class ConfigCubit extends Cubit<ConfigState>{
   final Map<String, dynamic> codeForgeConfig;
-  ConfigBloc({
-    required this.codeForgeConfig
-  })
-    :super(
-      ConfigState(
-        fontSize: 15,
-        codeForgeConfig: codeForgeConfig
-      )
-    ){
-    on<SetFontSize>((event, emit)=>emit(state.copyWith(fontSize: event.fontSize)));
-    on<ChangeConfigEvent>((event, emit) => emit(state.copyWith(codeForgeConfig: event.codeForgeConfig)));
+  Timer? _updateTimer;
+
+  ConfigCubit(this.codeForgeConfig) : super(ConfigState(codeForgeConfig: codeForgeConfig));
+
+  void updateConfig(Map<String, dynamic> newConfig) {
+    emit(state.copyWith(codeForgeConfig: newConfig));
+    _updateTimer?.cancel();
+    _updateTimer = Timer(const Duration(milliseconds: 550), () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('codeForgeConfig', jsonEncode(newConfig));
+    });
   }
 }
 
-class GeneralBloc extends Bloc<GeneralEvent, GeneralState> {
-  final Map<String, dynamic> generalSettings;
-  GeneralBloc(this.generalSettings) : super(GeneralState(generalSettings: generalSettings)) {
-    on<GeneralEvent>((event, emit) => emit(GeneralState(generalSettings: event.generalSettings)));
-  }
-}
+class MenuSearchCubit extends Cubit<MenuSearchState>{
+  MenuSearchCubit():super(const MenuSearchState([]));
 
-class MenuSearchBloc extends Bloc<Search, MenuSearchState>{
-  MenuSearchBloc():super(const MenuSearchState(searchedLangs: <Card>[])){
-    on<Search>((event, emit)=>emit(MenuSearchState(searchedLangs: event.searchedLangs)));
+  void updateSearch(List<Language> searchedLang) {
+    emit(MenuSearchState(searchedLang));
   }
 }
 
@@ -98,8 +95,8 @@ class ApiBloc extends Bloc<RestEvent, ApiState>{
   }
 }
 
-class FolderBloc extends Cubit<FolderState> {
-  FolderBloc() : super(FolderState({}));
+class FolderCubit extends Cubit<FolderState> {
+  FolderCubit() : super(FolderState({}));
 
   void toggleFolder(String dirPath) {
     final currentState = state.folderStates;
@@ -141,10 +138,14 @@ class RecentCubit extends Cubit<RecentState>{
   
 }
 
-class AppThemeBloc extends Bloc<AppThemeEvent, AppThemeState>{
+class AppThemeCubit extends Cubit<AppThemeState>{
   final AppTheme appTheme;
-  AppThemeBloc({required this.appTheme}):super(AppThemeState(appTheme: appTheme)){
-    on<AppThemeEvent>((event, emit) => emit(AppThemeState(appTheme: event.appTheme)));
+  new(this.appTheme):super(AppThemeState(appTheme: appTheme));
+
+  Future<void> changeAppTheme(AppTheme newTheme) async{
+    emit(AppThemeState(appTheme: newTheme));
+    final prefs = await SharedPreferences.getInstance();
+    prefs.setString('savedAppTheme', newTheme.text);
   }
 }
 
@@ -731,11 +732,11 @@ class ChatSessionBloc extends Bloc<ChatSessionEvent, ChatSessionState> {
   }
 }
 
-class DownloadPortBloc extends Cubit<ReceivePort?> {
+class DownloadPortCubit extends Cubit<ReceivePort?> {
   static const String portName = 'downloader_send_port';
   late final Stream<dynamic> broadcastStream;
 
-  DownloadPortBloc() : super(null) {
+  DownloadPortCubit() : super(null) {
     final rp = ReceivePort();
     IsolateNameServer.registerPortWithName(rp.sendPort, portName);
     broadcastStream = rp.asBroadcastStream();
@@ -779,8 +780,8 @@ class WorkspaceSearchBloc extends Bloc<WorkspaceSearchEvent, WorkspaceSearchStat
   }
 }
 
-class DownloadManagerBloc extends Cubit<DownloadManagerState> {
-  DownloadManagerBloc() : super(DownloadManagerState(
+class DownloadManagerCubit extends Cubit<DownloadManagerState> {
+  DownloadManagerCubit() : super(DownloadManagerState(
     downloadProgress: {}, 
     extractionProgress: {},
     extractingItems: {},
