@@ -52,6 +52,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       _openPendingSharedFile();
       _maybeShowStorageMigrationNotice();
     });
+    
+    context.read<ExtensionCubit>().state.extManager.start();
   }
 
   @override
@@ -749,8 +751,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         color: appThemestate.appTheme.selectScreenCardTextColor,
                         fontSize: 35,
                         fontWeight: appThemestate.appTheme.isDark
-                            ? FontWeight.w300
-                            : FontWeight.w400,
+                          ? FontWeight.w300
+                          : FontWeight.w400,
                       ),
                     ),
                   ),
@@ -1492,21 +1494,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           onTap: () {
                             Navigator.of(context).push(
                               PageRouteBuilder(
-                                pageBuilder:
-                                    (context, animation, secondaryAnimation) =>
-                                        const ProjectScreen(),
-                                transitionsBuilder:
-                                    (
-                                      context,
-                                      animation,
-                                      secondaryAnimation,
-                                      child,
-                                    ) {
-                                      return SizeTransition(
-                                        sizeFactor: animation,
-                                        child: child,
-                                      );
-                                    },
+                                pageBuilder: (context, animation, secondaryAnimation) {
+                                  return const ProjectScreen();
+                                },
+                                transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                                  return SizeTransition(
+                                    sizeFactor: animation,
+                                    child: child,
+                                  );
+                                },
                               ),
                             );
                           },

@@ -220,6 +220,14 @@ class _StartScreenState extends State<StartScreen> {
     File('$extServerDir/extension_host.js').writeAsBytesSync(extHostJs.buffer.asUint8List());
     File('$extServerDir/roxum_api.js').writeAsBytesSync(roxApiJs.buffer.asUint8List());
 
+    //----------------text-ext
+    final testJs = await rootBundle.load('assets/extension/test/extension.js');
+    final testManifest = await rootBundle.load('assets/extension/test/package.json');
+    (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());
+    (await File('$extensionDir/test_ext/package.json').create(recursive: true)).writeAsBytesSync(testManifest.buffer.asUint8List());
+
+    //--------------------------------------------
+
     await Process.run(
       "$binDir/git",
       ["config", "--global", "--add", "safe.directory", "*"],

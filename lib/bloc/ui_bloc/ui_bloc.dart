@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_file_downloader/flutter_file_downloader.dart';
 import 'package:http/http.dart' as http;
 import 'package:llama_flutter_android/llama_flutter_android.dart';
+import 'package:roxum/utils/extension_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roxum/utils/constants.dart';
 import '../../utils/ai.dart';
@@ -146,12 +147,19 @@ class AppThemeBloc extends Bloc<AppThemeEvent, AppThemeState>{
   }
 }
 
+class ExtensionCubit extends Cubit<ExtensionManagerState> {
+  new(super.state);
+}
+
 class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final String rootDir;
+  final ExtensionManager extManager;
   final Map<String, dynamic> config;
   static final Map<String, LspConfig?> _globalLspConfigs = {};
   static final Map<String, Future<LspConfig?>> _lspStartupFutures = {};
   final Map<String, LspConfig?> _lspConfigs = _globalLspConfigs;
+  final Set<CodeForgeController> _watched = {};
+  final Map<CodeForgeController, VoidCallback> _listenerMap = {};
   Map<String, LspConfig?> get sharedLspConfigs => _lspConfigs;
 
   static String buildLspCacheKey({
@@ -206,8 +214,12 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     return startup;
   }
 
-  ActiveEditorBloc(this.rootDir, this.config):super(ActiveEditorState([])){
-    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
+  new(this.rootDir, this.config, this.extManager):super(ActiveEditorState([])){
+    on<ActiveEditorEvent>((event, emit) {
+      emit(ActiveEditorState(event.activeEditors));
+      extManager.activeEditors = event.activeEditors;
+      watchEditors(event.activeEditors);
+    });
 
     on<OpenRecentActiveEditor>((event, emit) async {
       final prefs = await SharedPreferences.getInstance();
@@ -280,6 +292,44 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
       data.addAll(newData);
       prefs.setString("projects", jsonEncode(data));
     });
+  }
+
+  @override
+  Future<void> close() {
+    for (final c in _watched) {
+      c.removeListener(_listenerMap[c]!);
+    }
+    _watched.clear();
+    return super.close();
+  }
+
+  void watchEditors(List<ActiveEditor> editors) {
+    for (final editor in editors) {
+      if (!_watched.add(editor.controller)) continue;
+
+      String lastText = editor.controller.text;
+      void listener() {
+        if (!editor.isActive) return;
+
+        final text = editor.controller.text;
+        if (text == lastText) return;
+        lastText = text;
+
+        unawaited(
+          extManager.emitEvent('workspace.textDocumentChanged', {
+            'document': {
+              'path': editor.file.path,
+              'parent': editor.file.parent.path,
+            },
+            'contentChanges': [
+              {'text': text},
+            ],
+          }),
+        );
+      }
+      editor.controller.addListener(listener);
+      _listenerMap.putIfAbsent(editor.controller, () => listener);
+    }
   }
 }
 

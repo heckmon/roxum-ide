@@ -749,3 +749,9 @@ class GgufDownloadState {
     );
   }
 }
+
+class ExtensionManagerState {
+  final ExtensionManager extManager;
+
+  new(this.extManager);
+}

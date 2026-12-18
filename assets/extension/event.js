@@ -1,4 +1,3 @@
-
 export class Disposable {
   constructor(callback) {
     this.callback = callback;

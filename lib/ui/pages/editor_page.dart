@@ -84,6 +84,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     _activeEditorBloc = ActiveEditorBloc(
       widget.rootDir,
       uiBloc.state.codeForgeConfig,
+      context.read<ExtensionCubit>().state.extManager
     );
     _diagnosticsTickBloc = DiagnosticsTickBloc();
     mruOrder = [0];
@@ -139,11 +140,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       packageText = await packageJson.readAsString();
     }
 
-    final detectedPort = _extractVitePort(configText) ??
-        _extractVitePort(packageText) ??
-        5173;
-    final useHttps = _extractViteHttps(configText) ||
-        _extractViteHttps(packageText);
+    final detectedPort = _extractVitePort(configText) ?? _extractVitePort(packageText) ?? 5173;
+    final useHttps = _extractViteHttps(configText) || _extractViteHttps(packageText);
 
     if (!mounted) return;
     setState(() {
@@ -233,8 +231,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
         'PATH': '$binDir:/bin:/usr/bin',
         'HOME': homeDir,
         'ROXUM_SHARED_PATH': sharedPath,
-        'LD_LIBRARY_PATH':
-            '$runtimesDir/node/lib:$sharedPath:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
+        'LD_LIBRARY_PATH': '$runtimesDir/node/lib:$sharedPath:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
       },
     );
 
@@ -850,8 +847,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       final savedSnapshot = _savedSnapshotByController[controller] ?? '';
       final isDirty = controller.text != savedSnapshot;
       final hasChanged = isDirty
-          ? _dirtyControllers.add(controller)
-          : _dirtyControllers.remove(controller);
+        ? _dirtyControllers.add(controller)
+        : _dirtyControllers.remove(controller);
 
       if (hasChanged && mounted) {
         setState(() {});
@@ -1863,8 +1860,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
               }
             },
             child: BlocBuilder<ActiveEditorBloc, ActiveEditorState>(
-              buildWhen: (previous, current) =>
-                  previous.activeEditors.length != current.activeEditors.length,
+              buildWhen: (previous, current) {
+                return previous.activeEditors.length != current.activeEditors.length;
+              },
               builder: (context, editorState) {
                 _syncDirtyTracking(editorState.activeEditors);
                 final hasDirtyFiles = _hasUnsavedEditors(
@@ -1874,17 +1872,14 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                 final activeIndex = editorState.activeEditors.indexWhere(
                   (e) => e.isActive,
                 );
-                if (activeIndex >= 0 &&
-                    tabController != null &&
-                    tabController!.index != activeIndex) {
+                if (activeIndex >= 0 && tabController != null && tabController!.index != activeIndex) {
                   tabController!.index = activeIndex;
                   mruOrder.remove(activeIndex);
                   mruOrder.insert(0, activeIndex);
                 }
                 return PopScope(
                   canPop:
-                    _allowImmediatePop ||
-                    !_hasUnsavedEditors(editorState.activeEditors),
+                    _allowImmediatePop || !_hasUnsavedEditors(editorState.activeEditors),
                   onPopInvokedWithResult: (didPop, result) async {
                     if (didPop) {
                       context.read<ActiveEditorBloc>().add(CloseActiveEditor());
@@ -1895,6 +1890,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                       context,
                       editorState.activeEditors,
                     );
+
                     if (!shouldExit || !context.mounted) {
                       return;
                     }
@@ -2440,10 +2436,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                         child: tabController == null
                           ? Text(
                               editorState.activeEditors.isNotEmpty
-                                ? _displayFileName(
-                                    editorState.activeEditors[0],
-                                  )
-                                : '',
+                              ? _displayFileName(editorState.activeEditors[0])
+                              : '',
                               style: TextStyle(
                                 color: appTheme.selectScreenCardTextColor,
                               ),
@@ -2492,9 +2486,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                             ),
                           ),
                           labelColor: appTheme.selectScreenCardTextColor,
-                          unselectedLabelColor: appTheme.isDark
-                              ? null
-                              : Colors.grey[400],
+                          unselectedLabelColor: appTheme.isDark ? null: Colors.grey[400],
                           dividerColor: Colors.transparent,
                           controller: tabController,
                           isScrollable: true,
@@ -2559,28 +2551,19 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                         }
 
                                         final wasActive = currentState[index].isActive;
-                                        currentState.removeAt(index);
+                                        currentState.removeAt(index).controller.dispose();
                                         mruOrder.remove(index);
-                                        mruOrder = mruOrder
-                                            .map(
-                                              (i) => i > index ? i - 1 : i,
-                                            )
-                                            .toList();
-                                        if (currentState.isNotEmpty &&
-                                            wasActive) {
-                                          int newActive =
-                                              mruOrder.isNotEmpty
-                                              ? mruOrder[0]
-                                              : 0;
-                                          for (
-                                            int i = 0;
-                                            i < currentState.length;
-                                            i++
-                                          ) {
-                                            currentState[i].isActive =
-                                                i == newActive;
+                                        mruOrder = mruOrder.map((i) {
+                                          return i > index ? i - 1 : i;
+                                        }).toList();
+
+                                        if (currentState.isNotEmpty && wasActive) {
+                                          int newActive = mruOrder.isNotEmpty ? mruOrder[0] : 0;
+                                          for (int i = 0; i < currentState.length; i++) {
+                                            currentState[i].isActive = i == newActive;
                                           }
                                         }
+
                                         if (context.mounted) {
                                           context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
                                         }
@@ -2593,6 +2576,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           }
                                         });
                                       },
+
                                       icon: Icon(Icons.close, size: 20),
                                     ),
                                   ],

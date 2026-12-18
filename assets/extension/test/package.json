@@ -1,0 +1,6 @@
+{
+  "name": "hello-world",
+  "publisher": "heckmon",
+  "version": "1.0.0",
+  "main": "extension.js"
+}

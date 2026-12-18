@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
+import 'package:roxum/utils/extension_manager.dart';
 import 'bloc/repo_bloc/repo_bloc.dart';
 import 'bloc/ui_bloc/ui_bloc.dart';
 import 'ui/pages/start_screen.dart';
@@ -57,13 +58,20 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  static const MethodChannel _systemUiChannel =
-      MethodChannel('roxum/system_ui');
+  static const MethodChannel _systemUiChannel = MethodChannel('roxum/system_ui');
+  late final ExtensionManager extensionManager;
 
   @override
   void initState() {
     super.initState();
     unawaited(_configureSystemUi());
+    extensionManager = ExtensionManager(context: context, messengerKey: messengerKey);
+  }
+
+  @override
+  void dispose() {
+    extensionManager.stop();
+    super.dispose();
   }
 
   Future<void> _configureSystemUi() async {
@@ -79,6 +87,7 @@ class _MainAppState extends State<MainApp> {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        BlocProvider(create: (_) => ExtensionCubit(ExtensionManagerState(extensionManager))),
         BlocProvider(create: (_) => ConfigBloc(codeForgeConfig: jsonDecode(widget.codeForgeConfig))),
         BlocProvider(create: (_) => FolderBloc()),
         BlocProvider(create: (_) => GitCommitBloc()),
@@ -92,6 +101,13 @@ class _MainAppState extends State<MainApp> {
         BlocProvider(create: (_) => ChatSessionBloc()..add(LoadChatSessions())),
         BlocProvider(create: (_) => GeneralBloc({"autoSave": jsonDecode(widget.codeForgeConfig)['autoSave'] as bool})),
         BlocProvider(create: (_) => CopilotBloc()),
+        BlocProvider(create: (_) => CopilotChatBloc()),
+        BlocProvider(create: (_) => LocalLlamaBloc()),
+        BlocProvider(create: (_) => GgufDownloadCubit()),
+        BlocProvider(create: (_) => SSHServersCubit(widget.sshSServerList)),
+        BlocProvider(create: (_) => TermuxCubit(widget.termuxInfo)),
+        BlocProvider(create: (_) => CurrentlySelectedTerminalCubit()),
+        BlocProvider(create: (_) => SelectedRuntimeEnvironmentCubit()),
         BlocProvider(create: (_) => TerminalSessionBloc(
           initialFontSize: ((){
             try {
@@ -109,13 +125,6 @@ class _MainAppState extends State<MainApp> {
           jsonDecode(widget.codeForgeConfig)['manualCompletion'] as bool,
           copilotBloc: context.read<CopilotBloc>(),
         )),
-        BlocProvider(create: (_) => CopilotChatBloc()),
-        BlocProvider(create: (_) => LocalLlamaBloc()),
-        BlocProvider(create: (_) => GgufDownloadCubit()),
-        BlocProvider(create: (_) => SSHServersCubit(widget.sshSServerList)),
-        BlocProvider(create: (_) => TermuxCubit(widget.termuxInfo)),
-        BlocProvider(create: (_) => CurrentlySelectedTerminalCubit()),
-        BlocProvider(create: (_) => SelectedRuntimeEnvironmentCubit()),
       ],
       child: BlocBuilder<AppThemeBloc, AppThemeState>(
         builder: (context, appThemeState) {
@@ -129,6 +138,7 @@ class _MainAppState extends State<MainApp> {
           };
           return MaterialApp(
             onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
+            scaffoldMessengerKey: messengerKey,
             theme: ThemeData(
               progressIndicatorTheme: progressTheme,
               popupMenuTheme: appThemeState.appTheme.popupBtnTheme,

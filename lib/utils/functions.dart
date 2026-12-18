@@ -24,6 +24,8 @@ import '../terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
 
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
+
 const Set<String> supportedImageExtensions = {
   '.png',
   '.jpg',
