@@ -138,6 +138,7 @@ int main() {
     "Perplexity",
     "OpenRouter",
     "FireWorks",
+    "Hopscotch",
     "Custom",
     "LocalLlama"
   ];
