@@ -101,7 +101,21 @@ class ActiveEditorEvent extends EditorEvent{
 
 class OpenRecentActiveEditor extends EditorEvent {}
 
+class CloseEditorById extends EditorEvent {
+  final String id;
+  
+  new(this.id);
+}
+
 class CloseActiveEditor extends EditorEvent {}
+
+class OpenFileByPath extends EditorEvent {
+  final String filePath;
+  
+  new(this.filePath);
+}
+
+
 
 class AIConfigEvent extends AIEvent{
   final Map<String, dynamic> config;

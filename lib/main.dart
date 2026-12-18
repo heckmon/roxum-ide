@@ -59,13 +59,12 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   static const MethodChannel _systemUiChannel = MethodChannel('roxum/system_ui');
-  late final ExtensionManager extensionManager;
+  final ExtensionManager extensionManager = ExtensionManager(messengerKey: messengerKey);
 
   @override
   void initState() {
     super.initState();
     unawaited(_configureSystemUi());
-    extensionManager = ExtensionManager(context: context, messengerKey: messengerKey);
   }
 
   @override

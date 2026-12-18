@@ -8,6 +8,7 @@ import 'package:code_forge/code_forge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_file_downloader/flutter_file_downloader.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as path;
 import 'package:llama_flutter_android/llama_flutter_android.dart';
 import 'package:roxum/utils/extension_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -162,6 +163,14 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final Map<CodeForgeController, VoidCallback> _listenerMap = {};
   Map<String, LspConfig?> get sharedLspConfigs => _lspConfigs;
 
+  ActiveEditor? get currentEditor {
+    final editors = state.activeEditors;
+    for (final e in editors) {
+      if (e.isActive) return e;
+    }
+    return null;
+  }
+
   static String buildLspCacheKey({
     required String workspacePath,
     required String languageId,
@@ -214,12 +223,32 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     return startup;
   }
 
-  new(this.rootDir, this.config, this.extManager):super(ActiveEditorState([])){
-    on<ActiveEditorEvent>((event, emit) {
-      emit(ActiveEditorState(event.activeEditors));
-      extManager.activeEditors = event.activeEditors;
-      watchEditors(event.activeEditors);
-    });
+  @override
+  void onChange(Change<ActiveEditorState> change) {
+    super.onChange(change);
+    final editors = change.nextState.activeEditors;
+    extManager.activeEditors = editors;
+    _watchEditors(editors);
+    extManager.publishEditorState();
+  }
+
+  @override
+  Future<void> close() {
+    for (final c in _watched) {
+      c.removeListener(_listenerMap[c]!);
+    }
+    _watched.clear();
+    return super.close();
+  }
+
+  new(this.rootDir, this.config, this.extManager) : super(ActiveEditorState([])){
+    extManager.currentProjectRoot = rootDir;
+    extManager.closeEditorHandler = (id) async => add(CloseEditorById(id));
+    extManager.openFileHandler = (path) async => add(OpenFileByPath(path));
+
+    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
+    on<CloseEditorById>(_onCloseFile);
+    on<OpenFileByPath>(_onOpenFile);
 
     on<OpenRecentActiveEditor>((event, emit) async {
       final prefs = await SharedPreferences.getInstance();
@@ -294,39 +323,81 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     });
   }
 
-  @override
-  Future<void> close() {
-    for (final c in _watched) {
-      c.removeListener(_listenerMap[c]!);
+  void _onCloseFile(CloseEditorById event, Emitter<ActiveEditorState> emit) {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    final closing = current.where((e) => e.file.path == event.id).toList();
+    if (closing.isEmpty) return;
+
+    for (final e in closing) {
+      final listener = _listenerMap.remove(e.controller);
+      if (listener != null) e.controller.removeListener(listener);
+      _watched.remove(e.controller);
     }
-    _watched.clear();
-    return super.close();
+
+    final remaining = current.where((e) => !closing.contains(e)).toList();
+    if (closing.any((e) => e.isActive) && remaining.isNotEmpty) {
+      remaining.last.isActive = true;
+    }
+    emit(ActiveEditorState(remaining));
   }
 
-  void watchEditors(List<ActiveEditor> editors) {
+  Future<void> _onOpenFile(OpenFileByPath event, Emitter<ActiveEditorState> emit) async {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    for (final e in current) {
+      e.isActive = false;
+    }
+
+    final i = current.indexWhere((e) => e.file.path == event.filePath);
+    if (i >= 0) {
+      current[i].isActive = true;
+      emit(ActiveEditorState(current));
+      return;
+    }
+
+    final text = await File(event.filePath).readAsString();
+    final ext = path.extension(event.filePath).replaceFirst('.', '');
+    final lang = languages.firstWhere(
+      (l) => l.extension.contains(ext),
+      orElse: () => languages[0]
+    );
+
+    current.add(ActiveEditor(
+      file: File(event.filePath),
+      controller: CodeForgeController()..text = text,
+      languageDetails: lang,
+      undoRedoController: UndoRedoController(),
+      hscroll: ScrollController(),
+      vscroll: ScrollController(),
+      isActive: true,
+    ));
+    emit(ActiveEditorState(current));
+  }
+
+  void _watchEditors(List<ActiveEditor> editors) {
     for (final editor in editors) {
       if (!_watched.add(editor.controller)) continue;
 
       String lastText = editor.controller.text;
       void listener() {
         if (!editor.isActive) return;
-
         final text = editor.controller.text;
         if (text == lastText) return;
         lastText = text;
 
-        unawaited(
-          extManager.emitEvent('workspace.textDocumentChanged', {
-            'document': {
-              'path': editor.file.path,
-              'parent': editor.file.parent.path,
-            },
-            'contentChanges': [
-              {'text': text},
-            ],
-          }),
-        );
+        if (extManager.applyingEdit) return;
+        if (!extManager.hasSubscribers('workspace.textDocumentChanged')) return;
+
+        unawaited(extManager.emitEvent('workspace.textDocumentChanged', {
+          'document': {
+            'path': editor.file.path,
+            'parent': editor.file.parent.path,
+          },
+          'contentChanges': [
+            {'text': text},
+          ],
+        }));
       }
+
       editor.controller.addListener(listener);
       _listenerMap.putIfAbsent(editor.controller, () => listener);
     }

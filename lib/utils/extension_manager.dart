@@ -2,29 +2,32 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:code_forge/code_forge/controller.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_archive/flutter_archive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as path;
 import 'package:roxum/utils/constants.dart';
 import 'package:roxum/utils/functions.dart';
 
 class ExtensionManager {
-  final BuildContext context;
   final GlobalKey<ScaffoldMessengerState> messengerKey;
-  final Completer<void> _ready = Completer<void>();
+  final Map<String, int> extensionSubscriptions = {};
+  Future<void> Function(String path)? openFileHandler;
+  Future<void> Function(String id)? closeEditorHandler;
+  bool applyingEdit = false;
 
+  final Completer<void> _ready = Completer<void>();
   Future<void> _writeChain = Future.value();
   List<ActiveEditor>? activeEditors;
-  ActiveEditor? _currentEditor;
+  String? currentProjectRoot;
 
   Process? _process;
   bool _isReady = false;
   
   new({
-    required this.context,
     required this.messengerKey
-  }) {
-    _currentEditor = activeEditors?.singleWhere((editor) => editor.isActive);
-  }
+  });
 
   Future<void> start() async {
     if(_process != null) {
@@ -58,6 +61,8 @@ class ExtensionManager {
       _process = null;
     });
 
+    extensionSubscriptions.clear();
+
     await send({
       'type': 'initialize',
       'protocolVersion': 1,
@@ -69,6 +74,7 @@ class ExtensionManager {
     );
 
     _isReady = true;
+    publishEditorState();
     debugPrint('[Roxum] Extension runtime is ready');
   }
 
@@ -89,6 +95,42 @@ class ExtensionManager {
     });
 
     return _writeChain;
+  }
+
+  List<Map<String, dynamic>> editorSnapshot() {
+    final editors = activeEditors ?? const [];
+    return [
+      for (final e in editors)
+        { 
+          'id': e.file.path,
+          'fileName': e.file.path,
+          'languageId': e.languageDetails.name,
+          'isActive': e.isActive,
+          'lineCount': e.controller.lineCount,
+        }
+    ];
+  }
+
+  void publishEditorState() {
+    if (!_isReady) return;
+    send({
+      'type': 'event',
+      'event': 'window.editorsChanged',
+      'data': {'editors': editorSnapshot()},
+    });
+  }
+
+  CodeForgeController ctrlFor(String path) {
+    final editor = _editorById(path);
+    if (editor == null) throw StateError('Editor not open: $path');
+    return editor.controller;
+  }
+
+  ActiveEditor? _editorById(String id) {
+    for (final e in activeEditors ?? const <ActiveEditor>[]) {
+      if (e.file.path == id) return e;
+    }
+    return null;
   }
 
   void _onStdoutLine(String line) {
@@ -155,7 +197,7 @@ class ExtensionManager {
     }
   }
 
-  void _showMessage(String message, Color backgroundColor) {
+  void _showMessage(String message, Color backgroundColor, Icon icon) {
     final messenger = messengerKey.currentState;
     if (messenger == null) {
       debugPrint('[Roxum] No ScaffoldMessenger yet, dropped: $message');
@@ -166,72 +208,269 @@ class ExtensionManager {
 
     messenger.showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Center(
+          child: Row(
+            spacing: 8,
+            children: [
+              icon,
+              Text(message, style: TextStyle(
+                fontWeight: .w600
+              ))
+            ],
+          ),
+        ),
         backgroundColor: backgroundColor,
         behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: .circular(8)
+        ),
       ),
     );
   }
 
-  Future<dynamic> _dispatch(
-    String method,
-    Map<String, dynamic> params,
-  ) async {
-    final api = method.substring(0, method.indexOf('.'));
-    final apiMethod = method.substring(method.indexOf('.') + 1);
+  Future<dynamic> _dispatch(String method, Map<String, dynamic> params) {
+    final dot = method.indexOf('.');
+    if (dot < 0) throw UnsupportedError('Malformed method: $method');
+
+    final api = method.substring(0, dot);
+    final name = method.substring(dot + 1);
+
     switch (api) {
+      case 'events':
+        return _dispatchEvents(name, params);
       case 'window':
-        switch(apiMethod) {
-          case 'showInformationMessage':
-            _showMessage(
-              params['message']?.toString() ?? '',
-              const Color(0xFF323232),
-            );
-            return null;
-
-          case 'showWarningMessage':
-            _showMessage(
-              params['message']?.toString() ?? '',
-              Colors.orange.shade800,
-            );
-            return null;
-
-          case 'showErrorMessage':
-            _showMessage(
-              params['message']?.toString() ?? '',
-              Colors.red.shade800,
-            );
-            return null;
-        }
-
-      case 'workspace':
-        switch(apiMethod) {
-
-        }
-
-      case 'commands':
-        switch(apiMethod) {
-          case 'executeCommand':
-            throw UnsupportedError(
-              'Flutter command execution is not implemented yet: '
-              '${params['command']}',
-            );
-        }
-
+        return _dispatchWindow(name, params);
       case 'editor':
-        final editor = _currentEditor;
-        if (editor == null) {
-          throw StateError('No active editor for $method');
-        }
-        final controller = editor.controller;
-        switch(apiMethod) {
-          case 'getText': return controller.text;
-          case 'setText':
-            controller.text = params['text']?.toString() ?? '';
-            return null;
+        return _dispatchEditor(name, params);
+      case 'workspace':
+        return _dispatchWorkspace(name, params);
+      case 'env':
+        return _dispatchEnv(name, params);
+      default:
+        throw UnsupportedError('Unknown Roxum API: $method');
+    }
+  }
 
-          default: throw UnsupportedError('Unknown Roxum API method: $method');
+  Future<dynamic> _dispatchEvents(String name, Map<String, dynamic> p) async {
+    final event = p['event'] as String;
+    switch (name) {
+      case 'subscribe':
+        extensionSubscriptions[event] = (extensionSubscriptions[event] ?? 0) + 1;
+        return null;
+      case 'unsubscribe':
+        final count = (extensionSubscriptions[event] ?? 1) - 1;
+        if (count <= 0) {
+          extensionSubscriptions.remove(event);
+        } else {
+          extensionSubscriptions[event] = count;
         }
+        return null;
+      default:
+        throw UnsupportedError('Unknown events method: $name');
+    }
+  }
+
+  Future<dynamic> _dispatchEnv(String name, Map<String, dynamic> p) async{
+    switch (name) {
+      case 'getClipboard':
+        return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      case 'setClipboard':
+        final String? text = p['text'];
+        if(text == null) return;
+        await Clipboard.setData(ClipboardData(text: text));
+        return null;
+      case 'setVariable':
+        //TODO
+        break;
+      case 'getVariable':
+        //TODO
+        break;
+    }
+  }
+
+  Future<dynamic> _dispatchWorkspace(String name, Map<String, dynamic> p) async{
+    switch (name) {
+      case 'openTextDocument':
+        await openFileHandler?.call(p['path'] as String);
+        return null;
+
+      case 'closeEditor':
+        await closeEditorHandler?.call(p['id'] as String);
+        return null;
+
+      case 'getWorkspaceItems':
+        if(currentProjectRoot!= null) {
+          final items = [];
+          final entities = Directory(currentProjectRoot!).listSync();
+          for(final entity in entities) {
+            if(entity is File) {
+              items.add(
+                {
+                  "type": "file",
+                  "name": path.basename(entity.path),
+                  "path": entity.path,
+                  "size": entity.statSync().size,
+                }
+              );
+            } else if (entity is Directory) {
+              items.add(
+                {
+                  "type": "folder",
+                  "name": path.basename(entity.path),
+                  "path": entity.path,
+                  "size": entity.statSync().size,
+                  "filesCount": entity.listSync().length
+                }
+              );
+            }
+          }
+          return items;
+        }
+        return null;
+
+        case 'listDirectory':
+          final items = [];
+          final dirPath = p['path'];
+          if(dirPath == null) return;
+          final entities = Directory(dirPath!).listSync();
+          for(final entity in entities) {
+            if(entity is File) {
+              items.add(
+                {
+                  "type": "file",
+                  "name": path.basename(entity.path),
+                  "path": entity.path,
+                  "size": entity.statSync().size,
+                }
+              );
+            } else if (entity is Directory) {
+              items.add(
+                {
+                  "type": "folder",
+                  "name": path.basename(entity.path),
+                  "path": entity.path,
+                  "size": entity.statSync().size,
+                  "filesCount": entity.listSync().length
+                }
+              );
+            }
+          }
+          return items;
+    }
+
+  }
+
+  Future<dynamic> _dispatchWindow(String name, Map<String, dynamic> p) async {
+    switch (name) {
+      case 'showInformationMessage':
+        _showMessage(
+          p['message']?.toString() ?? '',
+          const Color(0xFF323232),
+          Icon(Icons.info_outline, color: Colors.blue)
+        );
+        return null;
+
+      case 'showWarningMessage':
+        _showMessage(
+          p['message']?.toString() ?? '',
+          Colors.amber.withAlpha(40),
+          Icon(Icons.warning_amber_outlined, color: Colors.amber)
+        );
+        return null;
+
+      case 'showErrorMessage':
+        _showMessage(
+          p['message']?.toString() ?? '',
+          Colors.red.shade800.withAlpha(100),
+          Icon(Icons.error_outline, color: Colors.red)
+        );
+        return null;
+
+      default:
+        throw UnsupportedError('Unknown window method: $name');
+    }
+  }
+
+  Future<dynamic> _dispatchEditor(String name, Map<String, dynamic> p) async {
+    final ctrl = ctrlFor(p['editorId'] as String);
+
+    int offset(int line, int ch) => ctrl.getLineStartOffset(line) + ch;
+
+    switch (name) {
+      case 'getText': {
+        final r = p['range'] as Map?;
+        if (r == null) return ctrl.text;
+        return ctrl.text.substring(
+          offset(r['startLine'] as int, r['startCharacter'] as int),
+          offset(r['endLine'] as int, r['endCharacter'] as int),
+        );
+      }
+
+      case 'setText': {
+        final sel = ctrl.selection;
+        applyingEdit = true;
+        try {
+          ctrl.text = p['text'] as String;
+          ctrl.setSelectionSilently(sel);
+        } finally {
+          applyingEdit = false;
+        }
+        return null;
+      }
+
+      case 'lineAt': return ctrl.getLineText(p['line'] as int);
+
+      case 'applyEdits': {
+        final edits = (p['edits'] as List).cast<Map>();
+        final ranges = [
+          for (final e in edits)
+            (
+              start: offset(e['startLine'] as int, e['startCharacter'] as int),
+              end: offset(e['endLine'] as int, e['endCharacter'] as int),
+              text: e['text'] as String,
+            ),
+        ]..sort((a, b) => b.start.compareTo(a.start));
+
+        applyingEdit = true;
+        try {
+          for (final r in ranges) {
+            ctrl.replaceRange(r.start, r.end, r.text);
+          }
+        } finally {
+          applyingEdit = false;
+        }
+        return null;
+      }
+
+      case 'getSelection': {
+        final s = ctrl.selection;
+        Map<String, int> pos(int off) {
+          final line = ctrl.getLineAtOffset(off);
+          return {'line': line, 'character': off - ctrl.getLineStartOffset(line)};
+        }
+        return {'start': pos(s.start), 'end': pos(s.end)};
+      }
+
+      case 'setSelection': {
+        final s = p['start'] as Map;
+        final e = p['end'] as Map;
+        ctrl.selection = TextSelection(
+          baseOffset: offset(s['line'] as int, s['character'] as int),
+          extentOffset: offset(e['line'] as int, e['character'] as int),
+        );
+        return null;
+      }
+
+      case 'revealLine':
+        ctrl.scrollToLine(p['line'] as int);
+        return null;
+
+      case 'save':
+        ctrl.saveFile();
+        return null;
+
+      default:
+        throw UnsupportedError('Unknown editor method: $name');
     }
   }
 
@@ -246,24 +485,16 @@ class ExtensionManager {
     }
   }
 
-  Future<void> emitEvent(
-    String event,
-    dynamic data,
-  ) async {
-    if (!_isReady) {
-      throw StateError(
-        'Cannot emit events before the runtime is ready',
-      );
-    }
+  bool hasSubscribers(String event) => (extensionSubscriptions[event] ?? 0) > 0;
 
-    await send({
-      'type': 'event',
-      'event': event,
-      'data': data,
-    });
+  Future<void> emitEvent(String event, dynamic data) async {
+    if (!hasSubscribers(event)) return;
+    if (!_isReady) return;
+    await send({'type': 'event', 'event': event, 'data': data});
   }
 
   Future<void> stop() async {
+    extensionSubscriptions.clear();
     final process = _process;
 
     if (process == null) {
