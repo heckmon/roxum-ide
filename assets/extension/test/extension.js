@@ -1,33 +1,20 @@
 import * as roxum from "roxum";
 
-export async function activate(context) {
-  console.log("Extension activated!");
-  roxum.window.showInformationMessage("Info");
-  roxum.window.showWarningMessage("Warning");
-  roxum.window.showErrorMessage("Error");
+export function activate(context) {
+  context.subscriptions.push(
+    roxum.workspace.onDidChangeActiveTextEditor((editor) => {
+      console.log("active:", editor?.document.fileName ?? "none");
+    }),
+    roxum.workspace.onDidOpenTextDocument((doc) => {
+      console.log("opened:", doc.fileName);
+    }),
+    roxum.workspace.onDidChangeWorkspaceFolders(({ added, removed }) => {
+      console.log("folders +", added.length, "-", removed.length);
+    }),
+  );
 
-  // const documentListener = roxum.workspace.onDidChangeTextDocument((event) => {
-  //   console.log("Document changed:", event.contentChanges[0].text);
-
-  //   roxum.window.showInformationMessage(
-  //     "Document changed!"
-  //   );
-  // });
-
-  // context.subscriptions.push(documentListener);
-
-  // const helloCommand = roxum.commands.registerCommand(
-  //   "example.hello",
-  //   () => {
-  //     console.log("Hello command executed!");
-
-  //     roxum.window.showInformationMessage(
-  //       "Hello from Roxum extension!"
-  //     );
-  //   }
-  // );
-
-  // context.subscriptions.push(helloCommand);
+  const editor = roxum.window.activeTextEditor;
+  if (editor) console.log("already open:", editor.document.fileName);
 }
 
 export function deactivate() {

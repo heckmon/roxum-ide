@@ -16,6 +16,8 @@ class ExtensionManager {
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
   bool applyingEdit = false;
+  String? _lastActiveId;
+  Set<String> _lastOpenIds = {};
 
   final Completer<void> _ready = Completer<void>();
   Future<void> _writeChain = Future.value();
@@ -66,12 +68,20 @@ class ExtensionManager {
     await send({
       'type': 'initialize',
       'protocolVersion': 1,
+      'editors': editorSnapshot(),
+      'workspaceFolders': _folders(),
     });
 
-    await _ready.future.timeout(
-      const Duration(seconds: 10),
-      onTimeout: () => throw TimeoutException('Extension runtime did not become ready'),
-    );
+    try {
+      await _ready.future.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => throw TimeoutException('Extension runtime did not become ready'),
+      );
+    } catch (e) {
+      _process?.kill(ProcessSignal.sigterm);
+      _process = null;
+      rethrow;
+    }
 
     _isReady = true;
     publishEditorState();
@@ -111,13 +121,52 @@ class ExtensionManager {
     ];
   }
 
+  void setProject(String? root) {
+    final previous = currentProjectRoot;
+    if (previous == root) return;
+    currentProjectRoot = root;
+
+    // Internal state. Only send after the handshake, or it breaks `initialize`.
+    if (_isReady) {
+      send({
+        'type': 'event',
+        'event': 'workspace.foldersChanged',
+        'data': {'folders': _folders()},
+      });
+    }
+
+    unawaited(emitEvent('workspace.onDidChangeWorkspaceFolders', {
+      'added': root == null ? <Map<String, dynamic>>[] : [_folder(root)],
+      'removed': previous == null ? <Map<String, dynamic>>[] : [_folder(previous)],
+    }));
+  }
+
   void publishEditorState() {
-    if (!_isReady) return;
-    send({
-      'type': 'event',
-      'event': 'window.editorsChanged',
-      'data': {'editors': editorSnapshot()},
-    });
+    final snapshot = editorSnapshot();
+    final openIds = {for (final e in snapshot) e['id'] as String};
+    final activeId = snapshot.firstWhere(
+      (e) => e['isActive'] == true, orElse: () => <String, dynamic>{}
+    )['id'] as String?;
+
+    if (_isReady) {
+      send({
+        'type': 'event',
+        'event': 'workspace.editorsChanged',
+        'data': {'editors': snapshot},
+      });
+    }
+
+    for (final id in openIds.difference(_lastOpenIds)) {
+      unawaited(emitEvent('workspace.onDidOpenTextDocument', {'id': id}));
+    }
+    for (final id in _lastOpenIds.difference(openIds)) {
+      unawaited(emitEvent('workspace.onDidCloseTextDocument', {'id': id}));
+    }
+    if (activeId != _lastActiveId) {
+      _lastActiveId = activeId;
+      unawaited(emitEvent('workspace.onDidChangeActiveTextEditor', {'id': activeId}));
+    }
+    _lastOpenIds = openIds;
   }
 
   CodeForgeController ctrlFor(String path) {
@@ -132,6 +181,16 @@ class ExtensionManager {
     }
     return null;
   }
+
+  List<Map<String, dynamic>> _folders() {
+    final root = currentProjectRoot;
+    return root == null ? const [] : [_folder(root)];
+  }
+
+  Map<String, dynamic> _folder(String root) => {
+    'name': path.basename(root),
+    'path': root,
+  };
 
   void _onStdoutLine(String line) {
     if (line.trim().isEmpty) return;
@@ -331,7 +390,7 @@ class ExtensionManager {
         case 'listDirectory':
           final items = [];
           final dirPath = p['path'];
-          if(dirPath == null) return;
+          if(dirPath == null) return null;
           final entities = Directory(dirPath!).listSync();
           for(final entity in entities) {
             if(entity is File) {

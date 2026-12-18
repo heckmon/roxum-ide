@@ -19,6 +19,14 @@ let shutdownStarted = false;
 globalThis.__roxumEvents = eventManager;
 globalThis.roxum = roxum;
 
+eventManager.on("workspace.editorsChanged", (snap) => {
+  roxum.__setEditors(snap.editors);
+});
+
+eventManager.on("workspace.foldersChanged", (snap) => {
+  roxum.__setWorkspaceFolders(snap.folders);
+});
+
 function join(...parts) {
   return parts.join("/").replace(/\/+/g, "/");
 }
@@ -422,6 +430,8 @@ async function start() {
     );
   }
 
+  roxum.__setEditors(initialization.editors ?? []);
+  roxum.__setWorkspaceFolders(initialization.workspaceFolders ?? []);
   initialized = true;
 
   writeMessage({

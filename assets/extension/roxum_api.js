@@ -1,9 +1,13 @@
-const state = { editors: [] };
+const state = { editors: [], workspaceFolders: [] };
 const handles = new Map();
 
-globalThis.__roxumEvents.on("window.editorsChanged", (snap) => {
-  state.editors = snap.editors;
-});
+export function __setEditors(editors) {
+  state.editors = editors ?? [];
+}
+
+export function __setWorkspaceFolders(folders) {
+  state.workspaceFolders = folders ?? [];
+}
 
 function request(method, params = {}) {
   if (!globalThis.__roxumRpc) {
@@ -11,6 +15,29 @@ function request(method, params = {}) {
   }
 
   return globalThis.__roxumRpc.request(method, params);
+}
+
+function subscribe(event, callback) {
+  const disposable = globalThis.__roxumEvents.on(event, callback);
+  let disposed = false;
+  request("events.subscribe", { event }).catch(() => {});
+
+  return {
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      disposable.dispose?.();
+      request("events.unsubscribe", { event }).catch(() => {});
+    },
+  };
+}
+
+function editorById(id) {
+  return handleFor(state.editors.find((e) => e.id === id));
+}
+
+function activeEditor() {
+  return handleFor(state.editors.find((e) => e.isActive));
 }
 
 export const window = {
@@ -57,7 +84,7 @@ export const env = {
 }
 
 export const workspace = {
-  getWorkspaceFolders() {
+  getWorkspaceItems() {
     return request("workspace.getWorkspaceItems");
   },
 
@@ -72,8 +99,17 @@ export const workspace = {
   },
 
   get activeTextEditor() {
-    return handleFor(state.editors.find((e) => e.isActive));
+    return activeEditor();
   },
+
+  get workspaceFolders() {
+    return state.workspaceFolders;
+  },
+
+  onDidChangeWorkspaceFolders(callback) {
+    return subscribe("workspace.onDidChangeWorkspaceFolders", callback);
+  },
+
 
   openTextDocument(path) {
     return request("workspace.openTextDocument", {
@@ -81,18 +117,28 @@ export const workspace = {
     });
   },
 
-  onDidChangeTextDocument(callback) {
-    const event = "workspace.textDocumentChanged";
-    const disposable = globalThis.__roxumEvents.on(event, callback);
-    request("events.subscribe", { event }).catch(() => {});
+  onDidChangeActiveTextEditor(callback) {
+    return subscribe("workspace.onDidChangeActiveTextEditor", () =>
+      callback(activeEditor())
+    );
+  },
 
-    return {
-      dispose() {
-        disposable.dispose?.();
-        request("events.unsubscribe", { event }).catch(() => {});
-      },
-    };
-  }
+  onDidOpenTextDocument(callback) {
+    return subscribe("workspace.onDidOpenTextDocument", ({ id }) => {
+      const editor = editorById(id);
+      if (editor) callback(editor.document);
+    });
+  },
+
+  onDidCloseTextDocument(callback) {
+    return subscribe("workspace.onDidCloseTextDocument", ({ id }) =>
+      callback(id)
+    );
+  },
+
+  onDidChangeTextDocument(callback) {
+    return subscribe("workspace.textDocumentChanged", callback);
+  },
 };
 
 export const commands = {
@@ -139,6 +185,13 @@ class TextDocument {
     return request("editor.getText", {
       editorId: this.#id,
       range: range ? serializeRange(range) : undefined,
+    });
+  }
+
+  setText(text) {
+    return request("editor.setText", {
+      editorId: this.#id,
+      text: text,
     });
   }
 
