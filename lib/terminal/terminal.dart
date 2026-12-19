@@ -16,31 +16,6 @@ import '../utils/constants.dart';
 import '../utils/functions.dart';
 import '../utils/themes.dart';
 
-class SetupTerminal extends StatefulWidget {
-  final String projectDir;
-  final List<String> args;
-  final bool useScaffold, showKeyboardMenu, readOnly;
-  final bool isRun;
-  final int? sshId, termuxId;
-  final String? commandToExecuteInSSH;
-
-  const SetupTerminal({
-    super.key,
-    required this.projectDir,
-    this.args = const [],
-    this.useScaffold = true,
-    this.showKeyboardMenu = true,
-    this.readOnly = false,
-    this.isRun = false,
-    this.sshId,
-    this.termuxId,
-    this.commandToExecuteInSSH
-  });
-
-  @override
-  State<SetupTerminal> createState() => _SetupTerminalState();
-}
-
 class EmbeddedTerminal extends StatelessWidget {
   final String projectDir;
   final List<String> args;
@@ -69,16 +44,18 @@ class EmbeddedTerminal extends StatelessWidget {
 
 @immutable
 class TerminalSessionMeta {
-  final String id;
-  final String title;
+  final String id, title;
   final DateTime createdAt;
-  final bool isRunning;
+  final bool isRunning, isTermux;
+  final int? sshId;
 
   const TerminalSessionMeta({
     required this.id,
     required this.title,
     required this.createdAt,
     required this.isRunning,
+    this.sshId,
+    this.isTermux = false,
   });
 
   TerminalSessionMeta copyWith({String? title, bool? isRunning}) {
@@ -87,6 +64,8 @@ class TerminalSessionMeta {
       title: title ?? this.title,
       createdAt: createdAt,
       isRunning: isRunning ?? this.isRunning,
+      sshId: sshId,
+      isTermux: isTermux,
     );
   }
 }
@@ -99,12 +78,16 @@ class CreateTerminalSession extends TerminalSessionEvent {
   final String title;
   final bool makeActive;
   final bool isRunning;
+  final int? sshId;
+  final bool isTermux; 
 
   CreateTerminalSession({
     required this.id,
     required this.title,
     required this.makeActive,
     required this.isRunning,
+    this.sshId,
+    this.isTermux = false,
   });
 }
 
@@ -166,6 +149,8 @@ class TerminalSessionBloc extends Bloc<TerminalSessionEvent, TerminalSessionStat
         title: event.title,
         createdAt: DateTime.now(),
         isRunning: event.isRunning,
+        sshId: event.sshId,
+        isTermux: event.isTermux,
       );
       final sessions = [newSession, ...state.sessions];
       emit(
@@ -274,6 +259,31 @@ class TerminalRuntime {
   }
 }
 
+class SetupTerminal extends StatefulWidget {
+  final String projectDir;
+  final List<String> args;
+  final bool useScaffold, showKeyboardMenu, readOnly;
+  final bool isRun;
+  final int? sshId, termuxId;
+  final String? commandToExecuteInSSH;
+
+  const SetupTerminal({
+    super.key,
+    required this.projectDir,
+    this.args = const [],
+    this.useScaffold = true,
+    this.showKeyboardMenu = true,
+    this.readOnly = false,
+    this.isRun = false,
+    this.sshId,
+    this.termuxId,
+    this.commandToExecuteInSSH
+  });
+
+  @override
+  State<SetupTerminal> createState() => _SetupTerminalState();
+}
+
 class _SetupTerminalState extends State<SetupTerminal> {
   late final TerminalSessionBloc _sessionBloc;
   late final List<SSHInfo> sshServerList;
@@ -293,18 +303,54 @@ class _SetupTerminalState extends State<SetupTerminal> {
   void initState() {
     super.initState();
     _sessionBloc = context.read<TerminalSessionBloc>();
-    sshServerList = context.read<SSHServersCubit>().state.serverList.where((server) => server.isConnected).toList();
+    sshServerList = context.read<SSHServersCubit>().state.serverList.where((s) => s.isConnected).toList();
     termuxInfo = context.read<TermuxCubit>().state.termInfo;
-    if (_sessionBloc.state.sessions.isNotEmpty && !widget.isRun) {
-      for (final meta in _sessionBloc.state.sessions) {
+
+    if (widget.isRun || _sessionBloc.state.sessions.isEmpty) {
+      _bootstrapTerminalPage();
+    } else {
+      final matching = _sessionBloc.state.sessions.where((meta) {
+        if (widget.termuxId != null) return meta.isTermux && meta.sshId == widget.termuxId;
+        if (widget.sshId != null) return !meta.isTermux && meta.sshId == widget.sshId;
+        return meta.sshId == null;
+      }).toList();
+
+      if (matching.isNotEmpty) {
+        final meta = matching.first;
+        _sessionBloc.add(SetActiveTerminalSession(meta.id));
         if (TerminalRuntimeRegistry.instance.has(meta.id) && meta.isRunning) {
           _reattachSession(meta.id);
         } else {
           _restoreSession(meta);
         }
+
+        for (final other in _sessionBloc.state.sessions) {
+          if (other.id == meta.id) continue;
+          if (TerminalRuntimeRegistry.instance.has(other.id) && other.isRunning) {
+            _reattachSession(other.id);
+          } else {
+            _restoreSession(other);
+          }
+        }
+      } else {
+        for (final meta in _sessionBloc.state.sessions) {
+          if (TerminalRuntimeRegistry.instance.has(meta.id) && meta.isRunning) {
+            _reattachSession(meta.id);
+          } else {
+            _restoreSession(meta);
+          }
+        }
+        _createSession(
+          args: widget.args,
+          makeActive: true,
+          title: 'Session ${_sessionBloc.state.sessions.length + 1}',
+          externalServer: widget.sshId != null
+            ? sshServerList.singleWhere((s) => s.id == widget.sshId)
+            : widget.termuxId != null
+              ? termuxInfo
+              : null,
+        );
       }
-    } else {
-      _bootstrapTerminalPage();
     }
     _loadPathBinaries();
   }
@@ -320,6 +366,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       args: widget.args,
       makeActive: true,
       title: 'Session 1',
+      isTermux: widget.termuxId != null,
       externalServer: ((){
         final sshId = widget.sshId;
         final termuxId = widget.termuxId;
@@ -366,7 +413,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
     bool makeActive = true,
     String? title,
     bool showFeedback = false,
-    SSHInfo? externalServer
+    SSHInfo? externalServer,
+    bool isTermux = false
   }) async {
     final sessionRuntimes = TerminalRuntimeRegistry.instance.runtimes;
     final id = DateTime.now().microsecondsSinceEpoch.toString();
@@ -388,6 +436,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
         title: sessionTitle,
         makeActive: makeActive,
         isRunning: false,
+        sshId: externalServer?.id,
+        isTermux: isTermux,
       ),
     );
 
@@ -421,9 +471,24 @@ class _SetupTerminalState extends State<SetupTerminal> {
     );
     runtime.selectionListener = () => _onSelectionChanged(meta.id);
     runtime.controller.addListener(runtime.selectionListener!);
+
+    final previous = sessionRuntimes[meta.id];
     sessionRuntimes[meta.id] = runtime;
 
-    await _startPty(runtime, args: widget.args);
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        previous.dispose();
+      });
+    }
+
+    SSHInfo? externalServer;
+    if (meta.isTermux) {
+      externalServer = termuxInfo;
+    } else if (meta.sshId != null) {
+      externalServer = sshServerList.where((s) => s.id == meta.sshId).firstOrNull;
+    }
+
+    await _startPty(runtime, args: widget.args, externalServer: externalServer);
   }
 
   void _reattachSession(String id) {
@@ -590,6 +655,10 @@ class _SetupTerminalState extends State<SetupTerminal> {
       );
 
       runtime.sshSession = session;
+
+      _sessionBloc.add(
+        UpdateTerminalSessionStatus(id: runtime.sessionId, isRunning: true),
+      );
 
       terminal.buffer.clear();
       terminal.buffer.setCursor(0, 0);
@@ -1368,42 +1437,37 @@ class _SetupTerminalState extends State<SetupTerminal> {
           );
           final terminalContent = activeRuntime == null
               ? const Center(child: CircularProgressIndicator())
-              : Stack(
-                  children: [
-                    Column(
-                      children: [
-                        Expanded(
-                          child: TerminalView(
-                            activeRuntime.terminal,
-                            readOnly: widget.readOnly,
-                            padding: EdgeInsets.zero,
-                            controller: activeRuntime.controller,
-                            autofocus: true,
-                            keyboardType: TextInputType.multiline,
-                            theme: activeTerminalTheme.theme,
-                            textStyle: TerminalStyle(
-                              fontSize: state.fontSize
-                            ),
-                          ),
-                        ),
-                        if (widget.showKeyboardMenu)
-                          TerminalKeyboardMenu(
-                            onSendSequence: sendToPty,
-                            onModifierChanged:
-                              (ctrl, alt, shift, resetCallback) {
-                                _setTerminalOutputWithAutocomplete(
-                                  ctrl: ctrl,
-                                  alt: alt,
-                                  shift: shift,
-                                  resetCallback: resetCallback,
-                                );
-                              },
-                          ),
-                      ],
+              : Column(
+                children: [
+                  Expanded(
+                    child: TerminalView(
+                      activeRuntime.terminal,
+                      readOnly: widget.readOnly,
+                      padding: EdgeInsets.zero,
+                      controller: activeRuntime.controller,
+                      autofocus: true,
+                      keyboardType: TextInputType.multiline,
+                      theme: activeTerminalTheme.theme,
+                      textStyle: TerminalStyle(
+                        fontSize: state.fontSize
+                      ),
                     ),
-                    // _buildSuggestionBox(),
-                  ],
-                );
+                  ),
+                  if (widget.showKeyboardMenu)
+                    TerminalKeyboardMenu(
+                      onSendSequence: sendToPty,
+                      onModifierChanged:
+                        (ctrl, alt, shift, resetCallback) {
+                          _setTerminalOutputWithAutocomplete(
+                            ctrl: ctrl,
+                            alt: alt,
+                            shift: shift,
+                            resetCallback: resetCallback,
+                          );
+                        },
+                    ),
+                ],
+              );
 
           if (!widget.useScaffold) {
             return terminalContent;
@@ -1520,7 +1584,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
                               _createSession(
                                 makeActive: true,
                                 showFeedback: true,
-                                externalServer: termuxInfo
+                                externalServer: termuxInfo,
+                                isTermux: true
                               );
                             },
                             leadingIcon: SvgPicture.asset(

@@ -2984,7 +2984,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       ? editorState.activeEditors.isNotEmpty && path.extension(
                                         editorState.activeEditors.firstWhere((item) => item.isActive).file.path
                                       ) == ".md"
-                                        ? Icon(Icons.adf_scanner)
+                                        ? Icon(Icons.preview_outlined, size: 30)
                                         : Icon(Icons.play_arrow)
                                       : Stack(
                                         children: [
