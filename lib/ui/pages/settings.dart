@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:code_forge/code_forge.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flterm/flterm.dart' hide Scrollbar;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +16,6 @@ import 'package:roxum/ui/widgets/flutter_switch.dart';
 import 'package:roxum/ui/widgets/gguf_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:xterm2/xterm.dart';
 import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
@@ -32,7 +32,7 @@ class Settings extends StatefulWidget {
 }
 
 class _SettingsState extends State<Settings> {
-  late final Terminal terminal;
+  late final TerminalController terminal;
   late final SshKeygen sshKeygen;
   final apiController = TextEditingController();
   final modelNameController = TextEditingController(), modelIdController = TextEditingController();
@@ -153,21 +153,21 @@ int main() {
     if(SshKeygen.publicKeyFilelocation.existsSync() && SshKeygen.privateKeyFilelocation.existsSync()){
       _isGeneratedKey = true;
     }
-    terminal = Terminal(platform: TerminalTargetPlatform.android);
+    terminal = TerminalController();
     _seedTerminalPreview();
     _initializeCopilotForSettingsWhenDisabled();
   }
 
   void _seedTerminalPreview() {
-    terminal.write(
+    terminal.write(utf8.encode(
       '\x1b[1;32mroxum\x1b[0m@\x1b[1;34mdevice\x1b[0m:\x1b[36m~/workspace\x1b[0m\$ '
-      'git status\r\n',
+      'git status\r\n'),
     );
-    terminal.write('On branch playstore-version\r\n');
-    terminal.write('nothing to commit, working tree clean\r\n\r\n');
-    terminal.write('status: \x1b[32mOK\x1b[0m  ');
-    terminal.write('warn: \x1b[33m2\x1b[0m  ');
-    terminal.write('errors: \x1b[31m0\x1b[0m\r\n');
+    terminal.write(utf8.encode('On branch playstore-version\r\n'));
+    terminal.write(utf8.encode('nothing to commit, working tree clean\r\n\r\n'));
+    terminal.write(utf8.encode('status: \x1b[32mOK\x1b[0m  '));
+    terminal.write(utf8.encode('warn: \x1b[33m2\x1b[0m  '));
+    terminal.write(utf8.encode('errors: \x1b[31m0\x1b[0m\r\n'));
   }
 
   Future<void> _initializeCopilotForSettingsWhenDisabled() async {
@@ -2307,7 +2307,8 @@ int main() {
     return null;
   }
 
-  @override void dispose() {
+  @override
+  void dispose() {
     apiController.dispose();
     modelNameController.dispose();
     modelIdController.dispose();
@@ -2315,6 +2316,7 @@ int main() {
     terminalThemeScroll.dispose();
     themeScroll.dispose();
     fontScroll.dispose();
+    terminal.dispose();
     super.dispose();
   }
 
@@ -3408,11 +3410,9 @@ int main() {
                               minHeight: 160,
                             ),
                             child: TerminalView(
-                              terminal,
-                              padding: EdgeInsets.all(7),
-                              readOnly: true,
-                              theme: selectedTerminalThemePreset.theme,
-                              textStyle: TerminalStyle(fontSize: 13),
+                              controller: terminal,
+                              // padding: EdgeInsets.all(7),
+                              theme: selectedTerminalThemePreset.theme.toTheme(fontSize: 13),
                             ),
                           ),
                         ),

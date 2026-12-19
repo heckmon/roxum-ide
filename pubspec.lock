@@ -261,10 +261,10 @@ packages:
     dependency: "direct main"
     description:
       name: equatable
-      sha256: "3bce007a596ff8b3119c45d68aaef631272537c03d30e5d4534dd24bf4c5eaa2"
+      sha256: ea36e500cbf0ec18361deabca755434f73e42fe53c5130021c7e2d6b5ebe1702
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "3.0.0"
   excel_community:
     dependency: transitive
     description:
@@ -353,6 +353,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
+  flterm:
+    dependency: "direct main"
+    description:
+      name: flterm
+      sha256: "8f3203d57ee9063e83cbc0244ee26cc3206fbe01b43ba327f554600da5f0a9d1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.0.6"
   flutter:
     dependency: "direct main"
     description: flutter
@@ -362,10 +370,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_archive
-      sha256: "7c3d8183105a8c3cd7585ccb64fc65400aa56ff65f428bbe1d5734d25b948056"
+      sha256: f5d1c876a9fd052a85418aa8c1e37a86ed9401196ebd236dfa14727846210e66
       url: "https://pub.dev"
     source: hosted
-    version: "6.3.2"
+    version: "6.3.4"
   flutter_bloc:
     dependency: "direct main"
     description:
@@ -677,6 +685,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.2"
+  libghostty:
+    dependency: transitive
+    description:
+      name: libghostty
+      sha256: f42a0975553fe405f3d3c33cf634af3de529b41bd939dbc478ae2f8acb52dc80
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.0.13"
   lints:
     dependency: transitive
     description:
@@ -1468,22 +1484,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.1"
-  xterm2:
-    dependency: "direct main"
-    description:
-      name: xterm2
-      sha256: "712b3a75685fee29a7f536f8cff51dc2558c279a804ab4e4ca94a7fa02b1f7d4"
-      url: "https://pub.dev"
-    source: hosted
-    version: "5.6.0"
-  xterm2_core:
-    dependency: transitive
-    description:
-      name: xterm2_core
-      sha256: "36bb8b0db005ec9e187a5e9f79bb82a8159343579a6b4dea734cabe7c0eeecea"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.0"
   yaml:
     dependency: transitive
     description:
@@ -1564,14 +1564,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.8.0"
-  zmodem:
-    dependency: transitive
-    description:
-      name: zmodem
-      sha256: "3b7e5b29f3a7d8aee472029b05165a68438eff2f3f7766edf13daba1e297adbf"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.0.6"
   zorphy:
     dependency: transitive
     description:

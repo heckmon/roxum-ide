@@ -502,7 +502,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           builder: (context, selectedTerminalState) {
                             int? currentlySelectedTerminalID = selectedTerminalState.currentlySelectedID;
                             bool isTermux = selectedTerminalState.isTermux;
-                            final home = Directory(homeDir);
                             final appTheme = appThemestate.appTheme;
                             final cubitState = context.read<CurrentlySelectedTerminalCubit>();
                             return Row(
@@ -513,7 +512,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       PageRouteBuilder(
                                         pageBuilder: (context, animation, scondaryAnimation) =>
                                           SetupTerminal(
-                                            projectDir: home.path,
+                                            projectDir: currentlySelectedTerminalID == null ? homeDir : "$storageDir/media/com.roxum",
                                             sshId: !isTermux ? currentlySelectedTerminalID : null,
                                             termuxId: isTermux ? currentlySelectedTerminalID : null,
                                           ),

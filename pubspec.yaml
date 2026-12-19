@@ -13,10 +13,11 @@ dependencies:
   cryptography: ^2.9.0
   dartssh2: ^4.5.0
   diff_match_patch: ^0.4.1
-  equatable: ^2.1.0
+  equatable: ^3.0.0
   file_picker: ^13.6.3
+  flterm: ^0.0.6
   flutter: { sdk: flutter }
-  flutter_archive: ^6.3.2
+  flutter_archive: ^6.3.4
   flutter_bloc: ^9.1.4
   flutter_colorpicker: ^1.1.0
   flutter_file_downloader: ^2.1.1
@@ -42,7 +43,6 @@ dependencies:
   url_launcher: ^6.3.3
   vector_math: ^2.4.4
   vscode_material_icon_theme: ^5.37.0
-  xterm2: ^5.6.0
   zikzak_inappwebview: ^6.8.0
 
 dev_dependencies:

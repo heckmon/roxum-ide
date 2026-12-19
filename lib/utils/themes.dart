@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:re_highlight/styles/all.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:xterm2/xterm.dart';
+import 'package:flterm/flterm.dart';
 
 final Map<String, Map<String, TextStyle>> highlightThemes = builtinAllThemes..removeWhere(
   (k, v) => v['root']?.backgroundColor == null || v['root']?.color == null
@@ -22,10 +22,35 @@ final fonts = [
 const String defaultTerminalThemeId = 'classic-green';
 
 @immutable
+class TerminalPalette {
+  final Color background, foreground, cursor, selection;
+  final List<Color> ansi;
+
+  const TerminalPalette({
+    required this.background,
+    required this.foreground,
+    required this.cursor,
+    required this.selection,
+    required this.ansi,
+  });
+
+  TerminalTheme toTheme({double fontSize = 14}) => TerminalTheme(
+    palette: ColorPalette(
+      ansiColors: ansi,
+      background: background,
+      foreground: foreground,
+    ),
+    fontWeight: .bold,
+    fontSize: fontSize,
+    cursor: CursorTheme(shape: CursorShape.block),
+  );
+}
+
+@immutable
 class TerminalThemePreset {
   final String id;
   final String name;
-  final TerminalTheme theme;
+  final TerminalPalette theme;
 
   const TerminalThemePreset({
     required this.id,
@@ -37,68 +62,34 @@ class TerminalThemePreset {
   Color get foregroundColor => theme.foreground;
 }
 
-TerminalTheme _terminalPalette({
+TerminalPalette _terminalPalette({
   required Color background,
   required Color foreground,
   required List<Color> normal,
   required List<Color> bright,
   Color? cursor,
   Color? selection,
-  Color? searchHitBackground,
-  Color? searchHitBackgroundCurrent,
-  Color? searchHitForeground,
 }) {
-  return TerminalTheme(
+  return TerminalPalette(
+    background: background,
+    foreground: foreground,
     cursor: cursor ?? foreground,
     selection: selection ?? foreground.withValues(alpha: 0.22),
-    foreground: foreground,
-    background: background,
-    black: normal[0],
-    red: normal[1],
-    green: normal[2],
-    yellow: normal[3],
-    blue: normal[4],
-    magenta: normal[5],
-    cyan: normal[6],
-    white: normal[7],
-    brightBlack: bright[0],
-    brightRed: bright[1],
-    brightGreen: bright[2],
-    brightYellow: bright[3],
-    brightBlue: bright[4],
-    brightMagenta: bright[5],
-    brightCyan: bright[6],
-    brightWhite: bright[7],
-    searchHitBackground: searchHitBackground ?? foreground.withValues(alpha: 0.14),
-    searchHitBackgroundCurrent: searchHitBackgroundCurrent ?? foreground.withValues(alpha: 0.26),
-    searchHitForeground: searchHitForeground ?? foreground,
+    ansi: [...normal, ...bright],
   );
 }
 
-const terminalTheme = TerminalTheme(
+const terminalTheme = TerminalPalette(
+  background: Colors.black,
+  foreground: Colors.white,
   cursor: Colors.grey,
   selection: Color.fromARGB(134, 170, 191, 211),
-  foreground: Colors.white,
-  background: Colors.black,
-  black: Color(0xff000000),
-  white: Color(0xffffffff),
-  red: Color(0xffff0000),
-  green: Color(0xff00ff00),
-  yellow: Color(0xffffff00),
-  blue: Color(0xff0000ff),
-  magenta: Color(0xffff00ff),
-  cyan: Color(0xff00ffff),
-  brightBlack: Color(0xff808080),
-  brightRed: Color(0xffff5f5f),
-  brightGreen: Color(0xff5fff5f),
-  brightYellow: Color(0xffffff87),
-  brightBlue: Color(0xff5f5fff),
-  brightMagenta: Color(0xffff5fff),
-  brightCyan: Color(0xff5fffff),
-  brightWhite: Color(0xffffffff),
-  searchHitBackground: Color(0xff444444),
-  searchHitBackgroundCurrent: Color(0xff555555),
-  searchHitForeground: Color(0xffffffff),
+  ansi: [
+    Color(0xff000000), Color(0xffff0000), Color(0xff00ff00), Color(0xffffff00),
+    Color(0xff0000ff), Color(0xffff00ff), Color(0xff00ffff), Color(0xffffffff),
+    Color(0xff808080), Color(0xffff5f5f), Color(0xff5fff5f), Color(0xffffff87),
+    Color(0xff5f5fff), Color(0xffff5fff), Color(0xff5fffff), Color(0xffffffff),
+  ],
 );
 
 final Map<String, TerminalThemePreset> terminalThemePresets = {
