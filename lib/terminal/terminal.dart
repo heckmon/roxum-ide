@@ -12,6 +12,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../bloc/ui_bloc/ui_bloc.dart';
 import '../utils/constants.dart';
 import '../utils/functions.dart';
@@ -886,7 +887,24 @@ class _SetupTerminalState extends State<SetupTerminal> {
                           controller: activeRuntime.controller,
                           theme: theme,
                           focusNode: _terminalFocus,
-                          autofocus: false,
+                          linkSettings: LinkSettings(
+                            types: {.osc8, .custom},
+                              rules: [
+                              .regex(
+                                id: 'all',
+                                pattern: RegExp(
+                                  r'''https?://[^\s<>"']*[^\s<>".,;:!?)\]]''',
+                                  caseSensitive: false,
+                                ),
+                                highlightMode: .always
+                              ),
+                            ],
+                            onActivate: (link) async {
+                              final uri = link.uri ?? (link.id == 'all' ? Uri.tryParse(link.text) : null);
+                              if (uri == null) return;
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            },
+                          ),
                         ),
                       ),
                     ),

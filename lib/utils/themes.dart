@@ -42,6 +42,12 @@ class TerminalPalette {
     ),
     fontWeight: .bold,
     fontSize: fontSize,
+    hyperlink: HyperlinkTheme(
+      idle: HyperlinkStyle(
+        underline: .single,
+        textColor: Colors.lightBlue.shade200
+      )
+    ),
     cursor: CursorTheme(shape: CursorShape.block),
   );
 }
