@@ -1057,9 +1057,13 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       final content = markdownBuffer.toString().trim();
       if (content.isNotEmpty) {
         widgets.add(
-          MarkdownBlock(
-            data: content,
-            config: config,
+          SelectableRegion(
+            selectionControls: MaterialTextSelectionControls(),
+            child: MarkdownBlock(
+              selectable: false,
+              data: content,
+              config: config,
+            ),
           ),
         );
       }

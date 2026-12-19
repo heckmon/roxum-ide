@@ -3411,8 +3411,9 @@ int main() {
                             ),
                             child: TerminalView(
                               controller: terminal,
-                              // padding: EdgeInsets.all(7),
-                              theme: selectedTerminalThemePreset.theme.toTheme(fontSize: 13),
+                              showKeyboard: false,
+                              linkSettings: LinkSettings(types: {}),
+                              theme: selectedTerminalThemePreset.theme.toTheme(fontSize: 14),
                             ),
                           ),
                         ),

@@ -1571,7 +1571,7 @@ Future<void> clearGitCredentials() async {
   final home = Directory(homeDir);
   final credsFile = File('${home.path}/.git-credentials');
   if (credsFile.existsSync()) {
-    credsFile.deleteSync();
+    await credsFile.delete();
   }
 }
 

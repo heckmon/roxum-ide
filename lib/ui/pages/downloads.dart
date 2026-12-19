@@ -1298,7 +1298,7 @@ class _DownloadManagerState extends State<DownloadManager> {
     }
   }
 
-  void _deletePathIfExistsSync(String targetPath) {
+  Future<void> _deletePathIfExistsSync(String targetPath) async {
     try {
       final existingType = FileSystemEntity.typeSync(
         targetPath,
@@ -1306,11 +1306,11 @@ class _DownloadManagerState extends State<DownloadManager> {
       );
 
       if (existingType == FileSystemEntityType.file) {
-        File(targetPath).deleteSync();
+        await File(targetPath).delete();
       } else if (existingType == FileSystemEntityType.link) {
-        Link(targetPath).deleteSync();
+        await Link(targetPath).delete();
       } else if (existingType == FileSystemEntityType.directory) {
-        Directory(targetPath).deleteSync(recursive: true);
+        await Directory(targetPath).delete(recursive: true);
       }
     } catch (e) {
       debugPrint('Failed to delete path $targetPath: $e');
@@ -1609,36 +1609,38 @@ class _DownloadManagerState extends State<DownloadManager> {
                                             child: Text('Cancel')
                                           ),
                                           ElevatedButton(
-                                            onPressed: () {
+                                            onPressed: () async {
                                               if(archiveFile.existsSync()){
-                                                archiveFile.deleteSync(recursive: true);
+                                                await archiveFile.delete(recursive: true);
                                               }
                                               if(parentDir.existsSync()){
-                                                parentDir.deleteSync(recursive: true);
+                                                await parentDir.delete(recursive: true);
                                               }
                                               if (runtime.parentName.toLowerCase() == 'rust') {
-                                                _deletePathIfExistsSync('$binDir/rustc');
-                                                _deletePathIfExistsSync('$binDir/cargo');
-                                                _deletePathIfExistsSync('$libDir/libicudata.so.78');
-                                                _deletePathIfExistsSync('$libDir/libicuuc.so.78');
+                                                await _deletePathIfExistsSync('$binDir/rustc');
+                                                await _deletePathIfExistsSync('$binDir/cargo');
+                                                await _deletePathIfExistsSync('$libDir/libicudata.so.78');
+                                                await _deletePathIfExistsSync('$libDir/libicuuc.so.78');
                                               }
                                               if (runtime.parentName.toLowerCase() == 'go') {
-                                                _deletePathIfExistsSync('$binDir/go');
-                                                _deletePathIfExistsSync('$binDir/gofmt');
+                                                await _deletePathIfExistsSync('$binDir/go');
+                                                await _deletePathIfExistsSync('$binDir/gofmt');
                                               }
                                               if (runtime.parentName.toLowerCase() == 'ruby') {
-                                                _deletePathIfExistsSync('$libDir/libruby.so.3.4');
+                                                await _deletePathIfExistsSync('$libDir/libruby.so.3.4');
                                               }
                                               if (runtimePfdConfig != null) {
                                                 NativeChannel.uninstallModule(
                                                   runtimePfdConfig.moduleName,
                                                 );
                                               }
-                                              context.read<DownloadManagerCubit>().removeDownload(index);
                                               setState(() {
                                                 loadingIndexes.remove(index);
                                               });
-                                              Navigator.of(context).pop();
+                                              if(context.mounted){
+                                                context.read<DownloadManagerCubit>().removeDownload(index);
+                                                Navigator.of(context).pop();
+                                              }
                                             },
                                             style: ButtonStyle(
                                               backgroundColor: WidgetStateProperty.all<Color>(Colors.red)
@@ -1903,12 +1905,12 @@ class _DownloadManagerState extends State<DownloadManager> {
                                             child: Text('Cancel')
                                           ),
                                           ElevatedButton(
-                                            onPressed: () {
+                                            onPressed: () async {
                                               if (archiveFile.existsSync()) {
-                                                archiveFile.deleteSync(recursive: true);
+                                                await archiveFile.delete(recursive: true);
                                               }
                                               if (parentDir.existsSync()) {
-                                                parentDir.deleteSync(recursive: true);
+                                                await parentDir.delete(recursive: true);
                                               }
                                               if (exten.parentName.toLowerCase() == 'ty') {
                                                 _deletePathIfExistsSync('$binDir/ty');
@@ -1918,11 +1920,13 @@ class _DownloadManagerState extends State<DownloadManager> {
                                                   extensionPfdConfig.moduleName,
                                                 );
                                               }
-                                              context.read<DownloadManagerCubit>().removeDownload(extensionIndex);
                                               setState(() {
                                                 loadingIndexes.remove(extensionIndex);
                                               });
-                                              Navigator.of(context).pop(true);
+                                              if(context.mounted) {
+                                                context.read<DownloadManagerCubit>().removeDownload(extensionIndex);
+                                                Navigator.of(context).pop(true);
+                                              }
                                             },
                                             style: ButtonStyle(
                                               backgroundColor: WidgetStateProperty.all<Color>(Colors.red)

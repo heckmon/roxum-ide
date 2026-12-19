@@ -39,7 +39,7 @@ dependencies:
   percent_indicator: ^4.2.5
   re_highlight: ^0.0.3
   shared_preferences: ^2.5.6
-  universal_file_viewer: { git: https://github.com/heckmon/universal_file_viewer.git }
+  universal_file_viewer: ^0.2.0
   url_launcher: ^6.3.3
   vector_math: ^2.4.4
   vscode_material_icon_theme: ^5.37.0

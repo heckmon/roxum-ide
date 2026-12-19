@@ -1230,11 +1230,10 @@ packages:
   universal_file_viewer:
     dependency: "direct main"
     description:
-      path: "."
-      ref: HEAD
-      resolved-ref: "9bb920cdd7aa1da80fe088dd9623013ee520ef37"
-      url: "https://github.com/heckmon/universal_file_viewer.git"
-    source: git
+      name: universal_file_viewer
+      sha256: b1601c02589f0ff0bbfe3a7396220f43b898a73fd34b205c5f905ceb1901be48
+      url: "https://pub.dev"
+    source: hosted
     version: "0.2.0"
   universal_io:
     dependency: transitive

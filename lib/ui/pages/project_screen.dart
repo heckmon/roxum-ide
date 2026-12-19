@@ -23,10 +23,10 @@ class ProjectScreen extends StatefulWidget {
 class _ProjectScreenState extends State<ProjectScreen> {
   final TextEditingController _projectNameController = TextEditingController();
   final _projectCreationKey = GlobalKey<FormState>();
-  bool _yourProjectsExpanded = false;
+  late final Future<Directory> _projectDirFuture;
+  bool _yourProjectsExpanded = false, _deleting = false;
   bool _templatesExpanded = false, _generating = true;
   Future<List<Directory>>? _existingProjectsFuture;
-  late final Future<Directory> _projectDirFuture;
   StreamSubscription<FileSystemEvent>? _projectDirWatcher;
 
   @override
@@ -446,61 +446,73 @@ class _ProjectScreenState extends State<ProjectScreen> {
                                 onPressed: () {
                                   showDialog(
                                     context: context,
-                                    builder: (_) => AlertDialog(
-                                      backgroundColor: appTheme.isDark
-                                        ? const Color(0xff2b2b2b)
-                                        : const Color.fromARGB(255, 250, 250, 250),
-                                      title: Text(
-                                        l10n.areYouSureDeleteProject,
-                                        style: TextStyle(
-                                          color: appTheme.selectScreenCardTextColor,
-                                          fontSize: 20
-                                        ),
-                                      ),
-                                      content: Text(
-                                        l10n.actionCannotBeUndone,
-                                        style: TextStyle(
-                                          color: appTheme.selectScreenCardTextColor.withAlpha(150),
-                                          fontSize: 16
-                                        ),
-                                      ),
-                                      actions: [
-                                        ElevatedButton(
-                                          onPressed: ()=> Navigator.of(context).pop(),
-                                          style: ElevatedButton.styleFrom(
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
+                                    builder: (_) => StatefulBuilder(
+                                      builder: (context, _) {
+                                        return AlertDialog(
+                                          backgroundColor: appTheme.isDark
+                                            ? const Color(0xff2b2b2b)
+                                            : const Color.fromARGB(255, 250, 250, 250),
+                                          title: Text(
+                                            l10n.areYouSureDeleteProject,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor,
+                                              fontSize: 20
                                             ),
-                                            elevation: 2,
                                           ),
-                                          child: Text(l10n.cancel)
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            dir.deleteSync(recursive: true);
-                                            setState(() {
-                                              _existingProjectsFuture = null;
-                                            });
-                                            Navigator.of(context).pop(true);
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
-                                            foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
+                                          content: Text(
+                                            l10n.actionCannotBeUndone,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor.withAlpha(150),
+                                              fontSize: 16
                                             ),
-                                            elevation: 2,
                                           ),
-                                          child: Text(l10n.delete, style: const TextStyle(color: Colors.white))
-                                        )
-                                      ],
+                                          actions: [
+                                            ElevatedButton(
+                                              onPressed: ()=> Navigator.of(context).pop(),
+                                              style: ElevatedButton.styleFrom(
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                elevation: 2,
+                                              ),
+                                              child: Text(l10n.cancel)
+                                            ),
+                                            ElevatedButton(
+                                              onPressed: () async {
+                                                if(context.mounted) Navigator.of(context).pop(true);
+                                                setState(() {
+                                                  _deleting = true;
+                                                });
+                                                await dir.delete(recursive: true);
+                                                setState(() {
+                                                  _deleting = false;
+                                                  _existingProjectsFuture = null;
+                                                });
+                                              },
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: Colors.red,
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                elevation: 2,
+                                              ),
+                                              child: Text(l10n.delete, style: const TextStyle(color: Colors.white))
+                                            )
+                                          ],
+                                        );
+                                      }
                                     )
                                   );
                                 },
-                                icon: Icon(
+                                icon: _deleting ? SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(color: Colors.red.withAlpha(180))
+                                  ) : Icon(
                                   Icons.delete,
-                                    color: Colors.red.withAlpha(180)
+                                  color: Colors.red.withAlpha(180)
                                 ),
                                 style: ButtonStyle(
                                   backgroundColor: WidgetStatePropertyAll(appTheme.editorPageToolSelectedBgColor.withAlpha(170)),

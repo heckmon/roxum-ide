@@ -886,9 +886,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
                       ),
                     ),
                     ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.of(dialogContext).pop();
-                        _performFolderDeletion(context, directory);
+                        await _performFolderDeletion(context, directory);
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red[400],
@@ -919,9 +919,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     );
   }
 
-  void _performFolderDeletion(BuildContext context, Directory directory) {
+  Future<void> _performFolderDeletion(BuildContext context, Directory directory) async {
     try {
-      directory.deleteSync(recursive: true);
+      await directory.delete(recursive: true);
       setState(() {});
       if (context.mounted) {
         try {
@@ -1003,9 +1003,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
                       ),
                     ),
                     ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.of(dialogContext).pop();
-                        _performFileDeletion(context, file);
+                        await _performFileDeletion(context, file);
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red[400],
@@ -1036,9 +1036,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     );
   }
 
-  void _performFileDeletion(BuildContext context, File file) {
+  Future<void> _performFileDeletion(BuildContext context, File file) async {
     try {
-      file.deleteSync();
+      await file.delete();
       setState(() {});
       if (context.mounted) {
         try {
