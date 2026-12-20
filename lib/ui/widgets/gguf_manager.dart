@@ -451,11 +451,12 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                   const SizedBox(height: 8),
                   Text('Download failed.', style: TextStyle(color: Colors.red.shade300, fontSize: 12)),
                 ],
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (isFailed)
-                      ElevatedButton.icon(
+                if (isFailed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 7),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
                         onPressed: () => cubit.retryDownload(task),
                         icon: const Icon(Icons.refresh, size: 16),
                         label: const Text('Retry'),
@@ -464,15 +465,22 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(borderRadius: .circular(8))
                         ),
                       ),
-                    if (isCompleted)
-                      ElevatedButton.icon(
+                    ),
+                  ),
+                if (isCompleted)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 20),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
                         onPressed: () {
                           showDialog(
                             context: context,
                             builder: (context) => AlertDialog(
-                              backgroundColor: appTheme.isDark ? const Color(0xff181A26) : null,
+                              backgroundColor: appTheme.isDark ? appTheme.editorPageDrawerBg : null,
                               title: Text(
                                 'Delete model?',
                                 style: TextStyle(
@@ -483,33 +491,39 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                               content: Text(
                                 'Are you sure you want to delete this model? This action cannot be undone.',
                                 style: TextStyle(
-                                  color: appTheme.selectScreenCardTextColor.withAlpha(150),
+                                  color: appTheme.selectScreenCardTextColor.withAlpha(200),
                                   fontSize: 16,
                                 ),
                               ),
                               actions: [
                                 ElevatedButton(
                                   onPressed: () => Navigator.of(context).pop(),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                    shape: RoundedRectangleBorder(borderRadius: .circular(8))
+                                  ),
                                   child: const Text('Cancel'),
                                 ),
                                 ElevatedButton(
                                   onPressed: () async {
                                     final aiState = context.read<AIBloc>();
                                     final entries = Map<String, dynamic>.from(aiState.config);
-
+                                      
                                     final configKey = entries.keys.firstWhere(
                                       (key) => key.startsWith("LocalLlama-") &&
                                         entries[key] is Map &&
                                         entries[key]['modelName'] == task.modelName,
                                       orElse: () => '',
                                     );
-
+                                      
                                     if (configKey.isNotEmpty) {
                                       final updatedConfig = Map<String, dynamic>.from(aiState.config)
                                         ..remove(configKey);
                                       final prefs = await SharedPreferences.getInstance();
                                       await prefs.setString('aiConfig', jsonEncode(updatedConfig));
-
+                                      
                                       final updatedModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
                                       var modelSelectionChanged = false;
                                       if (updatedModelSelected['code'] == configKey) {
@@ -524,7 +538,7 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                                       if (modelSelectionChanged) {
                                         await prefs.setString('modelSelected', jsonEncode(updatedModelSelected));
                                       }
-
+                                      
                                       if (context.mounted) {
                                         context.read<AIBloc>().add(AIConfigEvent(updatedConfig));
                                         if (modelSelectionChanged) {
@@ -532,13 +546,13 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                                         }
                                       }
                                     }
-
+                                      
                                     try {
                                       await File(task.localPath).delete();
                                     } catch (_) {}
-
+                                      
                                     cubit.deleteTask(task.taskId);
-
+                                      
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
@@ -548,8 +562,12 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                                       Navigator.of(context).pop(true);
                                     }
                                   },
-                                  style: ButtonStyle(
-                                    backgroundColor: WidgetStateProperty.all<Color>(Colors.red),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.red,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                    shape: RoundedRectangleBorder(borderRadius: .circular(8))
                                   ),
                                   child: const Text('Delete', style: TextStyle(color: Colors.white)),
                                 ),
@@ -560,14 +578,20 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                         icon: const Icon(Icons.delete, size: 16),
                         label: const Text('Delete file'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red,
-                          foregroundColor: Colors.white,
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: Colors.red,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: .circular(8),
+                            side: BorderSide(
+                              color: Colors.red
+                            )
+                          )
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                  ),
               ],
             ),
           ),

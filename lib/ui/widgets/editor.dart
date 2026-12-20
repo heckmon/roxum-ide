@@ -892,6 +892,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     final inlayHintEnabled = isLspFeatureEnabled('inlayHint');
     final goToDefinitionEnabled = isLspFeatureEnabled('goToDefinition');
     final signatureHelpEnabled = isLspFeatureEnabled('signatureHelp');
+    final diag =  activeEditorBloc.currentEditor?.controller.diagnosticsNotifier;
 
     final pageContent = Column(
       children: [
@@ -932,6 +933,32 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
           child: Row(
             mainAxisAlignment: .end,
             children: [
+              if(lspEnabled && diag != null)
+              ValueListenableBuilder(
+                valueListenable: diag,
+                builder: (_, diagValue, _) {
+                  return DefaultTextStyle(
+                    style: TextStyle(
+                      color: appTheme.selectScreenCardTextColor,
+                      fontSize: 11.5
+                    ),
+                    child: Row(
+                      spacing: 2,
+                      children: [
+                        const Icon(Icons.error_outline, color: Colors.red, size: 12),
+                        Text(diagValue.where((d) => d.severity == 1).length.toString()),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 12),
+                        Text(diagValue.where((d) => d.severity == 2).length.toString()),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.info_outline, color: Colors.blue, size: 12),
+                        Text(diagValue.where((d) => d.severity == 3).length.toString())
+                      ],
+                    ),
+                  );
+                }
+              ),
+              const Expanded(child: SizedBox()),
               ValueListenableBuilder(
                 valueListenable: cursor,
                 builder: (_, lineColValue, _) {

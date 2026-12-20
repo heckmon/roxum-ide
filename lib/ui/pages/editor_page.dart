@@ -1193,18 +1193,25 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
         decoration: BoxDecoration(
           color: appTheme.editorPageDrawerBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
         ),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 5),
-            Text(
-              '$count',
-              style: TextStyle(
-                color: appTheme.selectScreenCardTextColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+            Padding(
+              padding: const EdgeInsets.only(left: 12, bottom: 4),
+              child: Row(
+                spacing: 3,
+                children: [
+                Icon(icon, color: color, size: 16.5),
+                const SizedBox(height: 5),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    color: appTheme.selectScreenCardTextColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                ],
               ),
             ),
             Text(
@@ -1273,11 +1280,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                 child: Ink(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: appTheme.editorPageDrawerBg,
+                    color: appTheme.editorPageToolbarBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: severityColor.withValues(alpha: 0.35),
-                    ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1407,12 +1411,15 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
       children: [
-        Text(
-          'DIAGNOSTICS',
-          style: TextStyle(
-            color: appTheme.selectScreenCardTextColor,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(
+            'DIAGNOSTICS',
+            style: TextStyle(
+              color: appTheme.selectScreenCardTextColor,
+              letterSpacing: 0.8,
+              fontWeight: .w300
+            ),
           ),
         ),
         const SizedBox(height: 10),
