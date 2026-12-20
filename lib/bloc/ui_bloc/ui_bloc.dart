@@ -1234,12 +1234,6 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
   StreamSubscription? _conversationSubscription;
   bool _isFetchingModels = false;
 
-  static const Set<String> _supportedChatEndpoints = {
-    '/chat/completions',
-    '/responses',
-    '/messages',
-  };
-
   CopilotChatBloc() : super(CopilotChatState.initial()) {
     on<CopilotChatFetchModels>(_onChatFetchModels);
     on<_CopilotChatInternalUpdateMessages>(_onInternalUpdateMessages);
@@ -1249,62 +1243,12 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
 
   CopilotChat? get chatClient => _chatClient;
 
-  String _normalizeEndpoint(String endpoint) {
-    var normalized = endpoint.trim().toLowerCase();
-    if (normalized.isEmpty) return normalized;
-    if (!normalized.startsWith('/')) {
-      normalized = '/$normalized';
-    }
-    if (normalized.startsWith('/v1/')) {
-      normalized = normalized.substring(3);
-    }
-    if (normalized.endsWith('/') && normalized.length > 1) {
-      normalized = normalized.substring(0, normalized.length - 1);
-    }
-    return normalized;
-  }
-
-  bool _isLikelyNonChatModel(Map<String, dynamic> model) {
-    final id = (model['id']?.toString() ?? '').toLowerCase();
-    final name = (model['name']?.toString() ?? '').toLowerCase();
-    final text = '$id $name';
-
-    const blockedTokens = [
-      'embedding',
-      'embed',
-      'text-embedding',
-      'ada',
-      'whisper',
-      'tts',
-      'dall-e',
-      'image',
-      'audio',
-      'moderation',
-      'rerank',
-      'transcribe',
-      'speech',
-    ];
-
-    return blockedTokens.any(text.contains);
-  }
-
   bool _isChatCapableModel(Map<String, dynamic> model) {
-    final pickerEnabled = model['model_picker_enabled'];
-    if (pickerEnabled == false) return false;
+    final caps = model['capabilities'];
+    if (caps is! Map || caps['type'] != 'chat') return false;
 
-    if (_isLikelyNonChatModel(model)) return false;
-
-    final endpointsRaw = model['supported_endpoints'];
-    if (endpointsRaw is List) {
-      final endpoints = endpointsRaw
-          .map((e) => _normalizeEndpoint(e.toString()))
-          .where((e) => e.isNotEmpty)
-          .toSet();
-      if (endpoints.isNotEmpty &&
-          endpoints.intersection(_supportedChatEndpoints).isEmpty) {
-        return false;
-      }
-    }
+    final policy = model['policy'];
+    if (policy is Map && policy['state'] == 'disabled') return false;
 
     return true;
   }
@@ -1315,6 +1259,7 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
       _chatClient = CopilotChat(
         authToken: authContext.authToken,
         initialApiEndpoint: authContext.apiEndpoint,
+        githubToken: authContext.githubToken,
       );
     }
   }
@@ -1334,19 +1279,29 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
       try {
         final models = await _chatClient!.getCopilotModels();
         final data = models['data'] as List<dynamic>? ?? [];
+
         final parsedModels = data
-            .whereType<Map>()
-            .map((model) => Map<String, dynamic>.from(model))
-            .where((model) => model['id'] != null && model['name'] != null)
-            .where(_isChatCapableModel)
-            .toList();
+          .whereType<Map>()
+          .map((model) => Map<String, dynamic>.from(model))
+          .where((model) => model['id'] != null && model['name'] != null)
+          .where(_isChatCapableModel)
+          .toList();
+
+        CopilotQuota? quota;
+        try {
+          quota = await CopilotChat.getCopilotQuota(_chatClient!.githubToken);
+        } catch (e) {
+          debugPrint('[Copilot] quota fetch failed: $e');
+        }
 
         emit(state.copyWith(
           models: parsedModels,
+          quota: quota,
           isFetchingModels: false,
           hasFetchedModels: true,
           error: null,
         ));
+
       } catch (e) {
         debugPrint('Failed to fetch Copilot models: $e');
         emit(state.copyWith(

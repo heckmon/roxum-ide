@@ -36,10 +36,9 @@ class AIChat extends StatefulWidget {
 
 class _ModelOption {
   final String id, name;
-  final String? provider;
-  final String? rateLabel;
+  final String? provider, rateLabel;
   final Widget icon;
-  final bool isCopilot;
+  final bool isCopilot, outOfCredits, locked, premium;
   _ModelOption({
     required this.id,
     required this.name,
@@ -47,6 +46,9 @@ class _ModelOption {
     this.rateLabel,
     required this.icon,
     this.isCopilot = false,
+    this.outOfCredits = false,
+    this.premium = false,
+    this.locked = false
   });
 }
 
@@ -61,13 +63,11 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   late final AnimationController _statusPulseController;
   http.Client? _currentClient;
-  bool _initialScrollDone = false;
-  bool _requestedCopilotModelRefresh = false;
+  bool _initialScrollDone = false, _requestedCopilotModelRefresh = false;
   PendingEditFile? _pendingEdits;
   Timer? _pendingRefreshTimer;
-  bool _isApplyingPendingAction = false;
-  bool _isPendingPollingActive = false;
-  bool _copilotSignedInFromPrefs = false;
+  bool _isApplyingPendingAction = false, _isPendingPollingActive = false;
+  bool _copilotSignedInFromPrefs = false, isCopilotSelected = false;
   StreamSubscription<CopilotState>? _copilotStateSubscription;
   List<AIConversation>? _pendingEditBaseConversations;
   List<AIConversation>? _pendingEditedConversations;
@@ -333,8 +333,10 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     String? selectedModelId,
     double? scrollOffset,
     bool? isGenerating,
+    bool isCopilot = false
   }) {
     if (!mounted) return;
+    isCopilotSelected = isCopilot;
 
     final bloc = context.read<AIChatUIBloc>();
     final current = bloc.state;
@@ -626,6 +628,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     final List<_ModelOption> models = [];
     
     if (isCopilotAvailable) {
+      final quota = chatState.quota;
       for (final model in chatState.models) {
         final id = model['id'] as String?;
         final name = model['name'] as String?;
@@ -634,6 +637,10 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         final detailParts = <String>[
           if (rateLabel != null && rateLabel.isNotEmpty) rateLabel,
         ];
+        final isPremium = (model['billing'] as Map?)?['is_premium'] == true;
+        final locked = quota != null && CopilotChat.isCopilotModelLocked(model, quota.plan);
+        final outOfCredits = quota != null && isPremium && quota.premiumExhausted;
+
         models.add(_ModelOption(
           id: id,
           name: name,
@@ -646,6 +653,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
             colorFilter: ColorFilter.mode(Colors.green, BlendMode.srcIn),
           ),
           isCopilot: true,
+          premium: isPremium,
+          locked: locked,
+          outOfCredits: outOfCredits
         ));
       }
     }
@@ -656,8 +666,8 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       final provider = (config['apiProvider'] ?? config['provider'] ?? '').toString();
       final isLocalLlama = provider == 'LocalLlama';
       final modelName = (isLocalLlama
-          ? (config['modelName'] ?? config['model'] ?? entry.key)
-          : (config['model'] ?? entry.key)).toString();
+        ? (config['modelName'] ?? config['model'] ?? entry.key)
+        : (config['model'] ?? entry.key)).toString();
 
       Widget icon;
       if (isLocalLlama) {
@@ -716,6 +726,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
           style: TextStyle(color: textColor, fontSize: 13),
           items: models.map((model) {
             return DropdownMenuItem<String>(
+              // enabled: !(model.locked || model.premium),
               value: model.id,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -747,13 +758,104 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                       ),
                     ),
                   ],
+                  if (model.premium) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: .symmetric(horizontal: 5, vertical: 1.5),
+                      margin: .zero,
+                      decoration: BoxDecoration(
+                        color: Colors.deepOrange.withAlpha(30),
+                        borderRadius: .circular(5),
+                      ),
+                      child: Text(
+                        model.outOfCredits ? 'Out of credits' : 'pro',
+                        style: TextStyle(
+                          color: model.outOfCredits ? Colors.amber.shade900 : Colors.amber,
+                          fontSize: 11
+                        )
+                      ),
+                    )
+                  ],
+                  if (model.locked) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: .symmetric(horizontal: 5, vertical: 1.5),
+                      margin: .zero,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withAlpha(75),
+                        borderRadius: .circular(5),
+                      ),
+                      child: Row(
+                        spacing: 3,
+                        children: [
+                          Icon(Icons.lock, size: 12, color: Colors.grey[400]),
+                          Text('locked', style: TextStyle(color: Colors.grey[400], fontSize: 11.5)),
+                        ],
+                      ),
+                    )
+                  ],
                 ],
               ),
             );
           }).toList(),
+
           onChanged: (modelId) {
             if (modelId == null) return;
-            _updateBlocState(selectedModelId: modelId);
+            bool isCopilot = false;
+            final picked = models.firstWhere((m) {
+              final isPicked = m.id == modelId;
+              if (isPicked) isCopilot = m.isCopilot;
+              return isPicked;
+            });
+            if (picked.locked) {
+              final appTheme = context.read<AppThemeCubit>().state.appTheme;
+              showDialog(
+                context: context,
+                builder: (_) => AlertDialog(
+                  titleTextStyle: TextStyle(
+                    color: appTheme.selectScreenCardTextColor,
+                    fontSize: 20
+                  ),
+                  contentTextStyle: TextStyle(
+                    color: appTheme.selectScreenCardTextColor
+                  ),
+                  backgroundColor: appTheme.selectScreenCardsBg,
+                  title: Column(
+                    children: [
+                      Icon(Icons.warning_amber, color: Colors.amber),
+                      Center(child: Text("Model unavailable!")),
+                    ],
+                  ),
+                  content: SizedBox(
+                    height: 100,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const .symmetric(vertical: 12),
+                          child: Text(
+                            picked.locked
+                              ? 'This model needs a different Copilot plan'
+                              : 'Premium credits are used up until the quota resets'
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: ElevatedButton.styleFrom(
+                            padding: .zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: .circular(8)
+                            )
+                          ),
+                          child: Text("Ok"),
+                        )
+                      ]
+                    ),
+                  ),
+                )
+              );
+              return;
+            }
+            _updateBlocState(selectedModelId: modelId, isCopilot: isCopilot);
             final currentModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
             currentModelSelected['chat'] = modelId;
             context.read<AIBloc>().add(ModelSelectEvent(currentModelSelected));
@@ -2637,6 +2739,18 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                         ),
                                                       ],
                                                     ),
+                                                    if (copilotSignedIn && chatState.quota != null && isCopilotSelected)
+                                                      Padding(
+                                                        padding: const EdgeInsets.only(top: 2, left: 4),
+                                                        child: Column(
+                                                          children: [
+                                                            Text(
+                                                              _quotaLabel(chatState.quota!),
+                                                              style: TextStyle(fontSize: 11, color: textColor.withAlpha(150)),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
                                                   ],
                                                 ),
                                                 const SizedBox(height: 8),
@@ -2962,6 +3076,18 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         },
       ),
     );
+  }
+
+  String _quotaLabel(CopilotQuota q) {
+    final reset = q.resetDate == null
+        ? ''
+        : ' · resets: ${q.resetDate!.day}/${q.resetDate!.month}';
+    if (q.premiumUnlimited) return '${q.plan} · premium unlimited$reset';
+    final pct = q.premiumPercentRemaining?.clamp(0.0, 100.0);
+    final used = q.premiumCreditsUsed?.toStringAsFixed(0);
+    final total = q.premiumEntitlement?.toStringAsFixed(0);
+    return '${q.plan} · premium: ${pct?.toStringAsFixed(0) ?? '?'}% left '
+        '($used/$total credits)$reset';
   }
 
   void _showHistoryDialog(BuildContext context, AppTheme appTheme, ChatSessionState initialState) {

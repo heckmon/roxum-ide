@@ -10,10 +10,12 @@ import 'agentic_tools.dart';
 class CopilotAuthContext {
   final String authToken;
   final String? apiEndpoint;
+  final String? githubToken;
 
   const CopilotAuthContext({
     required this.authToken,
     this.apiEndpoint,
+    this.githubToken,
   });
 }
 
@@ -22,23 +24,35 @@ class CopilotChat {
   static const String _preferredCopilotApiEndpoint = 'https://api.githubcopilot.com';
   static const String _defaultCopilotApiEndpoint = 'https://api.individual.githubcopilot.com';
   static const String _graphqlEndpoint = 'https://api.github.com/graphql';
-
+  static const String _copilotTokenEndpoint = 'https://api.github.com/copilot_internal/v2/token';
+  final String? githubToken;
+  final StreamController<Map<String, dynamic>> _conversationController = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get conversationStream => _conversationController.stream;
   AgenticTools? _agenticTools;
   http.Client? _currentClient;
   String? _apiEndpoint;
   List<Map<String, dynamic>>? _cachedModels;
 
-  static const String _copilotTokenEndpoint = 'https://api.github.com/copilot_internal/v2/token';
-
   set agenticTools(AgenticTools tools) => _agenticTools = tools;
-  final StreamController<Map<String, dynamic>> _conversationController =
-      StreamController<Map<String, dynamic>>.broadcast();
-
-  Stream<Map<String, dynamic>> get conversationStream => _conversationController.stream;
 
   void cancelCurrentRequest() {
     _currentClient?.close();
     _currentClient = null;
+  }
+
+  static Future<CopilotQuota?> getCopilotQuota(String? githubToken) async {
+    if (githubToken == null || githubToken.isEmpty) return null;
+    final response = await http.get(
+      Uri.parse('https://api.github.com/copilot_internal/user'),
+      headers: {
+        'Authorization': 'token $githubToken',
+        'Accept': 'application/json',
+        'X-GitHub-Api-Version': '2025-04-01',
+        'User-Agent': 'Roxum/2.3.2',
+      },
+    );
+    if (response.statusCode != 200) return null;
+    return CopilotQuota.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
   static Future<CopilotAuthContext?> loadAuthContext({
@@ -47,6 +61,7 @@ class CopilotChat {
     try {
       const FlutterSecureStorage storage = FlutterSecureStorage();
       final all = await storage.readAll();
+      final githubToken = all['github_access_token'];
 
       final tokenFromCopilotConfig = await _loadCopilotOauthTokenFromConfigFiles(
         domain: 'github.com',
@@ -58,7 +73,10 @@ class CopilotChat {
         if (exchanged != null) {
           return exchanged;
         }
-        return CopilotAuthContext(authToken: tokenFromCopilotConfig);
+        return CopilotAuthContext(
+          authToken: tokenFromCopilotConfig,
+          githubToken: githubToken,
+        );
       }
 
       final explicitCopilotToken = all['copilot_chat_auth_token'];
@@ -69,7 +87,10 @@ class CopilotChat {
         if (exchanged != null) {
           return exchanged;
         }
-        return CopilotAuthContext(authToken: explicitCopilotToken);
+        return CopilotAuthContext(
+          authToken: explicitCopilotToken,
+          githubToken: githubToken,
+        );
       }
 
       final copilotEntry = all.entries.cast<MapEntry<String, String?>>().firstWhere(
@@ -88,16 +109,21 @@ class CopilotChat {
         if (exchanged != null) {
           return exchanged;
         }
-        return CopilotAuthContext(authToken: copilotEntry.value!);
+        return CopilotAuthContext(
+          authToken: copilotEntry.value!,
+          githubToken: githubToken,
+        );
       }
 
-      final githubToken = all['github_access_token'];
       if (githubToken != null && githubToken.isNotEmpty) {
         final exchanged = await _exchangeGithubTokenForCopilotContext(githubToken);
         if (exchanged != null) {
           return exchanged;
         }
-        return CopilotAuthContext(authToken: githubToken);
+        return CopilotAuthContext(
+          authToken: githubToken,
+          githubToken: githubToken,
+        );
       }
     } catch (e) {
       return null;
@@ -148,10 +174,10 @@ class CopilotChat {
 
       return CopilotAuthContext(
         authToken: token,
-        apiEndpoint: (apiEndpoint != null && apiEndpoint.isNotEmpty)
-            ? apiEndpoint
-            : null,
+        apiEndpoint: (apiEndpoint != null && apiEndpoint.isNotEmpty) ? apiEndpoint : null,
+        githubToken: githubToken,
       );
+
     } catch (_) {
       return null;
     }
@@ -201,6 +227,7 @@ class CopilotChat {
   CopilotChat({
     required this.authToken,
     String? initialApiEndpoint,
+    this.githubToken
   }) : _apiEndpoint = initialApiEndpoint;
 
   Map<String, String> _commonHeaders({
@@ -216,8 +243,8 @@ class CopilotChat {
       'Authorization': 'Bearer $authToken',
       'Accept': 'application/json',
       'Copilot-Integration-Id': 'vscode-chat',
-      'User-Agent': 'Roxum/2.3.2',
-      'Editor-Version': 'Roxum/2.3.2',
+      'User-Agent': 'Roxum/3.0.0',
+      'Editor-Version': 'Roxum/3.0.0',
       'X-GitHub-Api-Version': '2025-10-01',
       'X-Initiator': ?initiator,
       if (initiator != null) 'X-Interaction-Type': 'conversation-panel',
@@ -542,10 +569,8 @@ class CopilotChat {
     if (response.statusCode == 200) {
       final decoded = jsonDecode(response.body);
       final parsed = decoded is Map<String, dynamic>
-          ? decoded
-          : <String, dynamic>{
-              'data': decoded,
-            };
+        ? decoded
+        : <String, dynamic>{'data': decoded};
       final data = parsed['data'];
       if (data is List) {
         _cachedModels = data
@@ -560,6 +585,19 @@ class CopilotChat {
         'Failed to fetch models: ${response.statusCode} ${response.body}',
       );
     }
+  }
+
+  static bool isCopilotModelLocked(Map<String, dynamic> model, String plan) {
+    final restricted = (model['billing'] as Map?)?['restricted_to'];
+    if (restricted is! List || restricted.isEmpty) return false;
+    final normalized = _normalizePlan(plan);
+    return !restricted.map((e) => e.toString()).contains(normalized);
+  }
+
+  static String _normalizePlan(String plan) {
+    // copilot_plan values vary. Check what step 1 returns and map it here.
+    // Example: 'individual' -> 'pro' if that's what restricted_to uses.
+    return plan.toLowerCase();
   }
 
   Future<String> chatWithModel({
@@ -1220,5 +1258,69 @@ class CopilotChat {
     _conversationController.close();
   }
 }
+
+class CopilotQuota {
+  final String plan;
+  final String sku;
+  final DateTime? resetDate;
+  final bool premiumUnlimited;
+  final double? premiumPercentRemaining;
+  final double? premiumCreditsUsed;
+  final double? premiumEntitlement;
+  final double? premiumRemaining;
+  final bool premiumOveragePermitted;
+
+  const CopilotQuota({
+    required this.plan,
+    required this.sku,
+    this.resetDate,
+    this.premiumUnlimited = false,
+    this.premiumPercentRemaining,
+    this.premiumCreditsUsed,
+    this.premiumEntitlement,
+    this.premiumRemaining,
+    this.premiumOveragePermitted = false,
+  });
+
+  bool get premiumExhausted =>
+      !premiumUnlimited &&
+      !premiumOveragePermitted &&
+      (premiumRemaining ?? 1) <= 0;
+
+  Set<String> get tiers {
+    final result = <String>{plan};
+    if (sku.contains('free')) result.add('free');
+    if (sku.contains('educational')) result.add('edu');
+    if (sku.contains('trial')) result.add('individual_trial');
+    final isPaidIndividual =
+        plan == 'individual' && !sku.contains('free') && !sku.contains('trial');
+    if (isPaidIndividual) result.add('pro');
+    return result;
+  }
+
+  factory CopilotQuota.fromJson(Map<String, dynamic> json) {
+    final snapshots = json['quota_snapshots'] as Map<String, dynamic>? ?? {};
+    final premium = snapshots['premium_interactions'] as Map<String, dynamic>?;
+    return CopilotQuota(
+      plan: json['copilot_plan']?.toString() ?? 'unknown',
+      sku: json['access_type_sku']?.toString() ?? '',
+      resetDate: DateTime.tryParse(json['quota_reset_date']?.toString() ?? ''),
+      premiumUnlimited: premium?['unlimited'] == true,
+      premiumPercentRemaining: (premium?['percent_remaining'] as num?)?.toDouble(),
+      premiumCreditsUsed: (premium?['credits_used'] as num?)?.toDouble(),
+      premiumEntitlement: (premium?['entitlement'] as num?)?.toDouble(),
+      premiumRemaining: (premium?['remaining'] as num?)?.toDouble(),
+      premiumOveragePermitted: premium?['overage_permitted'] == true,
+    );
+  }
+
+  static bool isCopilotModelLocked(Map<String, dynamic> model, CopilotQuota quota) {
+    final restricted = (model['billing'] as Map?)?['restricted_to'];
+    if (restricted is! List || restricted.isEmpty) return false;
+    final allowed = restricted.map((e) => e.toString()).toSet();
+    return allowed.intersection(quota.tiers).isEmpty;
+  }
+}
+
 
 enum ChatMode { agent, ask }

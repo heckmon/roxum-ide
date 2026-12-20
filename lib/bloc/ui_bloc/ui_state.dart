@@ -623,10 +623,9 @@ class CopilotState {
 
 class CopilotChatState {
   final List<CopilotChatMessage> chatMessages;
-  final bool isChatStreaming;
-  final bool isFetchingModels;
-  final bool hasFetchedModels;
+  final bool isChatStreaming, isFetchingModels, hasFetchedModels;
   final List<Map<String, dynamic>> models;
+  final CopilotQuota? quota;
   final String? error;
 
   CopilotChatState({
@@ -635,6 +634,7 @@ class CopilotChatState {
     this.isFetchingModels = false,
     this.hasFetchedModels = false,
     this.models = const [],
+    this.quota,
     this.error,
   });
 
@@ -646,6 +646,7 @@ class CopilotChatState {
     bool? isFetchingModels,
     bool? hasFetchedModels,
     List<Map<String, dynamic>>? models,
+    CopilotQuota? quota,
     String? error,
   }) {
     return CopilotChatState(
@@ -654,6 +655,7 @@ class CopilotChatState {
       isFetchingModels: isFetchingModels ?? this.isFetchingModels,
       hasFetchedModels: hasFetchedModels ?? this.hasFetchedModels,
       models: models ?? this.models,
+      quota: quota ?? this.quota,
       error: error,
     );
   }

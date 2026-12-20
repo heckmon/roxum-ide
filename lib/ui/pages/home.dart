@@ -53,7 +53,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       _maybeShowStorageMigrationNotice();
     });
     
-    context.read<ExtensionCubit>().state.extManager.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await NativeDownloader.ensureNotificationPermission();
+      if(!mounted) return;
+      await context.read<ExtensionCubit>().state.extManager.start();
+    });
   }
 
   @override
