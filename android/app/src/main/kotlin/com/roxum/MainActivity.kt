@@ -15,6 +15,12 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import androidx.annotation.NonNull
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -26,19 +32,14 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
+import org.json.JSONObject
+import com.roxum.downloader.DownloadPlugin
 import com.google.android.play.core.splitcompat.SplitCompat
 
 class MainActivity : FlutterActivity() {
@@ -49,17 +50,14 @@ class MainActivity : FlutterActivity() {
     private val PFD_EVENTS_CHANNEL = "roxum/pfd_events"
     private val SYSTEM_UI_CHANNEL = "roxum/system_ui"
     private val PICK_DIR_REQUEST = 9001
-
+    private val applyNavigation = Runnable { applyImmersiveNavigation() }
+    private val pendingOpenFiles = Collections.synchronizedList(mutableListOf<String>())
     private var immersiveNavigationEnabled = false
     private var imeVisible = false
-    private var systemNavigationBarVisible =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+    private var systemNavigationBarVisible = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
     private var consumingBarTouch = false
-    private val applyNavigation = Runnable { applyImmersiveNavigation() }
-
     private var pendingSafResult: MethodChannel.Result? = null
     private var pfdEventSink: EventChannel.EventSink? = null
-    private val pendingOpenFiles = Collections.synchronizedList(mutableListOf<String>())
     private lateinit var splitInstallService: SplitInstallService
 
     private data class ProgressDialogHandle(
@@ -232,7 +230,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-
+        DownloadPlugin.register(flutterEngine, applicationContext)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CORE_CHANNEL
@@ -247,6 +245,10 @@ class MainActivity : FlutterActivity() {
                 "getExtMediaPath" -> {
                     val mediaDir = context.getExternalMediaDirs().firstOrNull()
                     result.success(mediaDir?.absolutePath ?: "")
+                }
+                "getExtFilePath" -> {
+                    val fileDir = getExternalFilesDir(null)
+                    result.success(fileDir?.absolutePath ?: "")
                 }
                 else ->
                     result.notImplemented()

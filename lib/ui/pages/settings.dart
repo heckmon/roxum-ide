@@ -3413,7 +3413,10 @@ int main() {
                               controller: terminal,
                               showKeyboard: false,
                               linkSettings: LinkSettings(types: {}),
-                              theme: selectedTerminalThemePreset.theme.toTheme(fontSize: 14),
+                              theme: selectedTerminalThemePreset.theme.toTheme(
+                                fontSize: 14,
+                                fontFamily: configState.codeForgeConfig['fontFamily']
+                              ),
                             ),
                           ),
                         ),

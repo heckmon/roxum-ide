@@ -34,13 +34,12 @@ class TerminalPalette {
     required this.ansi,
   });
 
-  TerminalTheme toTheme({double fontSize = 14}) => TerminalTheme(
+  TerminalTheme toTheme({double fontSize = 14, String? fontFamily}) => TerminalTheme(
     palette: ColorPalette(
       ansiColors: ansi,
       background: background,
       foreground: foreground,
     ),
-    fontWeight: .bold,
     fontSize: fontSize,
     hyperlink: HyperlinkTheme(
       idle: HyperlinkStyle(
@@ -49,6 +48,7 @@ class TerminalPalette {
       )
     ),
     cursor: CursorTheme(shape: CursorShape.block),
+    fontFamily: fontFamily ?? 'jetBrainsMono'
   );
 }
 

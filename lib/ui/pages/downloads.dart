@@ -1684,7 +1684,6 @@ class _DownloadManagerState extends State<DownloadManager> {
                               
                               return GestureDetector(
                                 onTap: () async {
-                                  
                                   if (!context.mounted) return;
                                   _startDownload(
                                     context,

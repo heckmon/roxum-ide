@@ -28,7 +28,7 @@ val stageDebugBundles by tasks.registering(Copy::class) {
 
 val debugJniLibs = layout.buildDirectory.dir("generated/debug_jnilibs")
 val stageDebugJniLibs by tasks.registering(Copy::class) {
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE // first copy wins
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     featureDirs.forEach { from(File(it, "src/main/jniLibs")) }
     into(debugJniLibs)
 }
@@ -42,7 +42,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.roxum"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     // -----------------------------------------------------------------
@@ -62,7 +62,7 @@ android {
     defaultConfig {
         applicationId = "com.roxum"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
@@ -145,6 +145,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.android.play:feature-delivery:2.1.0")
 }

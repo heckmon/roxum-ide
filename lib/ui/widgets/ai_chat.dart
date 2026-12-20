@@ -2970,7 +2970,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       builder: (dialogContext) => BlocBuilder<ChatSessionBloc, ChatSessionState>(
         builder: (context, sessionState) {
           return AlertDialog(
-            backgroundColor: appTheme.isDark ? const Color(0xff1e1e2e) : Colors.white,
+            backgroundColor: appTheme.isDark ? appTheme.selectScreenDrawerBg : Colors.white,
             title: Row(
               children: [
                 Icon(
@@ -3017,8 +3017,8 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                       final isSelected = sessionState.currentSession?.id == session.id;
                       return Card(
                         color: isSelected
-                          ? (appTheme.isDark ? const Color(0xff3d3d5c) : Colors.blue.withAlpha(30))
-                          : (appTheme.isDark ? const Color(0xff2a2a3e) : Colors.grey.shade100),
+                          ? (appTheme.isDark ? appTheme.editorPageToolSelectedBgColor : Colors.blue.withAlpha(30))
+                          : (appTheme.isDark ? appTheme.selectScreenCardsBg : Colors.grey.shade100),
                         margin: const EdgeInsets.symmetric(vertical: 4),
                         child: ListTile(
                           leading: Icon(

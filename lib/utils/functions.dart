@@ -16,6 +16,7 @@ import 'package:flutter_archive/flutter_archive.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:percent_indicator/percent_indicator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
@@ -2360,6 +2361,15 @@ class NativeChannel {
     }
   }
 
+  static Future<String> getExternalFilesDir() async {
+      try {
+        final String result = await _channel.invokeMethod('getExtFilePath');
+        return result;
+      } catch (e) {
+        return "Error $e";
+      }
+    }
+
   static Future<List<String>> consumePendingOpenFiles() async {
     try {
       final List<dynamic>? raw = await _channel.invokeMethod<List<dynamic>>(
@@ -4374,4 +4384,38 @@ class CustomEditorTheme {
         : null,
     );
   }
+}
+
+class NativeDownloader {
+  static const _methods = MethodChannel('roxum/downloader');
+  static const _events = EventChannel('roxum/downloader/events');
+
+  static Stream<Map<String, dynamic>> get updates {
+    return _events.receiveBroadcastStream().map((e) => Map<String, dynamic>.from(e as Map));
+  }
+
+  static Future<bool> ensureNotificationPermission() async {
+    final status = await Permission.notification.status;
+    if (status.isGranted) return true;
+
+    final result = await Permission.notification.request();
+    return result.isGranted;
+  }
+
+  static Future<void> start({
+    required String taskId,
+    required String url,
+    required String path,
+    required String name,
+  }) async {
+    await ensureNotificationPermission();
+    return _methods.invokeMethod('start', {
+      'taskId': taskId,
+      'url': url,
+      'path': path,
+      'name': name,
+    });
+  }
+
+  static Future<void> cancel(String taskId) => _methods.invokeMethod('cancel', {'taskId': taskId});
 }

@@ -20,7 +20,6 @@ dependencies:
   flutter_archive: ^6.3.4
   flutter_bloc: ^9.1.4
   flutter_colorpicker: ^1.1.0
-  flutter_file_downloader: ^2.1.1
   flutter_json: ^0.2.0
   flutter_localizations: { sdk: flutter }
   flutter_pty: ^0.4.1
@@ -37,6 +36,7 @@ dependencies:
   material_ui: any
   path: ^1.9.0
   percent_indicator: ^4.2.5
+  permission_handler: ^13.1.1
   re_highlight: ^0.0.3
   shared_preferences: ^2.5.6
   universal_file_viewer: ^0.2.0

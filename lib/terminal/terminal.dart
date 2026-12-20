@@ -723,8 +723,11 @@ class _SetupTerminalState extends State<SetupTerminal> {
     _activeRuntime()?.controller.sendText(sequence);
   }
 
-  TerminalTheme _flutermTheme(double fontSize, String? presetId) {
-    return terminalThemePresetById(presetId).theme.toTheme(fontSize: fontSize);
+  TerminalTheme _flutermTheme(double fontSize, String? presetId, String? fontFamily) {
+    return terminalThemePresetById(presetId).theme.toTheme(
+      fontSize: fontSize,
+      fontFamily: fontFamily
+    );
   }
 
   Widget _buildSessionDrawer(TerminalSessionState state, AppTheme appTheme) {
@@ -861,6 +864,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
         final theme = _flutermTheme(
           state.fontSize,
           configState.codeForgeConfig['terminalTheme']?.toString(),
+          configState.codeForgeConfig['fontFamily']?.toString(),
         );
 
         final terminalContent = activeRuntime == null

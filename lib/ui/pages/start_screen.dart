@@ -89,6 +89,7 @@ class _StartScreenState extends State<StartScreen> {
 
   Future<void> _initializeApp(BuildContext context) async {
     await NativeChannel.getExternalMediaDir();
+    await NativeChannel.getExternalFilesDir();
     final downdir = Directory(downloadsDir);
     final gitCore = "$binDir/git-core";
     final binDirectory = Directory(binDir);
@@ -220,7 +221,7 @@ class _StartScreenState extends State<StartScreen> {
     File('$extServerDir/extension_host.js').writeAsBytesSync(extHostJs.buffer.asUint8List());
     File('$extServerDir/roxum_api.js').writeAsBytesSync(roxApiJs.buffer.asUint8List());
 
-    //----------------text-ext
+    //----------------text-ext-----------------
     final testJs = await rootBundle.load('assets/extension/test/extension.js');
     final testManifest = await rootBundle.load('assets/extension/test/package.json');
     (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());

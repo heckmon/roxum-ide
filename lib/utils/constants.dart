@@ -1,15 +1,19 @@
 const appDir = "/data/data/com.roxum";
-const storageDir = "/storage/emulated/0/Android";
 const binDir = "$appDir/bin";
 const libDir = "$appDir/lib";
-const downloadsDir = "$storageDir/data/com.roxum/files/data/user/0/com.roxum/files";
-const certDir = "$appDir/certs";
+const tempDir = "$appDir/tmp";
+const homeDir = "$appDir/home";
 const runtimesDir = "$appDir/runtimes";
-const projectDir = "$storageDir/media/com.roxum/Projects";
-const templateDir = "$storageDir/media/com.roxum/Templates";
-const filesDir = "$storageDir/media/com.roxum/Files";
-const tempDir = "$appDir/temps";
-const extensionDir = "$appDir/extensions";
-const extServerDir = "$appDir/extension_server";
-const homeDir = "$appDir/Home";
+const certDir = "$appDir/files/certs";
+const extServerDir = "$appDir/files/extension_server";
+
+const externalDir = "/storage/emulated/0/Android";
+const projectDir = "$externalDir/media/com.roxum/Projects";
+const templateDir = "$externalDir/media/com.roxum/Templates";
+const filesDir = "$externalDir/media/com.roxum/Files";
+
+const storageDir = "$externalDir/data/com.roxum/files";
+const extensionDir = "$storageDir/extensions";
+const downloadsDir = "$storageDir/downloads";
+
 const linker64 = '/system/bin/linker64';

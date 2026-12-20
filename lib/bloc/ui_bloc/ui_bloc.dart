@@ -6,8 +6,6 @@ import 'dart:ui';
 import 'package:bloc/bloc.dart';
 import 'package:code_forge/code_forge.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_file_downloader/flutter_file_downloader.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'package:llama_flutter_android/llama_flutter_android.dart';
 import 'package:roxum/utils/extension_manager.dart';
@@ -1572,65 +1570,37 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
 }
 
 class GgufDownloadCubit extends Cubit<GgufDownloadState> {
-  void Function(GgufDownloadTask task)? onTaskCompleted;
+  static const _prefsKey = 'gguf_downloads';
 
-  GgufDownloadCubit({this.onTaskCompleted}) : super(GgufDownloadState.initial()) {
+  void Function(GgufDownloadTask task)? onTaskCompleted;
+  StreamSubscription<Map<String, dynamic>>? _nativeSub;
+
+  GgufDownloadCubit({this.onTaskCompleted})
+      : super(GgufDownloadState.initial()) {
+    _nativeSub = NativeDownloader.updates.listen(_onNativeEvent);
     _loadFromPrefs();
   }
 
-  Future<void> _loadFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final tasksJson = prefs.getString('gguf_downloads');
-    if (tasksJson != null) {
-      final List<dynamic> decoded = jsonDecode(tasksJson);
-      final tasks = decoded.map((e) => GgufDownloadTask.fromJson(e)).toList();
-      for (int i = 0; i < tasks.length; i++) {
-        if (tasks[i].status == GgufDownloadStatus.downloading) {
-          tasks[i] = tasks[i].copyWith(status: GgufDownloadStatus.failed);
-        }
-      }
-      emit(state.copyWith(tasks: tasks));
-    }
+  @override
+  Future<void> close() {
+    _nativeSub?.cancel();
+    return super.close();
   }
 
-  Future<void> _saveToPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final json = jsonEncode(state.tasks.map((t) => t.toJson()).toList());
-    await prefs.setString('gguf_downloads', json);
-  }
+  Future<void> startDownload(GgufModel model) async {
+    final alreadyActive = state.tasks.any((t) {
+      return t.url == model.url &&
+      (t.status == GgufDownloadStatus.downloading || t.status == GgufDownloadStatus.completed);
+    });
+    if (alreadyActive) return;
 
-  Future<int?> _getFileSize(String url) async {
-    try {
-      final response = await http.head(Uri.parse(url));
-      if (response.statusCode == 200) {
-        final length = response.headers['content-length'];
-        if (length != null) return int.tryParse(length);
-      }
-    } catch (e) {
-      debugPrint('HEAD request failed: $e');
-    }
-    return null;
-  }
-
-  void startDownload(GgufModel model) async {
-    if (state.tasks.any((t) => t.url == model.url && 
-        (t.status == GgufDownloadStatus.downloading || t.status == GgufDownloadStatus.completed))) {
-      return;
-    }
-
-    final saveDir = '$filesDir/gguf';
-    if (!Directory(saveDir).existsSync()) {
-      Directory(saveDir).createSync(recursive: true);
-    }
-    final savePath = '$saveDir/${model.fileName}';
-
-    final existing = File(savePath);
-    if (await existing.exists()) await existing.delete();
-
-    final totalBytes = await _getFileSize(model.url);
+    final saveDir = Directory('$storageDir/gguf');
+    if (!saveDir.existsSync()) saveDir.createSync();
+    final savePath = '${saveDir.path}/${model.fileName}';
 
     final taskId = DateTime.now().millisecondsSinceEpoch.toString();
-    final task = GgufDownloadTask(
+
+    final entry = GgufDownloadTask(
       taskId: taskId,
       modelName: model.name,
       url: model.url,
@@ -1643,92 +1613,36 @@ class GgufDownloadCubit extends Cubit<GgufDownloadState> {
       paramSize: model.paramSize,
       imageUrl: model.imageUrl,
     );
+    _setTasks([entry, ...state.tasks]);
 
-    final updatedTasks = [task, ...state.tasks];
-    emit(state.copyWith(tasks: updatedTasks));
-    _saveToPrefs();
-
-    FileDownloader.downloadFile(
+    await NativeDownloader.start(
+      taskId: taskId,
       url: model.url,
+      path: savePath,
       name: model.fileName,
-      downloadDestination: DownloadDestinations.appFiles,
-      notificationType: NotificationType.all,
-      onDownloadRequestIdReceived: (downloadId) {
-        emit(state.copyWith(id: downloadId));
-      },
-      onProgress: (fileName, progress) {
-        double realProgress;
-        if (totalBytes != null && progress < 0) {
-          final overflowAbs = 4294967296 - totalBytes;
-          realProgress = (-progress) * overflowAbs / totalBytes;
-        } else {
-          realProgress = progress.clamp(0.0, 100.0);
-        }
-        _updateProgress(taskId, realProgress);
-      },
-
-      onDownloadCompleted: (path) async {
-        final downloadedFile = File(path);
-        if (await downloadedFile.exists()) {
-          await downloadedFile.copy(savePath);
-          await downloadedFile.delete();
-        }
-        _onDownloadComplete(taskId, savePath);
-      },
-      onDownloadError: (error) {
-        _onDownloadError(taskId, error);
-      },
     );
   }
 
-  void _updateProgress(String taskId, double progress) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1) {
-      tasks[index] = tasks[index].copyWith(progress: progress.clamp(0.0, 100.0));
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
-    }
-  }
+  Future<void> deleteTask(String taskId) async {
+    await NativeDownloader.cancel(taskId);
 
-  void _onDownloadComplete(String taskId, String path) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
+    final index = state.tasks.indexWhere((t) => t.taskId == taskId);
     if (index == -1) return;
-    tasks[index] = tasks[index].copyWith(
-      status: GgufDownloadStatus.completed,
-      localPath: path,
-      progress: 100,
-    );
-    emit(state.copyWith(tasks: tasks));
-    _saveToPrefs();
-    onTaskCompleted?.call(tasks[index]);
+
+    final task = state.tasks[index];
+    await _deleteIfExists(task.localPath);
+    await _deleteIfExists('${task.localPath}.part');
+
+    final tasks = List<GgufDownloadTask>.from(state.tasks)..removeAt(index);
+    _setTasks(tasks);
   }
 
-  void _onDownloadError(String taskId, dynamic error) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1) {
-      tasks[index] = tasks[index].copyWith(status: GgufDownloadStatus.failed);
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
-    }
-  }
+  Future<void> retryDownload(GgufDownloadTask task) async {
+    final tasks = List<GgufDownloadTask>.from(state.tasks)
+      ..removeWhere((t) => t.taskId == task.taskId);
+    _setTasks(tasks);
 
-  void deleteTask(String taskId) async {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) return;
-    final file = File(tasks[index].localPath);
-    if (await file.exists()) await file.delete();
-    tasks.removeAt(index);
-    emit(state.copyWith(tasks: tasks));
-    _saveToPrefs();
-  }
-
-  void retryDownload(GgufDownloadTask task) {
-    deleteTask(task.taskId);
-    startDownload(
+    await startDownload(
       GgufModel(
         name: task.modelName,
         url: task.url,
@@ -1736,26 +1650,95 @@ class GgufDownloadCubit extends Cubit<GgufDownloadState> {
         quant: task.quant,
         paramSize: task.paramSize,
         imageUrl: task.imageUrl,
-      )
+      ),
     );
   }
 
-  static Future<String> cancelGGUFDownload(int id) async{
-    try {
-      final canceled = await FileDownloader.cancelDownload(id);
-      return "Canceled $canceled";
-    } catch (_) {
-      return "An error occurred";
+  void markTaskRegistered(String taskId) {
+    final index = state.tasks.indexWhere((t) => t.taskId == taskId);
+    if (index == -1 || state.tasks[index].registered) return;
+
+    final tasks = List<GgufDownloadTask>.from(state.tasks);
+    tasks[index] = tasks[index].copyWith(registered: true);
+    _setTasks(tasks);
+  }
+
+  void _onNativeEvent(Map<String, dynamic> e) {
+    final taskId = e['taskId'] as String;
+
+    switch (e['status'] as String) {
+      case 'running':
+        _patch(
+          taskId,
+          status: GgufDownloadStatus.downloading,
+          progress: (e['progress'] as num).toDouble(),
+        );
+      case 'complete':
+        final updated = _patch(
+          taskId,
+          status: GgufDownloadStatus.completed,
+          progress: 100,
+          localPath: e['path'] as String,
+        );
+        if (updated != null) onTaskCompleted?.call(updated);
+      case 'failed':
+      case 'canceled':
+        _patch(taskId, status: GgufDownloadStatus.failed);
     }
   }
 
-  void markTaskRegistered(String taskId) {
+  GgufDownloadTask? _patch(
+    String taskId, {
+    GgufDownloadStatus? status,
+    double? progress,
+    String? localPath,
+  }) {
     final tasks = List<GgufDownloadTask>.from(state.tasks);
     final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1 && !tasks[index].registered) {
-      tasks[index] = tasks[index].copyWith(registered: true);
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
+    if (index == -1) return null;
+
+    tasks[index] = tasks[index].copyWith(
+      status: status,
+      progress: progress?.clamp(0.0, 100.0).toDouble(),
+      localPath: localPath,
+    );
+    _setTasks(tasks);
+    return tasks[index];
+  }
+
+  void _setTasks(List<GgufDownloadTask> tasks) {
+    if (isClosed) return;
+    emit(state.copyWith(tasks: tasks));
+    _saveToPrefs();
+  }
+
+  void _saveToPrefs() {
+    final json = jsonEncode(state.tasks.map((t) => t.toJson()).toList());
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString(_prefsKey, json);
+    });
+  }
+
+  Future<void> _loadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_prefsKey);
+    if (raw == null) return;
+
+    final tasks = (jsonDecode(raw) as List)
+      .map((e) => GgufDownloadTask.fromJson(e))
+      .toList();
+
+    for (var i = 0; i < tasks.length; i++) {
+      if (tasks[i].status == GgufDownloadStatus.downloading) {
+        tasks[i] = tasks[i].copyWith(status: GgufDownloadStatus.failed);
+      }
     }
+
+    if (!isClosed) emit(state.copyWith(tasks: tasks));
+  }
+
+  Future<void> _deleteIfExists(String path) async {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
   }
 }

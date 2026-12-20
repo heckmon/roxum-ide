@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:percent_indicator/linear_percent_indicator.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
@@ -69,10 +70,10 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
           children: [
             Row(
               children: [
-                Icon(Icons.cloud_download, color: Colors.lightBlue, size: 28),
+                FaIcon(FontAwesomeIcons.robot, color: Colors.lightBlue, size: 28),
                 const SizedBox(width: 12),
                 Text(
-                  'GGUF Model Manager',
+                  'GGUF Models',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor),
                 ),
               ],
@@ -355,7 +356,7 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
         return Card(
           margin: const EdgeInsets.symmetric(vertical: 6),
           elevation: 0,
-          color: isDark ? const Color(0xff1e1e2e) : Colors.grey.shade50,
+          color: isDark ? appTheme.editorPageToolbarBg : Colors.grey.shade50,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -395,27 +396,29 @@ class _GgufDownloadManagerState extends State<GgufDownloadManager>
                               style: TextStyle(color: appTheme.selectScreenCardTextColor.withAlpha(180)),
                             ),
                             actions: [
-                              TextButton(
+                              ElevatedButton(
                                 onPressed: () => Navigator.of(ctx).pop(),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
                                 child: const Text('Cancel'),
                               ),
                               ElevatedButton(
-                                onPressed: () async{
+                                onPressed: () {
                                   Navigator.of(ctx).pop();
-                                  if(downldState.id != null){
-                                    final msg = await GgufDownloadCubit.cancelGGUFDownload(downldState.id!);
-                                    if(context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Canceled $msg')),
-                                      );
-                                    }
-                                  }
                                   cubit.deleteTask(task.taskId);
+
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Removed ${task.modelName}')),
+                                    );
+                                  }
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.red,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: .circular(10))
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
                                 child: const Text('Remove'),
                               ),
