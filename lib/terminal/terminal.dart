@@ -242,6 +242,9 @@ class TerminalRuntime {
   SSHSession? sshSession;
   String currentInput = '';
 
+  final List<StreamSubscription<dynamic>> _ioSubs = [];
+  bool _disposed = false;
+
   TerminalRuntime({
     required this.sessionId,
     required this.title,
@@ -249,8 +252,21 @@ class TerminalRuntime {
   });
 
   bool get isRunning => sshSession != null || pty != null;
+  bool get isDisposed => _disposed;
+
+  void trackIO(StreamSubscription<dynamic> sub) => _ioSubs.add(sub);
+
+  void write(Uint8List data) {
+    if (_disposed) return;
+    controller.write(data);
+  }
 
   void stopProcess() {
+    for (final sub in _ioSubs) {
+      sub.cancel();
+    }
+    _ioSubs.clear();
+
     sshSession?.kill(SSHSignal.KILL);
     final p = pty;
     if (p != null) {
@@ -269,8 +285,10 @@ class TerminalRuntime {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     stopProcess();
-    controller.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
   }
 }
 
@@ -396,11 +414,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
   void _discardSession(String id) {
     final runtime = TerminalRuntimeRegistry.instance.runtimes.remove(id);
-    runtime?.stopProcess();
+    runtime?.dispose();
     _sessionBloc.add(DeleteTerminalSession(id));
-    if (runtime != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => runtime.controller.dispose());
-    }
   }
 
   void _onModifierChanged(
@@ -566,9 +581,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
     final registry = TerminalRuntimeRegistry.instance.runtimes;
     final previous = registry[meta.id];
     registry[meta.id] = runtime;
-    if (previous != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
-    }
+    previous?.dispose();
 
     SSHInfo? externalServer;
     if (meta.isTermux) {
@@ -705,7 +718,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       pipe(session.stderr.cast<Uint8List>());
 
       session.done.then((_) {
-        if (!registry.containsKey(runtime.sessionId)) return;
+        if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
         runtime.sshSession = null;
         rtController.write(Uint8List.fromList(utf8.encode(
           '\r\n\n[Program finished with exit code ${session.exitCode}]',
@@ -759,12 +772,14 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
     _bindIO(runtime);
 
-    process.output
-      .cast<List<int>>()
-      .listen((data) => rtController.write(Uint8List.fromList(data)));
+    runtime.trackIO(
+      process.output
+        .cast<List<int>>()
+        .listen((data) => runtime.write(Uint8List.fromList(data))),
+    );
 
     process.exitCode.then((code) {
-      if (!registry.containsKey(runtime.sessionId)) return;
+      if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
       runtime.pty = null;
       rtController.write(Uint8List.fromList(utf8.encode(
         '\r\n\n[Program finished with exit code $code]',
