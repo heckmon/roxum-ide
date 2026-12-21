@@ -149,10 +149,10 @@ packages:
     dependency: "direct main"
     description:
       name: code_forge
-      sha256: d0013bbeda3ee7d53ff71ef2b981e800805e5b5aeef7ba66c2c7674e7ac0c002
+      sha256: "5659c1c79b7712daabacb51e25f389f112b2554ff47a16b46acf1c77b0e04631"
       url: "https://pub.dev"
     source: hosted
-    version: "12.3.2"
+    version: "12.4.1"
   collection:
     dependency: transitive
     description:
@@ -706,10 +706,10 @@ packages:
     description:
       path: "."
       ref: HEAD
-      resolved-ref: "5f0dd0a6d0cebc9220ddd934ee9b5900484b6236"
+      resolved-ref: "0b2df92ba9d87a2443c55a5e219087cad12506b0"
       url: "https://github.com/heckmon/Llama-Flutter.git"
     source: git
-    version: "0.2.3"
+    version: "0.2.6"
   logging:
     dependency: transitive
     description:
@@ -930,10 +930,10 @@ packages:
     dependency: transitive
     description:
       name: pdfium_dart
-      sha256: b8cfc581c0267075f7052d803a46bbc05c7b3ced8537f432060366edd61679aa
+      sha256: "1f9eeb39e3106d6fdf3de2b90dffde59865f020a405289030bde0442fa5c7210"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.4"
+    version: "0.4.5"
   pdfium_flutter:
     dependency: transitive
     description:
@@ -946,18 +946,18 @@ packages:
     dependency: transitive
     description:
       name: pdfrx
-      sha256: bff4df216fbbd75c0abd746b45fbfd4637f69f8633080f78a00f7fd230d203f6
+      sha256: "3ae133435a49ca7477e1dd70f8c16ac937e78ed4f47aab0bb25614c2338333ae"
       url: "https://pub.dev"
     source: hosted
-    version: "3.7.1"
+    version: "3.8.1"
   pdfrx_engine:
     dependency: transitive
     description:
       name: pdfrx_engine
-      sha256: "1a03fb2d61263ede11a4335027e72afa7ed30127e6f1e684ad69d043b11f471d"
+      sha256: f3947b108d430870efccf98198d609b698269d49c1e7b2b97c0d00e6cda9b7c7
       url: "https://pub.dev"
     source: hosted
-    version: "0.10.7"
+    version: "0.10.9"
   percent_indicator:
     dependency: "direct main"
     description:

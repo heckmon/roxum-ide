@@ -9,7 +9,7 @@ environment:
 dependencies:
   android_intent_plus: ^6.0.0
   bloc: ^9.2.3
-  code_forge: ^12.3.2
+  code_forge: ^12.4.1
   cryptography: ^2.9.0
   dartssh2: ^4.5.0
   diff_match_patch: ^0.4.1

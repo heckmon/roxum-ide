@@ -1233,10 +1233,13 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
   CopilotChat? _chatClient;
   StreamSubscription? _conversationSubscription;
   bool _isFetchingModels = false;
+  Timer? _quotaTimer;
+  DateTime? _lastQuotaFetch;
 
   CopilotChatBloc() : super(CopilotChatState.initial()) {
     on<CopilotChatFetchModels>(_onChatFetchModels);
     on<_CopilotChatInternalUpdateMessages>(_onInternalUpdateMessages);
+    on<CopilotChatRefreshQuota>(_onRefreshQuota);
 
     _initializeChatClient();
   }
@@ -1262,6 +1265,40 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
         githubToken: authContext.githubToken,
       );
     }
+  }
+
+  Future<void> _onRefreshQuota(
+    CopilotChatRefreshQuota event,
+    Emitter<CopilotChatState> emit,
+  ) async {
+    final last = _lastQuotaFetch;
+    // Throttle unless forced (e.g. right after a request finishes).
+    if (!event.force &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 20)) {
+      return;
+    }
+    _lastQuotaFetch = DateTime.now();
+
+    final token = _chatClient?.githubToken;
+    if (token == null) return;
+
+    try {
+      final quota = await CopilotChat.getCopilotQuota(token);
+      if (quota != null) {
+        emit(state.copyWith(quota: quota));
+      }
+    } catch (e) {
+      debugPrint('[Copilot] quota refresh failed: $e');
+    }
+  }
+
+  void _startQuotaPolling() {
+    _quotaTimer?.cancel();
+    _quotaTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => add(CopilotChatRefreshQuota()),
+    );
   }
 
   Future<void> _onChatFetchModels(CopilotChatFetchModels event, Emitter<CopilotChatState> emit) async {
@@ -1302,6 +1339,8 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
           error: null,
         ));
 
+        _startQuotaPolling();
+
       } catch (e) {
         debugPrint('Failed to fetch Copilot models: $e');
         emit(state.copyWith(
@@ -1321,6 +1360,7 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
 
   @override
   Future<void> close() {
+    _quotaTimer?.cancel();
     _conversationSubscription?.cancel();
     _chatClient?.dispose();
     return super.close();

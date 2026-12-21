@@ -1541,8 +1541,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           ),
           content: Text(
             unsavedEditors.length == 1
-                ? 'Save changes to ${path.basename(unsavedEditors.first.file.path)} before exiting?'
-                : 'Save changes to ${unsavedEditors.length} files before exiting?',
+              ? 'Save changes to ${path.basename(unsavedEditors.first.file.path)} before exiting?'
+              : 'Save changes to ${unsavedEditors.length} files before exiting?',
             style: TextStyle(color: Colors.grey[appTheme.isDark ? 400 : 700]),
           ),
           actionsAlignment: MainAxisAlignment.center,

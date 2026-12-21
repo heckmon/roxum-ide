@@ -306,6 +306,11 @@ class _CopilotChatInternalUpdateMessages extends CopilotChatEvent {
   _CopilotChatInternalUpdateMessages(this.messages);
 }
 
+class CopilotChatRefreshQuota extends CopilotChatEvent {
+  final bool force;
+  CopilotChatRefreshQuota({this.force = false});
+}
+
 sealed class LocalLlamaEvent {}
 class LocalLlamaLoadModel extends LocalLlamaEvent {
   final LocalLlama model;

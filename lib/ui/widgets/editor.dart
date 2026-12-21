@@ -89,7 +89,7 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
       
       if (configState.codeForgeConfig['autoSave'] ?? true) {
         _saveTimer?.cancel();
-        _saveTimer = Timer(const Duration(milliseconds: 85), () {
+        _saveTimer = Timer(const Duration(milliseconds: 200), () {
           try {
             controller.saveFile();
           } catch (_) {}

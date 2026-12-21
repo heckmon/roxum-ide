@@ -10,6 +10,7 @@ import 'package:llama_flutter_android/llama_flutter_android.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
+import 'package:percent_indicator/percent_indicator.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
@@ -2294,7 +2295,6 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         }
       });
       
-      _updateBlocState(isGenerating: false);
     } catch (e, st) {
       _logChatError('sendCopilotChatPrompt', e, st);
       final currentSession = chatSessionBloc.state.currentSession;
@@ -2309,8 +2309,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
           chatSessionBloc.add(UpdateCurrentSession(conversations: updated));
         }
       }
-      
       _updateBlocState(isGenerating: false);
+    } finally {
+      copilotChatBloc.add(CopilotChatRefreshQuota(force: true));
     }
   }
 
@@ -2740,17 +2741,65 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       ],
                                                     ),
                                                     if (copilotSignedIn && chatState.quota != null && isCopilotSelected)
-                                                      Padding(
-                                                        padding: const EdgeInsets.only(top: 2, left: 4),
-                                                        child: Column(
-                                                          children: [
-                                                            Text(
-                                                              _quotaLabel(chatState.quota!),
-                                                              style: TextStyle(fontSize: 11, color: textColor.withAlpha(150)),
+                                                      ((){
+                                                        final quotaInfo = _quotaInfo(chatState.quota!);
+                                                        final days = quotaInfo.resetDate?.difference(DateTime.now()).inDays;
+                                                        final pct = quotaInfo.premiumPercent.isInfinite
+                                                            ? 100.0
+                                                            : quotaInfo.premiumPercent.clamp(0.0, 100.0);
+
+                                                        final color = pct > 70
+                                                          ? Colors.blue
+                                                          : pct > 40
+                                                              ? Colors.yellow
+                                                              : pct > 15
+                                                                  ? Colors.amber
+                                                                  : Colors.red;
+                                                        return  Padding(
+                                                          padding: const EdgeInsets.only(top: 2, left: 4),
+                                                          child: DefaultTextStyle(
+                                                            style: TextStyle(
+                                                              color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150),
+                                                              fontSize: 10,
+                                                              fontWeight: .w600
                                                             ),
-                                                          ],
-                                                        ),
-                                                      ),
+                                                            child: Column(
+                                                              crossAxisAlignment: .start,
+                                                              children: [
+                                                                Padding(
+                                                                  padding: const .symmetric(horizontal: 10, vertical: 3),
+                                                                  child: Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text("plan ・ ${quotaInfo.plan}"),
+                                                                      Text(quotaInfo.premiumPercent.isInfinite
+                                                                        ? 'Unlimited'
+                                                                        : '${pct.toStringAsFixed(0)}%'),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                                LinearPercentIndicator(
+                                                                  barRadius: .circular(5),
+                                                                  lineHeight: 8,
+                                                                  percent: pct/100,
+                                                                  animation: true,
+                                                                  progressColor: color,
+                                                                ),
+                                                                Padding(
+                                                                  padding: const .symmetric(horizontal: 10, vertical: 3),
+                                                                  child: Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text("Credits used:  ${quotaInfo.credits.used}/${quotaInfo.credits.total}"),
+                                                                      if(days != null) Text("Resets in: $days days"),
+                                                                    ],
+                                                                  ),
+                                                                )
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        );
+                                                      })()
                                                   ],
                                                 ),
                                                 const SizedBox(height: 8),
@@ -3078,16 +3127,20 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     );
   }
 
-  String _quotaLabel(CopilotQuota q) {
-    final reset = q.resetDate == null
-        ? ''
-        : ' · resets: ${q.resetDate!.day}/${q.resetDate!.month}';
-    if (q.premiumUnlimited) return '${q.plan} · premium unlimited$reset';
-    final pct = q.premiumPercentRemaining?.clamp(0.0, 100.0);
+  ({String plan, double premiumPercent, DateTime? resetDate, ({String? used, String? total}) credits}) _quotaInfo(CopilotQuota q) {
+    final plan = q.plan;
+    final premiumPercent = q.premiumUnlimited ? double.infinity : q.premiumPercentRemaining ?? 0.0;
     final used = q.premiumCreditsUsed?.toStringAsFixed(0);
     final total = q.premiumEntitlement?.toStringAsFixed(0);
-    return '${q.plan} · premium: ${pct?.toStringAsFixed(0) ?? '?'}% left '
-        '($used/$total credits)$reset';
+    return (
+      plan: plan,
+      premiumPercent: premiumPercent,
+      resetDate: q.resetDate,
+      credits : (
+        used: used,
+        total: total
+      )
+    );
   }
 
   void _showHistoryDialog(BuildContext context, AppTheme appTheme, ChatSessionState initialState) {
