@@ -46,28 +46,38 @@ class EmbeddedTerminal extends StatelessWidget {
 
 @immutable
 class TerminalSessionMeta {
-  final String id, title;
+  final String id, title, dir;
   final DateTime createdAt;
-  final bool isRunning, isTermux;
+  final bool isRunning, isTermux, isHome, hasUserInput;
   final int? sshId;
 
   const TerminalSessionMeta({
     required this.id,
     required this.title,
+    required this.dir,
     required this.createdAt,
     required this.isRunning,
     this.sshId,
     this.isTermux = false,
+    this.isHome = false,
+    this.hasUserInput = false,
   });
 
-  TerminalSessionMeta copyWith({String? title, bool? isRunning}) {
+  TerminalSessionMeta copyWith({
+    String? title,
+    bool? isRunning,
+    bool? hasUserInput,
+  }) {
     return TerminalSessionMeta(
       id: id,
       title: title ?? this.title,
+      dir: dir,
       createdAt: createdAt,
       isRunning: isRunning ?? this.isRunning,
       sshId: sshId,
       isTermux: isTermux,
+      isHome: isHome,
+      hasUserInput: hasUserInput ?? this.hasUserInput,
     );
   }
 }
@@ -76,21 +86,26 @@ class TerminalSessionMeta {
 abstract class TerminalSessionEvent {}
 
 class CreateTerminalSession extends TerminalSessionEvent {
-  final String id;
-  final String title;
-  final bool makeActive;
-  final bool isRunning;
+  final String id, title, dir;
+  final bool makeActive, isRunning, isHome;
   final int? sshId;
   final bool isTermux;
 
   CreateTerminalSession({
     required this.id,
     required this.title,
+    required this.dir,
     required this.makeActive,
     required this.isRunning,
     this.sshId,
     this.isTermux = false,
+    this.isHome = false,
   });
+}
+
+class MarkTerminalSessionUsed extends TerminalSessionEvent {
+  final String id;
+  MarkTerminalSessionUsed(this.id);
 }
 
 class SetActiveTerminalSession extends TerminalSessionEvent {
@@ -153,14 +168,24 @@ class TerminalSessionBloc extends Bloc<TerminalSessionEvent, TerminalSessionStat
       final newSession = TerminalSessionMeta(
         id: event.id,
         title: event.title,
+        dir: event.dir,
         createdAt: DateTime.now(),
         isRunning: event.isRunning,
         sshId: event.sshId,
         isTermux: event.isTermux,
+        isHome: event.isHome,
       );
       emit(state.copyWith(
         sessions: [newSession, ...state.sessions],
         activeSessionId: event.makeActive ? event.id : state.activeSessionId,
+      ));
+    });
+
+    on<MarkTerminalSessionUsed>((event, emit) {
+      emit(state.copyWith(
+        sessions: state.sessions
+          .map((s) => s.id == event.id ? s.copyWith(hasUserInput: true) : s)
+          .toList(),
       ));
     });
 
@@ -253,7 +278,7 @@ class SetupTerminal extends StatefulWidget {
   final String projectDir;
   final List<String> args;
   final bool useScaffold, showKeyboardMenu, readOnly;
-  final bool isRun;
+  final bool isRun, fromHome;
   final int? sshId, termuxId;
   final String? commandToExecuteInSSH;
 
@@ -265,6 +290,7 @@ class SetupTerminal extends StatefulWidget {
     this.showKeyboardMenu = true,
     this.readOnly = false,
     this.isRun = false,
+    this.fromHome = false,
     this.sshId,
     this.termuxId,
     this.commandToExecuteInSSH,
@@ -290,46 +316,55 @@ class _SetupTerminalState extends State<SetupTerminal> {
     super.initState();
     _sessionBloc = context.read<TerminalSessionBloc>();
     sshServerList = context
-        .read<SSHServersCubit>()
-        .state
-        .serverList
-        .where((s) => s.isConnected)
-        .toList();
+      .read<SSHServersCubit>()
+      .state
+      .serverList
+      .where((s) => s.isConnected)
+      .toList();
     termuxInfo = context.read<TermuxCubit>().state.termInfo;
+    _prepareSessions();
+  }
 
-    if (widget.isRun || _sessionBloc.state.sessions.isEmpty) {
+  void _prepareSessions() {
+    if (widget.isRun) {
       _bootstrapTerminalPage();
       return;
     }
 
-    final matching = _sessionBloc.state.sessions.where((meta) {
-      if (widget.termuxId != null) {
-        return meta.isTermux && meta.sshId == widget.termuxId;
+    final discarded = <String>{};
+    if (!widget.fromHome) {
+      for (final m in _sessionBloc.state.sessions) {
+        if (m.isHome && !m.hasUserInput) {
+          discarded.add(m.id);
+          _discardSession(m.id);
+        }
       }
-      if (widget.sshId != null) {
-        return !meta.isTermux && meta.sshId == widget.sshId;
-      }
-      return meta.sshId == null;
-    }).toList();
-
-    if (matching.isNotEmpty) {
-      _sessionBloc.add(SetActiveTerminalSession(matching.first.id));
     }
-    _restoreOrReattachAll();
 
-    if (matching.isEmpty) {
-      _createSession(
-        args: widget.args,
-        makeActive: true,
-        title: 'Session ${_sessionBloc.state.sessions.length + 1}',
-        isTermux: widget.termuxId != null,
-        externalServer: widget.sshId != null
-          ? sshServerList.singleWhere((s) => s.id == widget.sshId)
-          : widget.termuxId != null
-            ? termuxInfo
-            : null,
-      );
+    final sessions = _sessionBloc.state.sessions
+        .where((m) => !discarded.contains(m.id))
+        .toList();
+
+    _restoreOrReattachAll(sessions);
+
+    final owned = sessions.where((m) => _ownsSession(m) && _matchesBackend(m));
+    if (owned.isNotEmpty) {
+      _sessionBloc.add(SetActiveTerminalSession(owned.first.id));
+    } else {
+      _bootstrapTerminalPage();
     }
+  }
+
+  bool _ownsSession(TerminalSessionMeta m) {
+    if (widget.fromHome) return m.isHome && m.dir == widget.projectDir;
+    if (m.isHome) return m.hasUserInput;
+    return m.dir == widget.projectDir;
+  }
+
+  bool _matchesBackend(TerminalSessionMeta m) {
+    if (widget.termuxId != null) return m.isTermux && m.sshId == widget.termuxId;
+    if (widget.sshId != null) return !m.isTermux && m.sshId == widget.sshId;
+    return m.sshId == null && !m.isTermux;
   }
 
   @override
@@ -349,13 +384,22 @@ class _SetupTerminalState extends State<SetupTerminal> {
     }
   }
 
-  void _restoreOrReattachAll() {
-    for (final meta in _sessionBloc.state.sessions) {
+  void _restoreOrReattachAll(List<TerminalSessionMeta> sessions) {
+    for (final meta in sessions) {
       if (TerminalRuntimeRegistry.instance.has(meta.id) && meta.isRunning) {
         _reattachSession(meta.id);
       } else {
         _restoreSession(meta);
       }
+    }
+  }
+
+  void _discardSession(String id) {
+    final runtime = TerminalRuntimeRegistry.instance.runtimes.remove(id);
+    runtime?.stopProcess();
+    _sessionBloc.add(DeleteTerminalSession(id));
+    if (runtime != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => runtime.controller.dispose());
     }
   }
 
@@ -402,6 +446,15 @@ class _SetupTerminalState extends State<SetupTerminal> {
       final text = utf8.decode(bytes, allowMalformed: true);
       final data = Uint8List.fromList(utf8.encode(_applyModifiers(text)));
 
+      if (!text.startsWith('\x1b') && text.runes.any((r) => r >= 0x20 || r == 0x0d)) {
+        final meta = _sessionBloc.state.sessions
+            .where((s) => s.id == rt.sessionId)
+            .firstOrNull;
+        if (meta != null && !meta.hasUserInput) {
+          _sessionBloc.add(MarkTerminalSessionUsed(rt.sessionId));
+        }
+      }
+
       final pty = rt.pty;
       if (pty != null) {
         pty.write(data);
@@ -429,13 +482,12 @@ class _SetupTerminalState extends State<SetupTerminal> {
     await _createSession(
       args: widget.args,
       makeActive: true,
-      title: 'Session 1',
       isTermux: termuxId != null,
       externalServer: sshId != null
-          ? sshServerList.singleWhere((s) => s.id == sshId)
-          : termuxId != null
-              ? termuxInfo
-              : null,
+        ? sshServerList.singleWhere((s) => s.id == sshId)
+        : termuxId != null
+          ? termuxInfo
+          : null,
     );
   }
 
@@ -467,14 +519,15 @@ class _SetupTerminalState extends State<SetupTerminal> {
     );
     TerminalRuntimeRegistry.instance.runtimes[id] = runtime;
 
-    _sessionBloc.add(
-      CreateTerminalSession(
-        id: id,
-        title: sessionTitle,
-        makeActive: makeActive,
-        isRunning: false,
-        sshId: externalServer?.id,
-        isTermux: isTermux,
+    _sessionBloc.add(CreateTerminalSession(
+      id: id,
+      title: sessionTitle,
+      dir: widget.projectDir,
+      makeActive: makeActive,
+      isRunning: false,
+      sshId: externalServer?.id,
+      isTermux: isTermux,
+      isHome: widget.fromHome,
       ),
     );
 
@@ -530,6 +583,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       args: widget.args,
       externalServer: externalServer,
       isTermux: meta.isTermux,
+      workDir: meta.dir,
     );
   }
 
@@ -618,9 +672,11 @@ class _SetupTerminalState extends State<SetupTerminal> {
     List<String> args = const [],
     SSHInfo? externalServer,
     required bool isTermux,
+    String? workDir,
   }) async {
     final registry = TerminalRuntimeRegistry.instance.runtimes;
     final rtController = runtime.controller;
+    final cwd = workDir ?? widget.projectDir;
 
     if (externalServer != null && externalServer.client != null) {
       final session = await externalServer.client!.shell(
@@ -635,7 +691,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       _bindIO(runtime);
 
       if (isTermux) {
-        session.write(utf8.encode('cd ${widget.projectDir}\n'));
+        session.write(utf8.encode('cd $cwd\n'));
       }
       if (widget.commandToExecuteInSSH != null) {
         session.write(utf8.encode('${widget.commandToExecuteInSSH}\n'));
@@ -689,7 +745,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
     final process = Pty.start(
       '$_sharedPath/libbash.so',
-      workingDirectory: widget.projectDir,
+      workingDirectory: cwd,
       environment: enVars,
       rows: 24,
       columns: 80,
@@ -704,8 +760,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
     _bindIO(runtime);
 
     process.output
-        .cast<List<int>>()
-        .listen((data) => rtController.write(Uint8List.fromList(data)));
+      .cast<List<int>>()
+      .listen((data) => rtController.write(Uint8List.fromList(data)));
 
     process.exitCode.then((code) {
       if (!registry.containsKey(runtime.sessionId)) return;
