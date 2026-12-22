@@ -587,8 +587,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
     if (meta.isTermux) {
       externalServer = termuxInfo;
     } else if (meta.sshId != null) {
-      externalServer =
-          sshServerList.where((s) => s.id == meta.sshId).firstOrNull;
+      externalServer = sshServerList.where((s) => s.id == meta.sshId).firstOrNull;
     }
 
     await _startShell(

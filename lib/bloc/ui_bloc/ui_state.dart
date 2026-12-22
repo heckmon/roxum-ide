@@ -579,6 +579,8 @@ class CopilotState {
   final String? error;
   final bool isInitialized;
   final bool isEnabled;
+  final bool isLspRunning;
+  final bool isLspStarting;
   final CopilotSignInPayload? signInPayload;
   final CopilotCompletionData? currentCompletion;
 
@@ -588,13 +590,13 @@ class CopilotState {
     this.error,
     this.isInitialized = false,
     this.isEnabled = true,
+    this.isLspRunning = false,
+    this.isLspStarting = false,
     this.signInPayload,
     this.currentCompletion,
   });
 
-  factory CopilotState.initial() => CopilotState(
-    status: CopilotStatus.notInitialized,
-  );
+  factory CopilotState.initial() => CopilotState(status: CopilotStatus.notInitialized);
 
   bool get isSignedIn => status == CopilotStatus.signedIn;
   bool get canUseCompletion => isSignedIn && isEnabled;
@@ -602,20 +604,26 @@ class CopilotState {
   CopilotState copyWith({
     CopilotStatus? status,
     String? user,
+    bool clearUser = false,
     String? error,
     bool? isInitialized,
     bool? isEnabled,
+    bool? isLspRunning,
+    bool? isLspStarting,
     CopilotSignInPayload? signInPayload,
+    bool clearSignInPayload = false,
     CopilotCompletionData? currentCompletion,
     bool clearCompletion = false,
   }) {
     return CopilotState(
       status: status ?? this.status,
-      user: user ?? this.user,
+      user: clearUser ? null : (user ?? this.user),
       error: error,
       isInitialized: isInitialized ?? this.isInitialized,
       isEnabled: isEnabled ?? this.isEnabled,
-      signInPayload: signInPayload ?? this.signInPayload,
+      isLspRunning: isLspRunning ?? this.isLspRunning,
+      isLspStarting: isLspStarting ?? this.isLspStarting,
+      signInPayload: clearSignInPayload ? null : (signInPayload ?? this.signInPayload),
       currentCompletion: clearCompletion ? null : (currentCompletion ?? this.currentCompletion),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -105,7 +106,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       !(!widget.isProject && widget.isCloned),
       "Cloned directory should be a project.",
     );
-    _initializeCopilotForEditorIfEnabled();
     _loadVitePreviewInfo();
   }
 
@@ -338,28 +338,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
   }
 
-  Future<void> _initializeCopilotForEditorIfEnabled() async {
-    final isCopilotEnabled = await isCopilotEnabledPref();
-    final isCopilotSignedIn = await isCopilotSignedPref();
-    if ((!isCopilotEnabled && !isCopilotSignedIn) || !mounted) {
-      return;
-    }
-
-    if (!Directory('$extensionDir/copilot-language-server').existsSync()) {
-      return;
-    }
-
-    final copilotBloc = context.read<CopilotBloc>();
-    if (copilotBloc.state.isInitialized ||
-        copilotBloc.state.status == CopilotStatus.initializing) {
-      return;
-    }
-
-    copilotBloc.add(
-      CopilotInitialize(configPath: filesDir, workspacePath: widget.rootDir),
-    );
-  }
-
   String _lspLanguageIdForPath(Language language, String filePath) {
     return lspLanguageIdForFile(language: language, filePath: filePath);
   }
@@ -580,6 +558,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       case AppLifecycleState.hidden:
         if (!_activeEditorBloc.isClosed) {
           _activeEditorBloc.add(CloseActiveEditor());
+        }
+        if (mounted && (state == AppLifecycleState.paused || state == AppLifecycleState.detached)) {
+          context.read<CopilotBloc>().add(CopilotStopLsp());
         }
         break;
       case AppLifecycleState.resumed:

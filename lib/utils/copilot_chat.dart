@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import 'package:roxum/utils/constants.dart';
+import '../utils/constants.dart';
+import '../utils/copilot_auth.dart';
 import 'agentic_tools.dart';
 
 class CopilotAuthContext {
@@ -55,13 +56,17 @@ class CopilotChat {
     return CopilotQuota.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
-  static Future<CopilotAuthContext?> loadAuthContext({
-    bool preferGithubToken = true,
-  }) async {
+  static Future<CopilotAuthContext?> loadAuthContext({bool preferGithubToken = true}) async {
     try {
       const FlutterSecureStorage storage = FlutterSecureStorage();
       final all = await storage.readAll();
       final githubToken = all['github_access_token'];
+
+      final deviceOauth = all[CopilotAuth.oauthTokenKey];
+      if (deviceOauth != null && deviceOauth.isNotEmpty) {
+        final exchanged = await _exchangeGithubTokenForCopilotContext(deviceOauth);
+        if (exchanged != null) return exchanged;
+      }
 
       final tokenFromCopilotConfig = await _loadCopilotOauthTokenFromConfigFiles(
         domain: 'github.com',

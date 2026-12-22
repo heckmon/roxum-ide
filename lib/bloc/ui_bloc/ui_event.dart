@@ -225,19 +225,22 @@ class CopilotInitialize extends CopilotEvent {
   });
 }
 
+class CopilotSignInCancel extends CopilotEvent {}
+
+class CopilotSignInCompleted extends CopilotEvent {
+  final String user;
+  CopilotSignInCompleted({required this.user});
+}
+
+class CopilotSignInFailed extends CopilotEvent {
+  final CopilotStatus status;
+  final String message;
+  CopilotSignInFailed(this.status, this.message);
+}
+
+class CopilotStopLsp extends CopilotEvent {}
+
 class CopilotSignInInitiate extends CopilotEvent {}
-
-class CopilotExecuteSignIn extends CopilotEvent {
-  final Map<String, dynamic> command;
-
-  CopilotExecuteSignIn(this.command);
-}
-
-class CopilotSignInConfirm extends CopilotEvent {
-  final String userCode;
-
-  CopilotSignInConfirm(this.userCode);
-}
 
 class CopilotSignOut extends CopilotEvent {}
 

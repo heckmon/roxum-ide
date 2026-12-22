@@ -17,6 +17,8 @@ import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
+import '../../utils/constants.dart';
+
 class CodeEditor extends StatefulWidget {
   final File filePath;
   final CodeForgeController codeController;
@@ -185,7 +187,7 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
     final copilotBloc = context.read<CopilotBloc>();
     final state = copilotBloc.state;
     
-    if (!state.isEnabled || state.status != CopilotStatus.signedIn) {
+    if (!state.isEnabled || state.status != CopilotStatus.signedIn || !state.isLspRunning) {
       return;
     }
     
@@ -782,7 +784,73 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     }
   }
 
-  Widget bottomTool(
+  Future<bool> _copilotServerInstalled() async {
+    return await Directory('$extensionDir/copilot-language-server').exists() &&
+    await File('$binDir/node').exists();
+  }
+
+  void _showCopilotSnack(String message, {Color? color}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<bool> _ensureCopilotLspRunning() async {
+    final bloc = context.read<CopilotBloc>();
+    final state = bloc.state;
+
+    if (state.isLspRunning) return true;
+
+    if (!state.isEnabled) {
+      _showCopilotSnack('Enable Copilot in settings first.');
+      return false;
+    }
+    if (state.status != CopilotStatus.signedIn) {
+      _showCopilotSnack('Sign in to GitHub Copilot in settings first.');
+      return false;
+    }
+    if (state.isLspStarting) {
+      _showCopilotSnack('Copilot is starting, try again in a moment.');
+      return false;
+    }
+    if (!await _copilotServerInstalled()) {
+      _showCopilotSnack(
+        'Copilot completion server is not installed. Install it from Downloads.',
+        color: Colors.red,
+      );
+      return false;
+    }
+
+    _showCopilotSnack('Starting Copilot completion server…');
+    bloc.add(CopilotInitialize(
+      configPath: filesDir,
+      workspacePath: widget.workspacePath,
+    ));
+
+    try {
+      final result = await bloc.stream
+          .firstWhere((s) => !s.isLspStarting && (s.isLspRunning || s.error != null))
+          .timeout(const Duration(seconds: 45));
+
+      if (result.isLspRunning) return true;
+
+      _showCopilotSnack(
+        'Could not start Copilot: ${result.error ?? 'unknown error'}',
+        color: Colors.red,
+      );
+      return false;
+    } on TimeoutException {
+      _showCopilotSnack('Copilot took too long to start.', color: Colors.red);
+      return false;
+    }
+  }
+
+  Widget _bottomTool(
     bool isDark,
     dynamic iconData,
     VoidCallback? onPressed, [
@@ -1139,7 +1207,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                             child: AnimatedBuilder(
                               animation: undoRedoController,
                               builder: (context, _) {
-                                return bottomTool(
+                                return _bottomTool(
                                   appTheme.isDark,
                                   Icons.undo,
                                   undoRedoController.undo,
@@ -1154,7 +1222,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                             child: AnimatedBuilder(
                               animation: undoRedoController,
                               builder: (context, _) {
-                                return bottomTool(
+                                return _bottomTool(
                                   appTheme.isDark,
                                   Icons.redo,
                                   undoRedoController.redo,
@@ -1166,7 +1234,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "upward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_upward,
                               controller.pressUpArrowKey,
@@ -1188,22 +1256,29 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                                 ),
                                 padding: EdgeInsets.zero,
                                 onPressed: () async {
-                                  final String? codeModel = context.read<AIBloc>().state.modelSelected['code'];
-                                  if (codeModel != null && codeModel.isNotEmpty && context.read<AIBloc>().state.isEnabled) {
-                                    if(codeModel == "copilot"){
-                                      _editorKey.currentState?.requestCopilotCompletionManual();
-                                    } else {
-                                      await _requestExternalModelCompletion();
-                                    }
-                                  } else {
+                                  final aiBloc = context.read<AIBloc>();
+                                  final String? codeModel = aiBloc.state.modelSelected['code'];
+
+                                  if (codeModel == null ||
+                                      codeModel.isEmpty ||
+                                      !aiBloc.state.isEnabled) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: const Text(
+                                      const SnackBar(
+                                        content: Text(
                                           "No completion model found. Configure one in the settings",
                                         ),
-                                        duration: const Duration(seconds: 2),
+                                        duration: Duration(seconds: 2),
                                       ),
                                     );
+                                    return;
+                                  }
+
+                                  if (codeModel == 'copilot') {
+                                    final ready = await _ensureCopilotLspRunning();
+                                    if (!ready || !mounted) return;
+                                    _editorKey.currentState?.requestCopilotCompletionManual();
+                                  } else {
+                                    await _requestExternalModelCompletion();
                                   }
                                 },
                                 icon: SvgPicture.asset(
@@ -1220,7 +1295,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "zoom in",
-                            child: bottomTool(appTheme.isDark, Icons.zoom_in, () {
+                            child: _bottomTool(appTheme.isDark, Icons.zoom_in, () {
                               final currentState = context.read<ConfigCubit>().state;
                               final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
                               final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
@@ -1230,7 +1305,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "zoom out",
-                            child: bottomTool(appTheme.isDark, Icons.zoom_out, () {
+                            child: _bottomTool(appTheme.isDark, Icons.zoom_out, () {
                               final currentState = context.read<ConfigCubit>().state;
                               final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
                               final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
@@ -1240,7 +1315,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "backward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_back,
                               controller.pressLetfArrowKey,
@@ -1248,7 +1323,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "downward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_downward,
                               controller.pressDownArrowKey,
@@ -1256,7 +1331,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "forward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_forward,
                               controller.pressRightArrowKey,
@@ -1278,7 +1353,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "code actions",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.lightbulb,
                               (){
@@ -1328,7 +1403,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           
                           Tooltip(
                             message: "go to defenition",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.devices_fold_outlined,
                               () async{
@@ -1450,7 +1525,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "home key",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "Home",
                               controller.pressHomeKey
@@ -1458,7 +1533,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "end key",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "End",
                               controller.pressEndKey
@@ -1470,7 +1545,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "move line up",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.keyboard_double_arrow_up_outlined,
                               controller.moveLineUp
@@ -1479,7 +1554,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "move line down",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.keyboard_double_arrow_down_outlined,
                               controller.moveLineDown
@@ -1488,7 +1563,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "duplicate selection",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "Dup",
                               controller.duplicateLine
@@ -1497,7 +1572,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "signature help",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.signpost,
                               () => controller.callSignatureHelp(),
@@ -1508,7 +1583,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "highlight current line",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.format_paint,
                               (){

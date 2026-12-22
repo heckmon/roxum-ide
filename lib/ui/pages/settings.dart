@@ -21,7 +21,6 @@ import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
 import '../../utils/themes.dart';
-import 'downloads.dart';
 import '../widgets/small_widgets.dart';
 
 class Settings extends StatefulWidget {
@@ -279,128 +278,9 @@ int main() {
     );
   }
 
-  List<String> _missingCopilotPrerequisites() {
-    final missing = <String>[];
-    if (!Directory('$extensionDir/copilot-language-server').existsSync()) {
-      missing.add('GitHub Copilot extension');
-    }
-    if (!File('$binDir/node').existsSync()) {
-      missing.add('Node runtime');
-    }
-    return missing;
-  }
-
-  void _showCopilotPrerequisiteDialog(
-    BuildContext context,
-    AppThemeState appThemeState,
-    List<String> missing,
-  ) {
-    final l10n = AppLocalizations.of(context)!;
-    final textColor = appThemeState.appTheme.selectScreenCardTextColor;
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: appThemeState.appTheme.isDark
-            ? const Color(0xff2b2b2b)
-            : const Color.fromARGB(255, 240, 240, 240),
-          title: Text(l10n.copilotSetupRequired, style: TextStyle(color: textColor)),
-          content: Text(
-            'Before signing in, please install: ${missing.join(' and ')}.\n\nOpen Downloads to install them.',
-            style: TextStyle(color: textColor),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).push(
-                  PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
-                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                      return SizeTransition(sizeFactor: animation, child: child);
-                    },
-                  ),
-                );
-              },
-              child: Text(l10n.openDownloads),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showNodeRuntimeRequiredDialog(
-    BuildContext context,
-    AppThemeState appThemeState,
-  ) {
-    final l10n = AppLocalizations.of(context)!;
-    final textColor = appThemeState.appTheme.selectScreenCardTextColor;
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: appThemeState.appTheme.isDark
-            ? const Color(0xff2b2b2b)
-            : const Color.fromARGB(255, 240, 240, 240),
-          title: Text(l10n.nodeRuntimeRequired, style: TextStyle(color: textColor)),
-          content: Text(
-            'GitHub Copilot sign-in requires the Node.js runtime.\n\nPlease install Node.js from Downloads before continuing.',
-            style: TextStyle(color: textColor),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).push(
-                  PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
-                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                      return SizeTransition(sizeFactor: animation, child: child);
-                    },
-                  ),
-                );
-              },
-              child: Text(l10n.openDownloads),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _startCopilotSignIn(BuildContext context, AppThemeState appThemeState) async {
-    final missing = _missingCopilotPrerequisites();
-    if (missing.isNotEmpty) {
-      if (missing.length == 1 && missing.first == 'Node runtime') {
-        _showNodeRuntimeRequiredDialog(context, appThemeState);
-      } else {
-        _showCopilotPrerequisiteDialog(context, appThemeState, missing);
-      }
-      return;
-    }
-
-    final copilotBloc = context.read<CopilotBloc>();
-
-    if (copilotBloc.state.status == CopilotStatus.notInitialized) {
-      copilotBloc.add(CopilotInitialize(configPath: filesDir));
-
-      await Future.delayed(const Duration(seconds: 2));
-    }
-
-    copilotBloc.add(CopilotSignInInitiate());
-
-    if (context.mounted) {
-      _showSignInDialog(context, appThemeState);
-    }
+  void _startCopilotSignIn(BuildContext context, AppThemeState appThemeState) {
+    context.read<CopilotBloc>().add(CopilotSignInInitiate());
+    _showSignInDialog(context, appThemeState);
   }
 
   void _showSignInDialog(BuildContext context, AppThemeState appThemeState) {
@@ -502,7 +382,10 @@ int main() {
                           ),
                         ),
                         IconButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          onPressed: () {
+                            context.read<CopilotBloc>().add(CopilotSignInCancel());
+                            Navigator.of(dialogContext).pop();
+                          },
                           icon: Icon(
                             Icons.close,
                             color: textColor.withValues(alpha: 0.5),
@@ -537,10 +420,10 @@ int main() {
             await Clipboard.setData(ClipboardData(text: code));
           }
 
-          const url = 'https://github.com/login/device';
+          final url = state.signInPayload!.verificationUri ?? 'https://github.com/login/device';
           final uri = Uri.parse(url);
           try {
-            await launchUrl(uri, mode: LaunchMode.inAppWebView);
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
           } catch (e) {
             debugPrint('Failed to launch URL: $e');
           }
@@ -613,13 +496,13 @@ int main() {
             padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
             decoration: BoxDecoration(
               color: isDark
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.black.withValues(alpha: 0.05),
+                ? Colors.white.withValues(alpha: 0.05)
+                : Colors.black.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: isDark
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.black.withValues(alpha: 0.1),
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : Colors.black.withValues(alpha: 0.1),
               ),
             ),
             child: Column(
@@ -698,7 +581,7 @@ int main() {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Click the button below to open GitHub.\nPaste the code when prompted.',
+                    'Click the button below to open GitHub and aste the code when prompted.',
                     style: TextStyle(
                       fontSize: 12,
                       color: textColor.withValues(alpha: 0.8),
@@ -731,11 +614,24 @@ int main() {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            TextButton(
+            ElevatedButton.icon(
               onPressed: () {
                 context.read<CopilotBloc>().add(CopilotSignInInitiate());
               },
-              child: Text(AppLocalizations.of(context)!.tryAgain),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: .circular(8),
+                )
+              ),
+              icon: Icon(Icons.refresh),
+              label: Text(
+                AppLocalizations.of(context)!.tryAgain,
+                style: TextStyle(
+                  fontWeight: .w600
+                ),
+              ),
             ),
           ],
         ),
@@ -5556,7 +5452,15 @@ int main() {
                                               color: appThemeState.appTheme.isDark ? appThemeState.appTheme.selectScreenCardsBg : Colors.grey[200],
                                               child: ListTile(
                                                 dense: true,
-                                                leading: Icon(Icons.cloud, color: appThemeState.appTheme.selectScreenCardTextColor),
+                                                leading: SvgPicture.asset(
+                                                  'assets/icons/github-copilot-icon.svg',
+                                                  height: 20,
+                                                  width: 20,
+                                                  colorFilter: ColorFilter.mode(
+                                                    appThemeState.appTheme.selectScreenCardTextColor,
+                                                    BlendMode.srcIn
+                                                  ),
+                                                ),
                                                 title: Text('Copilot', style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor)),
                                                 subtitle: Text('Copilot service (signed in)', style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150))),
                                                 trailing: null,
@@ -5571,7 +5475,11 @@ int main() {
                                               color: appThemeState.appTheme.isDark ? appThemeState.appTheme.selectScreenCardsBg : Colors.grey[200],
                                               child: ListTile(
                                                 dense: true,
-                                                leading: Icon(Icons.model_training_outlined, color: appThemeState.appTheme.selectScreenCardTextColor),
+                                                leading: Icon(
+                                                  Icons.model_training_outlined,
+                                                  color: appThemeState.appTheme.selectScreenCardTextColor,
+                                                  size: 30
+                                                ),
                                                 title: Text(
                                                   config['modelName']?.toString() ?? config['model']?.toString() ?? 'Unknown',
                                                   style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor)

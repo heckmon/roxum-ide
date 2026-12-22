@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roxum/utils/constants.dart';
 import '../../utils/ai.dart';
 import '../../utils/agentic_tool_catalog.dart';
+import '../../utils/copilot_auth.dart';
 import '../../utils/copilot_chat.dart';
 import '../../utils/copilot_lsp.dart';
 import '../../utils/functions.dart';
@@ -889,20 +890,24 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
 class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
   CopilotLsp? _client;
   CopilotCompletionManager? _completionManager;
-  StreamSubscription? _notificationSubscription;
-  bool _expectingSignIn = false;
-  
+  Timer? _idleTimer;
+  bool _signInCancelled = false;
+
   static const String _storageKey = 'copilot_config';
+  static const Duration _lspIdleTimeout = Duration(minutes: 10);
 
   CopilotBloc() : super(CopilotState.initial()) {
     on<CopilotAutoInit>(_onAutoInit);
-    on<CopilotInitialize>(_onInitialize);
-    on<CopilotSignInInitiate>(_onSignInInitiate);
-    on<CopilotSignInConfirm>(_onSignInConfirm);
-    on<CopilotSignOut>(_onSignOut);
     on<CopilotCheckStatus>(_onCheckStatus);
-    on<CopilotUpdateStatus>(_onUpdateStatus);
+    on<CopilotSignInInitiate>(_onSignInInitiate);
+    on<CopilotSignInCancel>(_onSignInCancel);
+    on<CopilotSignInCompleted>(_onSignInCompleted);
+    on<CopilotSignInFailed>(_onSignInFailed);
+    on<CopilotSignOut>(_onSignOut);
+    on<CopilotUpdateStatus>((e, emit) => emit(state.copyWith(status: e.status)));
     on<CopilotSetEnabled>(_onSetEnabled);
+    on<CopilotInitialize>(_onInitialize);
+    on<CopilotStopLsp>(_onStopLsp);
     on<CopilotSetCompletion>(_onSetCompletion);
     on<CopilotClearCompletion>(_onClearCompletion);
     on<CopilotAcceptCompletion>(_onAcceptCompletion);
@@ -914,42 +919,145 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
   CopilotLsp? get client => _client;
   CopilotCompletionManager? get completionManager => _completionManager;
 
-  void _onAutoInit(CopilotAutoInit event, Emitter<CopilotState> emit) {
-    final configPath = filesDir;
-    final copilotPath = '$extensionDir/copilot-language-server';
-    
-    if (!Directory(copilotPath).existsSync()) {
-      debugPrint('Copilot extension not installed, skipping auto-init');
-      return;
-    }
-    add(CopilotInitialize(configPath: configPath));
+  bool _lspInstalled() =>
+      Directory('$extensionDir/copilot-language-server').existsSync() &&
+      File('$binDir/node').existsSync();
+
+  Future<void> _onAutoInit(CopilotAutoInit e, Emitter<CopilotState> emit) async {
+    await _loadConfig(emit);
+    add(CopilotCheckStatus());
   }
 
-  Future<void> _onInitialize(CopilotInitialize event, Emitter<CopilotState> emit) async {
-    if (state.status == CopilotStatus.initializing) return;
-    
-    emit(state.copyWith(status: CopilotStatus.initializing));
-    
+  Future<void> _onCheckStatus(CopilotCheckStatus e, Emitter<CopilotState> emit) async {
+    final status = await CopilotAuth.checkStatus();
+    switch (status) {
+      case AuthStatus.signedIn:
+        final user = await CopilotAuth.readUser();
+        emit(state.copyWith(status: CopilotStatus.signedIn, user: user));
+      case AuthStatus.notSignedIn:
+        emit(state.copyWith(status: CopilotStatus.notSignedIn, clearUser: true));
+      case AuthStatus.notAuthorized:
+        emit(state.copyWith(status: CopilotStatus.notAuthorized, clearUser: true));
+      case AuthStatus.unknown:
+        return;
+    }
+    await _saveConfig(state.status == CopilotStatus.signedIn);
+  }
+
+  Future<void> _onSignInInitiate(CopilotSignInInitiate e, Emitter<CopilotState> emit) async {
+    _signInCancelled = false;
+    emit(state.copyWith(status: CopilotStatus.signingIn, clearSignInPayload: true));
     try {
-      await _loadConfig(emit);
-      
-      _client = await CopilotLsp.start(
-        configPath: event.configPath,
-        workspacePath: event.workspacePath ?? '',
+      final code = await CopilotAuth.requestDeviceCode();
+      emit(state.copyWith(
+        signInPayload: CopilotSignInPayload(
+          status: 'pending',
+          userCode: code.userCode,
+          verificationUri: code.verificationUri,
+          expiresIn: code.expiresIn,
+          interval: code.interval,
+        ),
+      ));
+      unawaited(_pollSignIn(code));
+    } catch (err) {
+      emit(state.copyWith(
+        status: CopilotStatus.error,
+        error: err.toString(),
+        clearSignInPayload: true,
+      ));
+    }
+  }
+
+  Future<void> _pollSignIn(DeviceCode code) async {
+    try {
+      final oauth = await CopilotAuth.pollForOAuthToken(
+        code,
+        isCancelled: () => _signInCancelled || isClosed,
       );
+      await CopilotAuth.exchangeForCopilotToken(oauth);
+      final user = await CopilotAuth.fetchLogin(oauth);
+      await CopilotAuth.saveSignIn(oauthToken: oauth, user: user);
+      await CopilotAuth.writeLspConfig(configDir: filesDir, user: user, oauthToken: oauth);
+      if (!isClosed) add(CopilotSignInCompleted(user: user));
+    } on CopilotAuthException catch (err) {
+      if (isClosed || _signInCancelled) return;
+      add(CopilotSignInFailed(
+        err.code == 'notAuthorized' ? CopilotStatus.notAuthorized : CopilotStatus.error,
+        err.message,
+      ));
+    } catch (err) {
+      if (!isClosed && !_signInCancelled) {
+        add(CopilotSignInFailed(CopilotStatus.error, err.toString()));
+      }
+    }
+  }
 
-      await _client!.initialize();
+  void _onSignInCancel(CopilotSignInCancel e, Emitter<CopilotState> emit) {
+    if (state.status != CopilotStatus.signingIn) return;
+    _signInCancelled = true;
+    emit(state.copyWith(status: CopilotStatus.notSignedIn, clearSignInPayload: true));
+  }
 
-      _client!.notificationStream.listen((response) {
-        if (_expectingSignIn && (response['type'] == 'statusNotification' || response['type'] == 'didChangeStatus')) {
-          _expectingSignIn = false;
-          add(CopilotCheckStatus());
-        }
-      });
-      
+  Future<void> _onSignInCompleted(CopilotSignInCompleted e, Emitter<CopilotState> emit) async {
+    emit(state.copyWith(
+      status: CopilotStatus.signedIn,
+      user: e.user,
+      clearSignInPayload: true,
+    ));
+    await _saveConfig(true);
+  }
+
+  void _onSignInFailed(CopilotSignInFailed e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(
+      status: e.status,
+      error: e.message,
+      clearSignInPayload: true,
+    ));
+  }
+
+  Future<void> _onSignOut(CopilotSignOut e, Emitter<CopilotState> emit) async {
+    _stopLspNow();
+    await CopilotAuth.clearSignIn(configDir: filesDir);
+    emit(state.copyWith(
+      status: CopilotStatus.notSignedIn,
+      clearUser: true,
+      clearSignInPayload: true,
+      isLspRunning: false,
+    ));
+    await _saveConfig(false);
+  }
+
+  Future<void> _onSetEnabled(CopilotSetEnabled e, Emitter<CopilotState> emit) async {
+    emit(state.copyWith(isEnabled: e.isEnabled));
+    await _saveConfig(state.status == CopilotStatus.signedIn);
+    if (!e.isEnabled) _completionManager?.cancel();
+  }
+
+  Future<void> _onInitialize(CopilotInitialize e, Emitter<CopilotState> emit) async {
+    if (_client != null || state.isLspStarting) return;
+    if (state.status != CopilotStatus.signedIn) return;
+    if (!_lspInstalled()) {
+      emit(state.copyWith(error: 'Copilot completion server is not installed'));
+      return;
+    }
+
+    emit(state.copyWith(isLspStarting: true));
+    CopilotLsp? client;
+    try {
+      client = await CopilotLsp.start(
+        configPath: e.configPath,
+        workspacePath: e.workspacePath ?? '',
+      );
+      await client.initialize();
+
+      if (client.accountStatus != CopilotAccountStatus.signedIn) {
+        throw Exception('Completion server could not read sign-in (apps.json)');
+      }
+
+      _client = client;
       _completionManager = CopilotCompletionManager(
-        client: _client!,
-        debounceDelay: Duration(milliseconds: event.debounceMs),
+        client: client,
+        debounceDelay: Duration(milliseconds: e.debounceMs),
         onCompletionReady: (completion) {
           if (completion != null) {
             add(CopilotSetCompletion(
@@ -961,223 +1069,88 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
             add(CopilotClearCompletion());
           }
         },
-        onCompletionCleared: () {
-          add(CopilotClearCompletion());
-        },
+        onCompletionCleared: () => add(CopilotClearCompletion()),
       );
-      
-      final statusPayload = await _client!.checkStatus();
-      
-      CopilotStatus newStatus;
-      if (statusPayload.isOk || statusPayload.isAlreadySignedIn) {
-        newStatus = CopilotStatus.signedIn;
-      } else if (statusPayload.isNotAuthorized) {
-        newStatus = CopilotStatus.notAuthorized;
-      } else {
-        newStatus = CopilotStatus.notSignedIn;
-      }
-      
-      emit(state.copyWith(
-        status: newStatus,
-        user: statusPayload.user,
-        isInitialized: true,
-      ));
 
-      await _saveConfig(newStatus == CopilotStatus.signedIn);
-      
-    } catch (e) {
-      debugPrint('Copilot initialization error: $e');
-      if (e is TimeoutException) {
-        emit(state.copyWith(
-          status: CopilotStatus.notSignedIn,
-          isInitialized: true,
-        ));
-      } else {
-        emit(state.copyWith(
-          status: CopilotStatus.error,
-          error: e.toString(),
-        ));
-      }
+      emit(state.copyWith(isLspRunning: true, isLspStarting: false));
+      _touchIdle();
+    } catch (err) {
+      client?.dispose();
+      emit(state.copyWith(isLspStarting: false, error: err.toString()));
     }
   }
 
-  Future<void> _onSignInInitiate(CopilotSignInInitiate event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    emit(state.copyWith(status: CopilotStatus.signingIn));
-    
-    try {
-      final payload = await _client!.signIn();
-      
-      if (payload.isAlreadySignedIn) {
-        emit(state.copyWith(
-          status: CopilotStatus.signedIn,
-          user: payload.user,
-        ));
-        await _saveConfig(true);
-        return;
-      }
-      
-      emit(state.copyWith(
-        signInPayload: payload,
-      ));
-      
-      _expectingSignIn = true;
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-      ));
-    }
-  }
-
-  Future<void> _onSignInConfirm(CopilotSignInConfirm event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      final payload = await _client!.signInConfirm(event.userCode);
-      
-      if (payload.isOk || payload.isAlreadySignedIn) {
-        _expectingSignIn = false;
-        emit(state.copyWith(
-          status: CopilotStatus.signedIn,
-          user: payload.user,
-          signInPayload: null,
-        ));
-        await _saveConfig(true);
-      } else if (payload.isNotAuthorized) {
-        emit(state.copyWith(
-          status: CopilotStatus.notAuthorized,
-          signInPayload: null,
-        ));
-      } else {
-        _expectingSignIn = false;
-        emit(state.copyWith(
-          status: CopilotStatus.notSignedIn,
-          signInPayload: null,
-        ));
-      }
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-        signInPayload: null,
-      ));
-    }
-  }
-
-  Future<void> _onSignOut(CopilotSignOut event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      await _client!.signOut();
-      emit(state.copyWith(
-        status: CopilotStatus.notSignedIn,
-        user: null,
-        signInPayload: null,
-      ));
-      await _saveConfig(false);
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-      ));
-    }
-  }
-
-  Future<void> _onCheckStatus(CopilotCheckStatus event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      final payload = await _client!.checkStatus();
-      
-      CopilotStatus newStatus;
-      if (payload.isOk || payload.isAlreadySignedIn) {
-        newStatus = CopilotStatus.signedIn;
-      } else if (payload.isNotAuthorized) {
-        newStatus = CopilotStatus.notAuthorized;
-      } else {
-        newStatus = CopilotStatus.notSignedIn;
-      }
-      
-      emit(state.copyWith(
-        status: newStatus,
-        user: payload.user,
-      ));
-
-      await _saveConfig(newStatus == CopilotStatus.signedIn);
-    } catch (e) {
-      debugPrint('Check status error: $e');
-    }
-  }
-
-  void _onUpdateStatus(CopilotUpdateStatus event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(status: event.status));
-  }
-
-  Future<void> _onSetEnabled(CopilotSetEnabled event, Emitter<CopilotState> emit) async {
-    emit(state.copyWith(isEnabled: event.isEnabled));
-
-    await _saveConfig(state.status == CopilotStatus.signedIn);
-    
-    if (!event.isEnabled) {
-      _completionManager?.cancel();
-    }
-  }
-
-  void _onSetCompletion(CopilotSetCompletion event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(
-      currentCompletion: CopilotCompletionData(
-        text: event.text,
-        displayText: event.displayText,
-        uuid: event.uuid,
-      ),
-    ));
-  }
-
-  void _onClearCompletion(CopilotClearCompletion event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  Future<void> _onAcceptCompletion(CopilotAcceptCompletion event, Emitter<CopilotState> emit) async {
-    await _completionManager?.acceptCompletion();
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  Future<void> _onRejectCompletion(CopilotRejectCompletion event, Emitter<CopilotState> emit) async {
-    await _completionManager?.rejectCompletions();
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  void _onRequestCompletion(CopilotRequestCompletion event, Emitter<CopilotState> emit) {
-    if (!state.isEnabled || state.status != CopilotStatus.signedIn) return;
-    
-    if (event.immediate) {
-      _completionManager?.fetchCompletionsNow(
-        filePath: event.filePath,
-        content: event.content,
-        line: event.line,
-        character: event.character,
-        languageId: event.languageId,
-      );
-    } else {
-      _completionManager?.requestCompletions(
-        filePath: event.filePath,
-        content: event.content,
-        line: event.line,
-        character: event.character,
-        languageId: event.languageId,
-      );
-    }
-  }
-
-  Future<void> _onDispose(CopilotDispose event, Emitter<CopilotState> emit) async {
-    _notificationSubscription?.cancel();
+  void _stopLspNow() {
+    _idleTimer?.cancel();
+    _idleTimer = null;
     _completionManager?.dispose();
     _client?.dispose();
     _client = null;
     _completionManager = null;
-    
+  }
+
+  void _touchIdle() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_lspIdleTimeout, () {
+      if (!isClosed) add(CopilotStopLsp());
+    });
+  }
+
+  void _onStopLsp(CopilotStopLsp e, Emitter<CopilotState> emit) {
+    _stopLspNow();
+    emit(state.copyWith(isLspRunning: false));
+  }
+
+  void _onSetCompletion(CopilotSetCompletion e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(
+      currentCompletion: CopilotCompletionData(
+        text: e.text,
+        displayText: e.displayText,
+        uuid: e.uuid,
+      ),
+    ));
+  }
+
+  void _onClearCompletion(CopilotClearCompletion e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  Future<void> _onAcceptCompletion(CopilotAcceptCompletion e, Emitter<CopilotState> emit) async {
+    await _completionManager?.acceptCompletion();
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  Future<void> _onRejectCompletion(CopilotRejectCompletion e, Emitter<CopilotState> emit) async {
+    await _completionManager?.rejectCompletions();
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  void _onRequestCompletion(CopilotRequestCompletion e, Emitter<CopilotState> emit) {
+    if (!state.isEnabled || state.status != CopilotStatus.signedIn) return;
+    if (_completionManager == null) return;
+
+    _touchIdle();
+    if (e.immediate) {
+      _completionManager!.fetchCompletionsNow(
+        filePath: e.filePath,
+        content: e.content,
+        line: e.line,
+        character: e.character,
+        languageId: e.languageId,
+      );
+    } else {
+      _completionManager!.requestCompletions(
+        filePath: e.filePath,
+        content: e.content,
+        line: e.line,
+        character: e.character,
+        languageId: e.languageId,
+      );
+    }
+  }
+
+  Future<void> _onDispose(CopilotDispose e, Emitter<CopilotState> emit) async {
+    _stopLspNow();
     emit(CopilotState.initial());
   }
 
@@ -1200,19 +1173,13 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
         final config = jsonDecode(configStr) as Map<String, dynamic>;
         final wasSignedIn = config['isSignedIn'] as bool? ?? false;
         final isEnabled = config['isEnabled'] as bool? ?? true;
-        
-        emit(state.copyWith(
-          isEnabled: isEnabled,
-        ));
-        
-        debugPrint('Loaded Copilot config: signedIn=$wasSignedIn, enabled=$isEnabled');
+        emit(state.copyWith(isEnabled: isEnabled));
 
         final storedSignedPref = prefs.getBool(copilotSignedPrefKey);
         if (storedSignedPref == null) {
           await setCopilotSignedPref(wasSignedIn);
         }
       }
-
       await ensureCopilotEnabledPrefInitialized();
       await ensureCopilotSignedPrefInitialized();
     } catch (e) {
@@ -1222,9 +1189,7 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
 
   @override
   Future<void> close() {
-    _notificationSubscription?.cancel();
-    _completionManager?.dispose();
-    _client?.dispose();
+    _stopLspNow();
     return super.close();
   }
 }
@@ -1272,7 +1237,6 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
     Emitter<CopilotChatState> emit,
   ) async {
     final last = _lastQuotaFetch;
-    // Throttle unless forced (e.g. right after a request finishes).
     if (!event.force &&
         last != null &&
         DateTime.now().difference(last) < const Duration(seconds: 20)) {

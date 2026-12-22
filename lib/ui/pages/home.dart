@@ -461,37 +461,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ),
                           );
                         },
-                        icon: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            const Icon(Icons.download, size: 35),
-                            if (packageState.hasUpdates)
-                              Positioned(
-                                right: -2,
-                                top: -4,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  constraints: const BoxConstraints(minWidth: 16),
-                                  child: Text(
-                                    '${packageState.totalUpdateCount}',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
+                        icon: const Icon(Icons.extension, size: 35),
                       );
                     },
                   ),

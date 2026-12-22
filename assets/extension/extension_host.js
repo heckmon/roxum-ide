@@ -8,7 +8,7 @@ const receivedResponses = new Map();
 const extensions = new Map();
 const registeredCommands = new Map();
 
-const EXTENSIONS_DIR = "/data/data/com.roxum/extensions";
+const EXTENSIONS_DIR = "/storage/emulated/0/Android/data/com.roxum/files/extensions";
 
 let initialized = false;
 let shuttingDown = false;

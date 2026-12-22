@@ -127,6 +127,7 @@ class _StartScreenState extends State<StartScreen> {
     await setupTempDir();
     await ensureCopilotEnabledPrefInitialized();
     await ensureCopilotSignedPrefInitialized();
+    if (context.mounted) context.read<CopilotBloc>().add(CopilotAutoInit());
     if(context.mounted) await context.read<PackageCatalogCubit>().syncOnStartup();
 
     final String sharedPath = await NativeChannel.getLibraryPath();
@@ -230,29 +231,19 @@ class _StartScreenState extends State<StartScreen> {
 
     //--------------------------------------------
 
-    // Best effort only, and fire-and-forget: the bundled git may be absent
-    // or unusable on an unsupported ABI (e.g. x86_64 without native tools,
-    // where the loader symlink dangles) and must never block startup. The
-    // outer _safeInitialize catch stops before navigation, but this config
-    // is cosmetic and must not turn into a startup failure, so swallow it.
-    // A timer kills the process if it outlives 15s so a hung git is reaped
-    // instead of orphaned; listening to exitCode lets the VM reap it.
     try {
-      if (File('$binDir/git').existsSync()) {
-        final process = await Process.start(
-          "$binDir/git",
+      final git = File('$binDir/git');
+
+      if (await git.exists()) {
+        final result = await Process.run(
+          git.path,
           ["config", "--global", "--add", "safe.directory", "*"],
           environment: gitEnvs(sharedPath),
         );
-        process.stdout.listen((_) {}, onError: (_) {});
-        process.stderr.listen((_) {}, onError: (_) {});
-        final killTimer = Timer(const Duration(seconds: 15), () {
-          process.kill(ProcessSignal.sigkill);
-        });
-        process.exitCode.then(
-          (_) => killTimer.cancel(),
-          onError: (_) => killTimer.cancel(),
-        );
+
+        if (result.exitCode != 0) {
+          debugPrint("Git config failed: ${result.stderr}");
+        }
       }
     } catch (e, stack) {
       debugPrint("Skipping git safe.directory config: $e");
