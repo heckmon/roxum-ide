@@ -158,6 +158,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
     case 'FireWorks': return FireWorks(apiKey: apiKey, model: modelName);
     case 'AI/ML API':
       return AimlApi(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : AimlApi.defaultModel);
+    case 'Hopscotch':
+      return Hopscotch(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Hopscotch.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;

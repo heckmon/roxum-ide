@@ -947,6 +947,19 @@ class AimlApi extends OpenAiCompatible {
   AimlApi({required this.apiKey, this.model = defaultModel});
 }
 
+/// Hopscotch (https://hopscotchlabs.ai): OpenAI-compatible LLM router.
+/// Model ids are pinned `provider/model`, like `z-ai/glm-5.3`, see
+/// https://docs.hopscotchlabs.ai/integrations/overview
+class Hopscotch extends OpenAiCompatible {
+  static const String defaultModel = "z-ai/glm-5.3";
+
+  @override
+  String get baseUrl => "https://api.hopscotchlabs.ai/v1";
+  @override
+  final String apiKey, model;
+  Hopscotch({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;
