@@ -40,7 +40,6 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 import com.roxum.downloader.DownloadPlugin
-import com.google.android.play.core.splitcompat.SplitCompat
 
 class MainActivity : FlutterActivity() {
     private val TAG = "MainActivity"
@@ -58,7 +57,6 @@ class MainActivity : FlutterActivity() {
     private var consumingBarTouch = false
     private var pendingSafResult: MethodChannel.Result? = null
     private var pfdEventSink: EventChannel.EventSink? = null
-    private lateinit var splitInstallService: SplitInstallService
 
     private data class ProgressDialogHandle(
         val dialog: AlertDialog,
@@ -67,14 +65,8 @@ class MainActivity : FlutterActivity() {
         val percentView: TextView,
     )
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(newBase)
-        SplitCompat.installActivity(this)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        splitInstallService = SplitInstallService(applicationContext)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
                 val hidden =
@@ -172,7 +164,6 @@ class MainActivity : FlutterActivity() {
         return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
-    /** Keeps touches in the visible navigation bar band out of the app. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!immersiveNavigationEnabled || imeVisible) {
             consumingBarTouch = false
@@ -221,9 +212,7 @@ class MainActivity : FlutterActivity() {
             controller.hide(WindowInsetsCompat.Type.navigationBars())
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            val hidden =
-                window.decorView.systemUiVisibility and
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
+            val hidden = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
             systemNavigationBarVisible = !hidden
         }
     }
@@ -376,70 +365,6 @@ class MainActivity : FlutterActivity() {
                 pfdEventSink = null
             }
         })
-
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            PFD_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "isModuleInstalled" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-                    result.success(splitInstallService.isModuleInstalled(moduleName))
-                }
-
-                "installModule" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-
-                    splitInstallService.installModule(moduleName) { state ->
-                        runOnUiThread {
-                            pfdEventSink?.success(state)
-                        }
-                    }
-
-                    result.success(true)
-                }
-
-                "uninstallModule" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-                    splitInstallService.uninstallModule(moduleName)
-                    result.success(true)
-                }
-
-                "copyModuleAssetToPath" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    val assetName = call.argument<String>("assetName")
-                    val targetPath = call.argument<String>("targetPath")
-                    if (moduleName.isNullOrBlank() || assetName.isNullOrBlank() || targetPath.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName, assetName and targetPath are required", null)
-                        return@setMethodCallHandler
-                    }
-                    try {
-                        val copied = copyModuleAssetToPath(moduleName, assetName, targetPath)
-                        if (!copied) {
-                            result.error("ASSET_NOT_FOUND", "Could not find $assetName in module $moduleName assets", null)
-                            return@setMethodCallHandler
-                        }
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("COPY_FAILED", e.message, null)
-                    }
-                }
-
-                else -> result.notImplemented()
-            }
-        }
     }
 
     override fun onDestroy() {
@@ -447,8 +372,6 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window.decorView.setOnSystemUiVisibilityChangeListener(null)
         }
-        splitInstallService.unregisterListener()
-        pfdEventSink = null
         super.onDestroy()
     }
 
@@ -612,32 +535,6 @@ class MainActivity : FlutterActivity() {
                 input.copyTo(output)
             }
         } ?: throw IllegalStateException("Unable to open SAF output stream for $name")
-    }
-
-    private fun copyModuleAssetToPath(moduleName: String, assetName: String, targetPath: String): Boolean {
-        splitInstallService.refreshSplitCompat()
-        SplitCompat.installActivity(this)
-
-        val candidates = listOf(
-            "assets/$assetName",
-            assetName,
-            "$moduleName/$assetName",
-        )
-
-        val inputStream = candidates.firstNotNullOfOrNull { candidate ->
-            runCatching { assets.open(candidate) }.getOrNull()
-        } ?: throw Exception("Asset '$assetName' not found in any candidate path: ${candidates.joinToString()}")
-
-        val outputFile = File(targetPath)
-        outputFile.parentFile?.mkdirs()
-
-        inputStream.use { input ->
-            FileOutputStream(outputFile).use { output ->
-                input.copyTo(output)
-            }
-        }
-
-        return true
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

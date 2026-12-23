@@ -349,12 +349,6 @@ class ExtensionManager {
         if(text == null) return;
         await Clipboard.setData(ClipboardData(text: text));
         return null;
-      case 'setVariable':
-        //TODO
-        break;
-      case 'getVariable':
-        //TODO
-        break;
     }
   }
 
@@ -592,4 +586,19 @@ class ExtensionManager {
     _process = null;
   }
 
+}
+
+class Extension {
+  final int id;
+  final String name, description, author, category, repoUrl, website;
+
+  new({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.author,
+    required this.category,
+    required this.repoUrl,
+    required this.website
+  });
 }

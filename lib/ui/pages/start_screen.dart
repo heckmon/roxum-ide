@@ -9,47 +9,6 @@ import 'package:roxum/utils/constants.dart';
 import 'home.dart';
 import '../../utils/functions.dart';
 
-const List<String> javaTools = [
-  'jar',
-  'jarsigner',
-  'java',
-  'javac',
-  'javadoc',
-  'javap',
-  'jcmd',
-  'jconsole',
-  'jdb',
-  'jdeprscan',
-  'jdeps',
-  'jfr',
-  'jhsdb',
-  'jinfo',
-  'jlink',
-  'jmap',
-  'jmod',
-  'jpackage',
-  'jps',
-  'jrunscript',
-  'jstack',
-  'jstat',
-  'jstatd',
-  'jwebserver',
-  'keytool',
-  'rmiregistry',
-  'serialver'
-];
-
-const List<String> goToolBinaries = [
-  'asm',
-  'cgo',
-  'compile',
-  'cover',
-  'fix',
-  'link',
-  'preprofile',
-  'vet',
-];
-
 class StartScreen extends StatefulWidget {
   const StartScreen({super.key});
 
@@ -128,44 +87,17 @@ class _StartScreenState extends State<StartScreen> {
     await ensureCopilotEnabledPrefInitialized();
     await ensureCopilotSignedPrefInitialized();
     if (context.mounted) context.read<CopilotBloc>().add(CopilotAutoInit());
-    if(context.mounted) await context.read<PackageCatalogCubit>().syncOnStartup();
 
     final String sharedPath = await NativeChannel.getLibraryPath();
 
-    Map<String, dynamic> loader(String name, {String? loader, Map<String, String>? env}) => {
-      'src': '$sharedPath/${loader ?? "libloader.so"}',
-      'dst': '$binDir/$name',
-      'env': ?env,
-    };
-
-    final loaderTools = [
-      'clang', 'clang++', 'clangloader', 'node', 'python', 'python3',
-      'npm', 'npx', 'pip', 'pip3', 'tsc', 'kotlinc', 'git', 'ruby',
-      'lua'
-    ];
-
     final symlinks = [
       {'src': '$sharedPath/libreadline.so', 'dst': '$libDir/libreadline.so.8'},
-      {'src': '$sharedPath/libz.so', 'dst': '$libDir/libz.so.1'},
       {'src': '$sharedPath/libncursesw.so', 'dst': '$libDir/libncursesw.so.6'},
-      {'src': '$sharedPath/libcrypto.so', 'dst': '$libDir/libcrypto.so.3'},
-      {'src': '$sharedPath/libssl.so', 'dst': '$libDir/libssl.so.3'},
-      {'src': '$sharedPath/libzstd.so', 'dst': '$libDir/libzstd.so.1'},
-      {'src': '$sharedPath/libxml2.so', 'dst': '$libDir/libxml2.so.16'},
-      {'src': '$sharedPath/libicuuc.so', 'dst': '$libDir/libicuuc.so.78'},
-      {'src': '$sharedPath/libicudata.so', 'dst': '$libDir/libicudata.so.78'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/bash'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/sh'},
       {'src': '$sharedPath/libqjs.so', 'dst': '$binDir/qjs'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-https'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-http'},
-      {'src': '$sharedPath/libccls.so', 'dst': '$binDir/ccls'},
-      {'src': '$sharedPath/libless.so', 'dst': '$binDir/less', 'env': {'LD_LIBRARY_PATH' : libDir}},
-      {'src': '$sharedPath/libless.so', 'dst': '$binDir/pager', 'env': {'LD_LIBRARY_PATH' : libDir}},
-      ...loaderTools.map((tool) => loader(tool, env: {'ROXUM_SHARED_PATH': sharedPath})),
-      ...javaTools.map((tool) => loader(tool, env: {'ROXUM_SHARED_PATH': sharedPath})),
-      {'src': '$binDir/clang', 'dst': '$binDir/aarch64-linux-android-clang'},
-      {'src': '$binDir/clang++', 'dst': '$binDir/aarch64-linux-android-clang++'},
     ];
 
     final totalLinks = symlinks.length;
@@ -183,7 +115,8 @@ class _StartScreenState extends State<StartScreen> {
           if (target == src) {
             needsCreation = false;
           }
-        } catch (_) {
+        } catch (e) {
+          debugPrint("Error: $e");
         }
       }
       
@@ -199,10 +132,6 @@ class _StartScreenState extends State<StartScreen> {
         progress = completedLinks / totalLinks;
       });
     }
-
-    await _refreshRustGoRuntimeSymlinks(sharedPath);
-    await _refreshDartRuntimeSymlinks(sharedPath);
-    await _refreshZigRuntimeSymlinks(sharedPath);
 
     if (!File('$certDir/cacert.pem').existsSync()) {
       Directory(certDir).createSync(recursive: true);
@@ -265,105 +194,6 @@ class _StartScreenState extends State<StartScreen> {
         ));
       }
     });
-  }
-
-  Future<void> _refreshZigRuntimeSymlinks(String sharedPath) async {
-    final zigBinDir = Directory('$runtimesDir/dart/bin');
-    if (!await zigBinDir.exists()) {
-      return;
-    }
-    await _ensureSymlink(
-      linkPath: '$binDir/zig',
-      targetPath: '$sharedPath/libzig.so',
-    );
-  }
-
-  Future<void> _refreshDartRuntimeSymlinks(String sharedPath) async {
-    final dartBinDir = Directory('$runtimesDir/dart/bin');
-    if (!await dartBinDir.exists()) {
-      return;
-    }
-
-    await _ensureSymlink(
-      linkPath: '${dartBinDir.path}/dart',
-      targetPath: '$sharedPath/libdart.so',
-    );
-
-    await _ensureSymlink(
-      linkPath: '${dartBinDir.path}/dartvm',
-      targetPath: '$sharedPath/libdartvm.so',
-    );
-
-    final aotIntermediate = '${dartBinDir.path}/libdart.so';
-    await _ensureSymlink(
-      linkPath: aotIntermediate,
-      targetPath: '$sharedPath/libdartaotruntime.so',
-    );
-
-    await _ensureSymlink(
-      linkPath: '${dartBinDir.path}/dartaotruntime',
-      targetPath: aotIntermediate,
-    );
-  }
-
-  Future<void> _refreshRustGoRuntimeSymlinks(String sharedPath) async {
-    final rustRuntimeDir = Directory('$runtimesDir/rust');
-    if (await rustRuntimeDir.exists()) {
-      await _ensureSymlink(
-        linkPath: '$binDir/rustc',
-        targetPath: '$sharedPath/librustc.so',
-      );
-
-      await _ensureSymlink(
-        linkPath: '$binDir/cargo',
-        targetPath: '$sharedPath/libcargo.so',
-      );
-    }
-
-    final goRuntimeDir = Directory('$runtimesDir/go');
-    if (await goRuntimeDir.exists()) {
-      await _ensureSymlink(
-        linkPath: '$binDir/go',
-        targetPath: '$sharedPath/libgo.so',
-      );
-
-      await _ensureSymlink(
-        linkPath: '$binDir/gofmt',
-        targetPath: '$sharedPath/libgofmt.so',
-      );
-
-      final goToolDir = Directory('$runtimesDir/go/pkg/tool/android_arm64');
-      if (await goToolDir.exists()) {
-        for (final tool in goToolBinaries) {
-          await _ensureSymlink(
-            linkPath: '${goToolDir.path}/$tool',
-            targetPath: '$sharedPath/lib$tool.so',
-          );
-        }
-      }
-    }
-  }
-
-  Future<void> _ensureSymlink({
-    required String linkPath,
-    required String targetPath,
-  }) async {
-    try {
-      final existingType = await FileSystemEntity.type(
-        linkPath,
-        followLinks: false,
-      );
-
-      if (existingType == FileSystemEntityType.file) {
-        await File(linkPath).delete();
-      } else if (existingType == FileSystemEntityType.link) {
-        await Link(linkPath).delete();
-      } else if (existingType == FileSystemEntityType.directory) {
-        await Directory(linkPath).delete(recursive: true);
-      }
-
-      await Link(linkPath).create(targetPath, recursive: true);
-    } catch (_) {}
   }
 
   @override

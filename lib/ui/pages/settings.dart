@@ -581,7 +581,7 @@ int main() {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Click the button below to open GitHub and aste the code when prompted.',
+                    'Click the button below to open GitHub and paste the code when prompted.',
                     style: TextStyle(
                       fontSize: 12,
                       color: textColor.withValues(alpha: 0.8),

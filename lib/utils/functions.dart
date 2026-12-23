@@ -1943,14 +1943,6 @@ void runCodeInTermux(BuildContext context, String command, String rootDir, int? 
   }
 }
 
-String _resolveLspServerPath(String serverPath) {
-  final normalized = serverPath
-      .replaceAll('\$extensionDir', extensionDir)
-      .replaceAll('\${extensionDir}', extensionDir);
-  if (path.isAbsolute(normalized)) return normalized;
-  return path.join(extensionDir, normalized);
-}
-
 String lspLanguageIdForExtension({
   required String ext,
   required String fallbackLanguageName,
@@ -2050,42 +2042,41 @@ bool isLspServerAvailable({
     return true;
   }
 
-  String? serverFile;
+  // TODO
+  // if (['py', 'sh', 'bash', 'zsh'].contains(normalizedExt)) {
+  //   final matched = extensions.where(
+  //     (item) => item.fileExtension.contains(normalizedExt),
+  //   );
+  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
+  //     serverFile = matched.first.serverFile.first;
+  //   }
+  // } else if (normalizedExt == 'html') {
+  //   final matched = extensions.where(
+  //     (item) => item.fileExtension.any((ex) => ex == 'html'),
+  //   );
+  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
+  //     serverFile = matched.first.serverFile[0];
+  //   }
+  // } else if (normalizedExt == 'css') {
+  //   final matched = extensions.where(
+  //     (item) => item.fileExtension.any((ex) => ex == 'css'),
+  //   );
+  //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
+  //     serverFile = matched.first.serverFile[1];
+  //   }
+  // } else if (normalizedExt == 'json') {
+  //   final matched = extensions.where(
+  //     (item) => item.fileExtension.any((ex) => ex == 'json'),
+  //   );
+  //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
+  //     serverFile = matched.first.serverFile[2];
+  //   }
+  // }
 
-  if (['py', 'sh', 'bash', 'zsh'].contains(normalizedExt)) {
-    final matched = extensions.where(
-      (item) => item.fileExtension.contains(normalizedExt),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      serverFile = matched.first.serverFile.first;
-    }
-  } else if (normalizedExt == 'html') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'html'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      serverFile = matched.first.serverFile[0];
-    }
-  } else if (normalizedExt == 'css') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'css'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-      serverFile = matched.first.serverFile[1];
-    }
-  } else if (normalizedExt == 'json') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'json'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-      serverFile = matched.first.serverFile[2];
-    }
-  }
-
-  if (serverFile != null && serverFile.isNotEmpty) {
-    final resolved = _resolveLspServerPath(serverFile);
-    return File(resolved).existsSync();
-  }
+  // if (serverFile != null && serverFile.isNotEmpty) {
+  //   final resolved = _resolveLspServerPath(serverFile);
+  //   return File(resolved).existsSync();
+  // }
 
   return true;
 }
@@ -2112,43 +2103,44 @@ Future<LspConfig?> startLspServer({
       ? dartAotRuntimeExecutable
       : executable;
     List<String> resolveServerArgs(String ext, List<String> args) {
-      final normalizedExt = ext.toLowerCase();
+      // TODO
+      // final normalizedExt = ext.toLowerCase();
 
-      if (['sh', 'bash', 'zsh'].contains(normalizedExt)) {
-        final matched = extensions.where(
-          (item) => item.fileExtension.contains(normalizedExt),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-          return [matched.first.serverFile.first, ...args];
-        }
-      }
+      // if (['sh', 'bash', 'zsh'].contains(normalizedExt)) {
+      //   final matched = extensions.where(
+      //     (item) => item.fileExtension.contains(normalizedExt),
+      //   );
+      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
+      //     return [matched.first.serverFile.first, ...args];
+      //   }
+      // }
 
-      if (normalizedExt == 'html') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'html'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-          return [matched.first.serverFile[0], ...args];
-        }
-      }
+      // if (normalizedExt == 'html') {
+      //   final matched = extensions.where(
+      //     (item) => item.fileExtension.any((ex) => ex == 'html'),
+      //   );
+      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
+      //     return [matched.first.serverFile[0], ...args];
+      //   }
+      // }
 
-      if (normalizedExt == 'css') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'css'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-          return [matched.first.serverFile[1], ...args];
-        }
-      }
+      // if (normalizedExt == 'css') {
+      //   final matched = extensions.where(
+      //     (item) => item.fileExtension.any((ex) => ex == 'css'),
+      //   );
+      //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
+      //     return [matched.first.serverFile[1], ...args];
+      //   }
+      // }
 
-      if (normalizedExt == 'json') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'json'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-          return [matched.first.serverFile[2], ...args];
-        }
-      }
+      // if (normalizedExt == 'json') {
+      //   final matched = extensions.where(
+      //     (item) => item.fileExtension.any((ex) => ex == 'json'),
+      //   );
+      //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
+      //     return [matched.first.serverFile[2], ...args];
+      //   }
+      // }
 
       return args;
     }

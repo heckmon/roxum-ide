@@ -5,12 +5,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/ui/pages/editor_page.dart';
+import 'package:roxum/ui/pages/extension_marketplace.dart';
 import 'package:roxum/utils/proj_temps.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/constants.dart';
 import '../../utils/functions.dart';
 import '../../utils/themes.dart';
-import 'downloads.dart';
 import '../widgets/small_widgets.dart';
 
 class ProjectScreen extends StatefulWidget {
@@ -82,8 +82,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
 
   List<TemplateRequirement> _missingTemplateRequirements(CLITemplates template) {
     return template.requirements
-        .where((requirement) => !File(requirement.binaryPath).existsSync())
-        .toList();
+      .where((requirement) => !File(requirement.binaryPath).existsSync())
+      .toList();
   }
 
   Future<void> _showTemplatePrerequisiteDialog(
@@ -99,8 +99,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
       builder: (dialogContext) {
         return AlertDialog(
           backgroundColor: appTheme.isDark
-              ? const Color(0xff2b2b2b)
-              : const Color.fromARGB(255, 240, 240, 240),
+            ? const Color(0xff2b2b2b)
+            : const Color.fromARGB(255, 240, 240, 240),
           title: Text(
             l10n.runtimeSetupRequired,
             style: TextStyle(color: appTheme.selectScreenCardTextColor),
@@ -119,7 +119,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
                 Navigator.of(dialogContext).pop();
                 Navigator.of(context).push(
                   PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
+                    pageBuilder: (context, animation, secondaryAnimation) => const ExtensionMarketplace(),
                     transitionsBuilder: (context, animation, secondaryAnimation, child) {
                       return SizeTransition(sizeFactor: animation, child: child);
                     },

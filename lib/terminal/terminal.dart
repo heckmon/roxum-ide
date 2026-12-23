@@ -710,7 +710,9 @@ class _SetupTerminalState extends State<SetupTerminal> {
       }
 
       void pipe(Stream<Uint8List> stream) {
-        stream.listen((data) => rtController.write(data));
+        stream.listen((data) {
+          rtController.write(data);
+        });
       }
 
       pipe(session.stdout.cast<Uint8List>());
@@ -737,22 +739,18 @@ class _SetupTerminalState extends State<SetupTerminal> {
     final enVars = <String, String>{
       'HOME': homeDir,
       'PS1': ' \x1b[32m\\w \x1b[0m\$ ',
-      'PATH': '$binDir:$runtimesDir/node/bin:/bin:/usr/bin:/sbin:/usr/sbin',
+      'PATH': '$binDir:/bin:/usr/bin:/sbin:/usr/sbin',
       'PROMPT_DIRTRIM': '2',
       'ROXUM_SHARED_PATH': _sharedPath,
-      'LD_LIBRARY_PATH': '$_sharedPath:$libDir:$runtimesDir/clang',
+      'LD_LIBRARY_PATH': '$_sharedPath:$libDir',
       'LD_PRELOAD': '$_sharedPath/libc++_shared.so',
       'PREFIX': appDir,
       'TMPDIR': tempDir,
-      'JAVA_HOME': '$runtimesDir/java-21-openjdk',
       'GIT_EXEC_PATH': '$binDir/git-core',
       'GIT_SSL_CAINFO': '$certDir/cacert.pem',
       'CURL_CA_BUNDLE': '$certDir/cacert.pem',
       'SSL_CERT_FILE': '$certDir/cacert.pem',
       'ZIG_LIB_DIR': '$runtimesDir/zig/lib',
-      'RUSTFLAGS': '--sysroot $runtimesDir/rust',
-      'GOROOT': '$runtimesDir/go',
-      'CC': 'clang',
     };
 
     final process = Pty.start(

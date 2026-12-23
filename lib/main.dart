@@ -95,7 +95,6 @@ class _MainAppState extends State<MainApp> {
         BlocProvider(create: (_) => WebViewBloc()),
         BlocProvider(create: (_) => MenuSearchCubit()),
         BlocProvider(create: (_) => DownloadManagerCubit()),
-        BlocProvider(create: (_) => PackageCatalogCubit()),
         BlocProvider(create: (_) => GithubAuthCubit()),
         BlocProvider(create: (_) => ChatSessionBloc()..add(LoadChatSessions())),
         BlocProvider(create: (_) => CopilotBloc()),
