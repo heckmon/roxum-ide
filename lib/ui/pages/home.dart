@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -49,7 +48,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    Alpine.start();
+    Alpine.ensureStarted();
 
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -476,8 +475,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                           projectDir: currentlySelectedTerminalID == null ? homeDir : "$storageDir/media/com.roxum",
                                           sshId: !isTermux ? currentlySelectedTerminalID : null,
                                           termuxId: isTermux ? currentlySelectedTerminalID : null,
-                                          //TODO
-                                          isUml: !isTermux,
                                         ),
                                       transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                         return SizeTransition(

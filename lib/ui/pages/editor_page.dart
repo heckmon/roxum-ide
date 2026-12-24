@@ -2713,7 +2713,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   termuxId: termuxInfo?.id,
                                                   commandToExecuteInSSH: "$command ${filePath.path}",
                                                   isRun: true,
-                                                  isUml: termuxInfo?.id == null,
                                                 ),
                                                 transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                                   return SizeTransition(
@@ -2959,7 +2958,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                 args: ["-c", "$command ${filePath.path}"],
                                                 isRun: true,
                                                 //TODO
-                                                isUml: false,
                                               ),
                                               transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                                 return SizeTransition(
@@ -3137,7 +3135,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                               sshId: !isTermux ? currentlySelectedTerminalID : null,
                                               termuxId: isTermux ? currentlySelectedTerminalID : null,
                                               //TODO
-                                              isUml: !isTermux,
                                             ),
                                           transitionsBuilder:(context, animation, secondaryAnimation, child) {
                                             return SizeTransition(

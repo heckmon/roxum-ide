@@ -105,16 +105,7 @@ class _MainAppState extends State<MainApp> {
         BlocProvider(create: (_) => TermuxCubit(widget.termuxInfo)),
         BlocProvider(create: (_) => CurrentlySelectedTerminalCubit()),
         BlocProvider(create: (_) => SelectedRuntimeEnvironmentCubit()),
-        BlocProvider(create: (_) => TerminalSessionBloc(
-          initialFontSize: ((){
-            try {
-              final raw = context.read<ConfigCubit>().state.codeForgeConfig['terminalFontSize'];
-              if (raw is num) return raw.toDouble();
-              if (raw is String) return double.tryParse(raw) ?? 14.0;
-            } catch (_) {}
-            return 14.0;
-          })()
-        )),
+        BlocProvider(create: (_) => TerminalSessionBloc(initialFontSize: (jsonDecode(widget.codeForgeConfig)['terminalFontSize']) as double? ?? 12)),
         BlocProvider(create: (context) => AIBloc(
           jsonDecode(widget.aiConfig),
           jsonDecode(widget.codeForgeConfig)['isAIEnabled'] as bool,

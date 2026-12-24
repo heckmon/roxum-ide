@@ -31,19 +31,6 @@ class ExtensionManager {
   });
 
   Future<void> start() async {
-    messengerKey.currentState?.showSnackBar(
-      SnackBar(
-        behavior: .floating,
-        shape: RoundedRectangleBorder(borderRadius: .circular(5)),
-        content: Row(
-          spacing: 5,
-          children: [
-            Icon(Icons.info_outline, color: Colors.blue, size: 16.5),
-            const Text("Starting extension server..."),
-          ],
-        )
-      )
-    );
     if(_process != null) {
       messengerKey.currentState?.showSnackBar(
         SnackBar(

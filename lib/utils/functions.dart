@@ -650,11 +650,6 @@ Future<ProcessResult> gitCommit(
   return result;
 }
 
-/// Returns the commits of the checked-out branch, newest first.
-///
-/// Returns an empty list when HEAD is unborn. Throws if `git log` fails for a
-/// repository with a valid HEAD, so callers do not silently show an empty
-/// history.
 Future<List<CommitNode>> getGraph(String workspacePath) async {
   final sharedPath = await NativeChannel.getLibraryPath();
   return readCommitGraph(
@@ -664,10 +659,6 @@ Future<List<CommitNode>> getGraph(String workspacePath) async {
   );
 }
 
-/// Runs the graph queries and parses the result.
-///
-/// Exposed for tests so the command wiring can run against a real temporary
-/// repository without the app's native channel.
 @visibleForTesting
 Future<List<CommitNode>> readCommitGraph({
   required String workspacePath,
@@ -711,7 +702,6 @@ Future<List<CommitNode>> readCommitGraph({
   final onBranch = refResult.exitCode == 0;
 
   if (headHash == null || headHash.isEmpty) {
-    // An unborn branch has a symbolic HEAD but no commits yet.
     if (onBranch) return const [];
     throw GitGraphException(
       'git HEAD lookup failed: ${headResult.stderr.toString().trim()}',
@@ -722,15 +712,11 @@ Future<List<CommitNode>> readCommitGraph({
     gitExecutable,
     [
       "log",
-      // The checked-out branch and its configured upstream. Other branches,
-      // tags and backup refs are deliberately excluded.
       "HEAD",
       if (upstreamHash != null &&
           upstreamHash.isNotEmpty &&
           upstreamHash != headHash)
         upstreamHash,
-      // Children must always be listed before their parents, otherwise the
-      // lane algorithm cannot connect them (it draws top to bottom).
       "--topo-order",
       "--pretty=format:%H%x01%P%x01%an%x01%s",
     ],
@@ -1763,7 +1749,7 @@ Future<String> getCodeForgeConfig() async {
     "theme": "vs2015",
     "terminalTheme": "classic-green",
     "fontFamily": "jetBrainsMono",
-    "terminalFontSize": 14.0,
+    "terminalFontSize": 12.0,
     "editorFontSize": 15.0,
     "isAIEnabled": true,
     "manualCompletion": true,
@@ -1905,7 +1891,6 @@ void runCode(BuildContext context, String command, String rootDir) {
           args: ["-c", command],
           isRun: true,
           //TODO
-          isUml: false,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -1929,7 +1914,6 @@ void runCodeInTermux(BuildContext context, String command, String rootDir, int? 
           termuxId: id,
           commandToExecuteInSSH: command,
           isRun: true,
-          isUml: false,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
