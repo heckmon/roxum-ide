@@ -2973,8 +2973,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       ? editorState.activeEditors.isNotEmpty && path.extension(
                                         editorState.activeEditors.firstWhere((item) => item.isActive).file.path
                                       ) == ".md"
-                                        ? Icon(Icons.preview_outlined, size: 30)
-                                        : Icon(Icons.play_arrow)
+                                        ? Icon(Icons.preview_outlined, size: 35)
+                                        : Icon(Icons.play_arrow, size: 35)
                                       : Stack(
                                         children: [
                                           Icon(Icons.play_arrow),
@@ -3134,7 +3134,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                               projectDir: widget.rootDir,
                                               sshId: !isTermux ? currentlySelectedTerminalID : null,
                                               termuxId: isTermux ? currentlySelectedTerminalID : null,
-                                              //TODO
+                                              nativeBash: currentlySelectedTerminalID == null && selectedTerminalState.isBash,
                                             ),
                                           transitionsBuilder:(context, animation, secondaryAnimation, child) {
                                             return SizeTransition(
@@ -3146,7 +3146,47 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       );
                                     },
                                     child: currentlySelectedTerminalID == null
-                                      ? Icon(Icons.terminal)
+                                      ? selectedTerminalState.isBash
+                                      ? Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            FaIcon(
+                                              FontAwesomeIcons.terminal,
+                                              color: appTheme.selectScreenCardTextColor,
+                                              size: 28,
+                                            ),
+                                            Positioned(
+                                              bottom: 1,
+                                              right: -1.2,
+                                              child: Icon(
+                                                Icons.android,
+                                                size: 19.8,
+                                                color: Colors.green
+                                              ),
+                                            ),
+                                          ],
+                                        ) : Padding(
+                                          padding: const EdgeInsets.only(right: 2.5),
+                                          child: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            FaIcon(
+                                              FontAwesomeIcons.terminal,
+                                              color: appTheme.selectScreenCardTextColor,
+                                              size: 28,
+                                            ),
+                                            Positioned(
+                                              bottom: 5,
+                                              right: 0,
+                                              child: SvgPicture.asset(
+                                                "assets/icons/tux.svg",
+                                                height: 20,
+                                                width: 20
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                        )
                                       : isTermux
                                         ? SvgPicture.asset(
                                           "assets/icons/Termux.svg",
@@ -3158,20 +3198,20 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           children: [
                                             Icon(
                                               Icons.cloud,
-                                              size: 32,
+                                              size: 34,
                                             ),
                                             Positioned(
                                               bottom: 2,
                                               child: Icon(
                                                 Icons.terminal,
-                                                size: 22,
+                                                size: 23,
                                                 color: appTheme.appBarTheme.backgroundColor
                                               ),
                                             ),
                                           ],
                                         )
                                   ),
-                                  if(sshServerList.isNotEmpty || (termuxInfo != null && termuxInfo!.isConnected)) MenuAnchor(
+                                  MenuAnchor(
                                     style: MenuStyle(
                                       backgroundColor: WidgetStatePropertyAll(appTheme.selectScreenCardsBg),
                                       shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: .circular(6)))
@@ -3182,12 +3222,37 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                     },
                                     menuChildren: [
                                       MenuItemButton(
-                                        onPressed: () => cubitState.updateId(null, false),
-                                        leadingIcon: Icon(
-                                          Icons.terminal,
-                                          color: appTheme.selectScreenCardTextColor
+                                        onPressed: () => cubitState.updateId(null, false, false),
+                                        leadingIcon: SvgPicture.asset(
+                                          "assets/icons/tux.svg",
+                                          height: 22,
+                                          width: 22
                                         ),
-                                        trailingIcon: currentlySelectedTerminalID == null ? Icon(
+                                        trailingIcon: currentlySelectedTerminalID == null && !selectedTerminalState.isBash ? Icon(
+                                            Icons.check_circle,
+                                            color: Colors.green,
+                                            size: 16
+                                          )
+                                          : null,
+                                        child: Text(
+                                          "Alpine terminal",
+                                          style: TextStyle(
+                                            color: appTheme.selectScreenCardTextColor
+                                          )
+                                        ),
+                                      ),
+                                      MenuItemButton(
+                                        onPressed: () => cubitState.updateId(null, false, true),
+                                        leadingIcon: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.android,
+                                              color: Colors.green,
+                                            ),
+                                          ],
+                                        ),
+                                        trailingIcon: currentlySelectedTerminalID == null && selectedTerminalState.isBash? Icon(
                                             Icons.check_circle,
                                             color: Colors.green,
                                             size: 16
@@ -3202,7 +3267,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       ),
                                       ...sshServerList.map((server) {
                                         return MenuItemButton(
-                                          onPressed: () => cubitState.updateId(server.id, false),
+                                          onPressed: () => cubitState.updateId(server.id, false, false),
                                           leadingIcon: Padding(
                                             padding: const EdgeInsets.only(left: 3),
                                             child: FaIcon(
@@ -3229,7 +3294,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                               
                                       if(termuxInfo != null && termuxInfo!.isConnected)
                                       MenuItemButton(
-                                        onPressed: () => cubitState.updateId(termuxInfo!.id, true),
+                                        onPressed: () => cubitState.updateId(termuxInfo!.id, true, false),
                                         leadingIcon: SvgPicture.asset(
                                           "assets/icons/Termux.svg",
                                           height: 20,

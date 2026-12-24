@@ -629,11 +629,14 @@ class TermuxState {
 
 class SelectedTerminalState {
   final int? currentlySelectedID;
-  final bool isTermux;
+  final bool isTermux, isBash;
 
   const SelectedTerminalState(
     this.currentlySelectedID,
-    {this.isTermux = false}
+    {
+      this.isTermux = false,
+      this.isBash = false
+    }
   );
 }
 

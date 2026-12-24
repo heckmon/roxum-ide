@@ -1369,8 +1369,8 @@ class TermuxCubit extends Cubit<TermuxState> {
 class CurrentlySelectedTerminalCubit extends Cubit<SelectedTerminalState>{
   CurrentlySelectedTerminalCubit() : super(SelectedTerminalState(null));
 
-  void updateId(int? id, bool isTermux){
-    emit(SelectedTerminalState(id, isTermux: isTermux));
+  void updateId(int? id, bool isTermux, bool isBash){
+    emit(SelectedTerminalState(id, isTermux: isTermux, isBash: isBash));
   }
 }
 

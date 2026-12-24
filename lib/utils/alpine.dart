@@ -121,7 +121,7 @@ class Alpine {
         '--addr',  '10.0.2.100',
         '--mask',  '24',
         '--gw',    '10.0.2.2',
-        '--dns',   '10.0.2.3',
+        '--dns',   '8.8.8.8',
         '--',
         '$sharedPath/liblinux.so',
         'mem=512M',

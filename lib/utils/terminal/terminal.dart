@@ -396,7 +396,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
   bool _matchesBackend(TerminalSessionMeta m) {
     if (widget.termuxId != null) return m.isTermux && m.sshId == widget.termuxId;
     if (widget.sshId != null) return !m.isTermux && m.sshId == widget.sshId;
-    return m.sshId == null && !m.isTermux;
+    return m.sshId == null && !m.isTermux && m.isBash == widget.nativeBash;
   }
 
   @override
@@ -812,6 +812,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
           UpdateTerminalSessionStatus(id: runtime.sessionId, isRunning: false),
         );
       });
+      return;
     }
 
     await _startUmlShell(runtime); 
