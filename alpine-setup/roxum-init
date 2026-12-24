@@ -1,11 +1,27 @@
 #!/bin/sh
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+
+echo "roxum-init: start" > /dev/kmsg
+
 mount -t proc proc /proc
-mount -t sysfs sysfs /sys
+mount -t sysfs sysfs /sys 2>/dev/null
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 mkdir -p /dev/pts /tmp
-mount -t devpts devpts /dev/pts
+mount -t devpts devpts /dev/pts 2>/dev/null
 [ -e /dev/ptmx ] || ln -s pts/ptmx /dev/ptmx
-mount -t tmpfs tmpfs /tmp
+mount -t tmpfs tmpfs /tmp 2>/dev/null
+
+if ip link show vec0 >/dev/null 2>&1; then
+    ip link set lo up
+    ip link set vec0 up
+    ip addr add 10.0.2.100/24 dev vec0
+    ip route add default via 10.0.2.2 dev vec0
+    echo "nameserver 10.0.2.3" > /etc/resolv.conf
+    echo "roxum-init: network up" > /dev/kmsg
+else
+    echo "roxum-init: no vec0 device" > /dev/kmsg
+fi
 
 resize2fs /dev/ubda >/dev/null 2>&1
 

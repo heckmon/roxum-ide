@@ -104,10 +104,10 @@ class _StartScreenState extends State<StartScreen> {
     final totalLinks = symlinks.length;
     int completedLinks = 0;
 
-    final alpine = Directory(alpineRoot);
+    final alpineFile = File("$alpineRoot/alpine.ext4");
     //TODO
     if(/* !await alpine.exists() */ true) {
-      await alpine.create(recursive: true);
+      await alpineFile.create(recursive: true);
       final fileSystem = await rootBundle.load('assets/alpine/alpine.ext4.zip');
       final bytes = fileSystem.buffer.asUint8List(
         fileSystem.offsetInBytes,

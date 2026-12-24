@@ -15,7 +15,6 @@ const _tData = 0x44;
 const _tResize = 0x52;
 const _tClose = 0x58;
 const _tPoweroff = 0x50;
-
 const _initialDiskBytes = 1 << 30;
 const _diskWarnRatio = 0.15;
 const _diskWarnBytes = 256 << 20;
@@ -37,16 +36,14 @@ class AlpineSession {
 }
 
 class Alpine {
+  static final _sessions = <int, StreamController<Uint8List>>{};
+  static final _rx = BytesBuilder(copy: false);
+  static final _diskLow = StreamController<DiskUsage>.broadcast();
   static Process? _process;
   static Future<Process>? _pending;
   static Timer? _diskTimer;
 
-  static final _sessions = <int, StreamController<Uint8List>>{};
-  static final _rx = BytesBuilder(copy: false);
-
-  static final _diskLow = StreamController<DiskUsage>.broadcast();
   static Stream<DiskUsage> get diskLow => _diskLow.stream;
-
   static bool get isRunning => _process != null;
 
   static Future<Process> ensureStarted() {
@@ -55,7 +52,10 @@ class Alpine {
     return _pending ??= _start().whenComplete(() => _pending = null);
   }
 
-  static Future<AlpineSession> openSession({int cols = 80, int rows = 24}) async {
+  static Future<AlpineSession> openSession({
+    int cols = 80,
+    int rows = 24,
+  }) async {
     await ensureStarted();
     final sid = _freeSid();
     final ctrl = StreamController<Uint8List>();
@@ -64,7 +64,9 @@ class Alpine {
     return AlpineSession._(sid, ctrl.stream);
   }
 
-  static Future<void> shutdown({Duration grace = const Duration(seconds: 20)}) async {
+  static Future<void> shutdown({
+    Duration grace = const Duration(seconds: 20),
+  }) async {
     final p = _process;
     if (p == null) return;
     _closeAllSessions();
@@ -75,6 +77,7 @@ class Alpine {
       p.kill(ProcessSignal.sigkill);
       await p.exitCode;
     }
+    await _killLeftoverNetwork();
   }
 
   static Future<void> expandDisk(int addBytes) async {
@@ -100,26 +103,40 @@ class Alpine {
     final running = _process;
     if (running != null) return running;
 
-    await _killLeftoverUml();
+    await _killLeftoverNetwork();
+
     final sharedPath = await NativeChannel.getLibraryPath();
+    final umnetPath  = '$sharedPath/libumnet.so';
 
     final img = File('$alpineRoot/alpine.ext4');
     final size = await img.length();
-    if (size < _initialDiskBytes) await _extendImage(_initialDiskBytes - size);
+    if (size < _initialDiskBytes) {
+      await _extendImage(_initialDiskBytes - size);
+    }
 
-    final process = await Process.start('$sharedPath/liblinux.so', [
-      'mem=512M',
-      'ubd0=$alpineRoot/alpine.ext4',
-      'root=/dev/ubda',
-      'rw',
-      'init=/sbin/roxum-init',
-      'con=null',
-      'con0=fd:0,fd:1',
-      'seccomp=on',
-      'stub_exe=$sharedPath/libstub_exe.so',
-      'loglevel=1',
-      'quiet',
-    ]);
+    final process = await Process.start(
+      umnetPath,
+      [
+        '--passt', '$sharedPath/libpasst-bionic.so',
+        '--addr',  '10.0.2.100',
+        '--mask',  '24',
+        '--gw',    '10.0.2.2',
+        '--dns',   '10.0.2.3',
+        '--',
+        '$sharedPath/liblinux.so',
+        'mem=512M',
+        'ubd0=$alpineRoot/alpine.ext4',
+        'root=/dev/ubda',
+        'rw',
+        'init=/sbin/roxum-init',
+        'con=null',
+        'con0=fd:0,fd:1',
+        'seccomp=on',
+        'stub_exe=$sharedPath/libstub_exe.so',
+        'panic=-1',
+      ],
+    );
+
     _process = process;
 
     process.stdout.listen(
@@ -136,9 +153,13 @@ class Alpine {
       _closeAllSessions();
       _diskTimer?.cancel();
       _diskTimer = null;
+      unawaited(_killLeftoverNetwork());
     });
 
-    _diskTimer = Timer.periodic(const Duration(seconds: 60), (_) => _checkDisk());
+    _diskTimer = Timer.periodic(
+      const Duration(seconds: 60),
+      (_) => _checkDisk(),
+    );
     return process;
   }
 
@@ -147,12 +168,17 @@ class Alpine {
     final b = _rx.takeBytes();
     var off = 0;
     while (b.length - off >= 5) {
-      if (b[off] != _magic) { off++; continue; }
+      if (b[off] != _magic) {
+        off++;
+        continue;
+      }
       final len = (b[off + 3] << 8) | b[off + 4];
       if (b.length - off < 5 + len) break;
       final type = b[off + 1];
       final sid = b[off + 2];
-      final payload = Uint8List.fromList(b.sublist(off + 5, off + 5 + len));
+      final payload = Uint8List.fromList(
+        b.sublist(off + 5, off + 5 + len),
+      );
       _dispatch(type, sid, payload);
       off += 5 + len;
     }
@@ -230,11 +256,18 @@ class Alpine {
     }
   }
 
-  static Future<void> _killLeftoverUml() async {
+  static Future<void> _killLeftoverNetwork() async {
     try {
-      await Process.run('pkill', ['-9', '-f', 'liblinux.so']);
+      await Process.run('sh', [
+        '-c',
+        'pkill -9 -f liblinux.so 2>/dev/null; '
+        'pkill -9 -f libumnet.so 2>/dev/null; '
+        'pkill -9 -f libpasst_bionic.so 2>/dev/null; '
+        'pkill -9 -f passt-bionic 2>/dev/null; '
+        'true',
+      ]);
     } catch (_) {}
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(milliseconds: 300));
   }
 }
 
