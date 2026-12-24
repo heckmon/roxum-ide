@@ -20,7 +20,7 @@ import 'package:vector_math/vector_math_64.dart' hide Colors;
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/repo_bloc/repo_bloc.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
-import '../../terminal/terminal.dart';
+import '../../utils/terminal/terminal.dart';
 import '../../utils/constants.dart';
 import '../../utils/languages.dart';
 import '../../utils/functions.dart';
@@ -2713,6 +2713,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   termuxId: termuxInfo?.id,
                                                   commandToExecuteInSSH: "$command ${filePath.path}",
                                                   isRun: true,
+                                                  isUml: termuxInfo?.id == null,
                                                 ),
                                                 transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                                   return SizeTransition(
@@ -2957,6 +2958,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                 projectDir: widget.rootDir,
                                                 args: ["-c", "$command ${filePath.path}"],
                                                 isRun: true,
+                                                //TODO
+                                                isUml: false,
                                               ),
                                               transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                                 return SizeTransition(
@@ -3133,6 +3136,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                               projectDir: widget.rootDir,
                                               sshId: !isTermux ? currentlySelectedTerminalID : null,
                                               termuxId: isTermux ? currentlySelectedTerminalID : null,
+                                              //TODO
+                                              isUml: !isTermux,
                                             ),
                                           transitionsBuilder:(context, animation, secondaryAnimation, child) {
                                             return SizeTransition(

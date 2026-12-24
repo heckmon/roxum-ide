@@ -6,7 +6,7 @@ import 'package:flutter_svg/svg.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 
 import '../bloc/ui_bloc/ui_bloc.dart';
-import '../terminal/terminal.dart';
+import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 
 sealed class ProjectTemplates {

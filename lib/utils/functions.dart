@@ -12,16 +12,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_archive/flutter_archive.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
-import 'package:percent_indicator/percent_indicator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
-import '../terminal/terminal.dart';
+import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
 
@@ -1906,6 +1904,8 @@ void runCode(BuildContext context, String command, String rootDir) {
           projectDir: rootDir,
           args: ["-c", command],
           isRun: true,
+          //TODO
+          isUml: false,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -1929,6 +1929,7 @@ void runCodeInTermux(BuildContext context, String command, String rootDir, int? 
           termuxId: id,
           commandToExecuteInSSH: command,
           isRun: true,
+          isUml: false,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -2237,97 +2238,6 @@ Future<LspConfig?> startLspServer({
     debugPrint('LSP Initialization failed: $e');
   }
   return null;
-}
-
-class Extractor {
-  static Future<void> extractZip(
-    BuildContext context,
-    String inputPath,
-    String outputDir, {
-    String? archiveName,
-  }) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final progressNotifier = ValueNotifier<double>(0.0);
-
-    final snackbar = SnackBar(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(days: 1),
-      content: ValueListenableBuilder<double>(
-        valueListenable: progressNotifier,
-        builder: (context, value, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Extracting${archiveName == null ? "" : " "}${archiveName ?? "..."}',
-              style: const TextStyle(color: Colors.white),
-            ),
-            const SizedBox(height: 6),
-            LinearPercentIndicator(
-              percent: value.clamp(0.0, 1.0),
-              progressColor: Colors.greenAccent,
-              backgroundColor: Colors.white24,
-              barRadius: const Radius.circular(20),
-              lineHeight: 8,
-              trailing: Padding(
-                padding: const EdgeInsets.only(left: 10),
-                child: Text(
-                  "${(value * 100).toStringAsFixed(1)}%",
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-          ],
-        ),
-      ),
-    );
-
-    messenger.showSnackBar(snackbar);
-
-    try {
-      await ZipFile.extractToDirectory(
-        zipFile: File(inputPath),
-        destinationDir: Directory(outputDir),
-        onExtracting: (entry, rawProgress) {
-          progressNotifier.value = rawProgress / 100.0;
-          return ZipFileOperation.includeItem;
-        },
-      );
-
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('🎉 Extraction complete!')),
-      );
-    } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('❌ Extraction failed')),
-      );
-      debugPrint('Extraction error: $e');
-    }
-  }
-
-  static Future<void> extractZipBackground(
-    String inputPath,
-    String outputDir, {
-    String? archiveName,
-    Function(double)? onProgress,
-  }) async {
-    try {
-      await ZipFile.extractToDirectory(
-        zipFile: File(inputPath),
-        destinationDir: Directory(outputDir),
-        onExtracting: (entry, rawProgress) {
-          onProgress?.call(rawProgress);
-          return ZipFileOperation.includeItem;
-        },
-      );
-    } catch (e) {
-      debugPrint('Extraction error for $archiveName: $e');
-    }
-  }
 }
 
 class NativeChannel {

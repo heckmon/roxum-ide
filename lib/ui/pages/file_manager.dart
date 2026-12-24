@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_archive/flutter_archive.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:path/path.dart' as path;
@@ -407,12 +406,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
         if (await tempZip.exists()) {
           await tempZip.delete();
         }
-        await ZipFile.createFromDirectory(
-          sourceDir: Directory(entity.path),
-          zipFile: tempZip,
-          includeBaseDirectory: true,
-          recurseSubDirs: true,
-        );
+        
         final savePath = await selectDir(
           dialogeTitle: l10n.exportFolder,
           fileName: path.basename(tempZip.path),

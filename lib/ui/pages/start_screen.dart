@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
@@ -88,7 +89,7 @@ class _StartScreenState extends State<StartScreen> {
     await ensureCopilotSignedPrefInitialized();
     if (context.mounted) context.read<CopilotBloc>().add(CopilotAutoInit());
 
-    final String sharedPath = await NativeChannel.getLibraryPath();
+    final sharedPath = await NativeChannel.getLibraryPath();
 
     final symlinks = [
       {'src': '$sharedPath/libreadline.so', 'dst': '$libDir/libreadline.so.8'},
@@ -102,6 +103,20 @@ class _StartScreenState extends State<StartScreen> {
 
     final totalLinks = symlinks.length;
     int completedLinks = 0;
+
+    final alpine = Directory(alpineRoot);
+    //TODO
+    if(/* !await alpine.exists() */ true) {
+      await alpine.create(recursive: true);
+      final fileSystem = await rootBundle.load('assets/alpine/alpine.ext4.zip');
+      final bytes = fileSystem.buffer.asUint8List(
+        fileSystem.offsetInBytes,
+        fileSystem.lengthInBytes,
+      );
+      final outFile = File("$alpineRoot/alpine.ext4");
+      final archive = ZipDecoder().decodeBytes(bytes);
+      await outFile.writeAsBytes(archive.first.content);
+    }
 
     for (final link in symlinks) {
       final dst = link['dst'] as String;
@@ -144,13 +159,24 @@ class _StartScreenState extends State<StartScreen> {
       await extSvrDir.create(recursive: true);
     }
 
-    final eventJs = await rootBundle.load('assets/extension/event.js');
-    final extHostJs = await rootBundle.load('assets/extension/extension_host.js');
-    final roxApiJs = await rootBundle.load('assets/extension/roxum_api.js');
+    final extEvent = File('$extServerDir/event.js');
+    final extHost = File('$extServerDir/extension_host.js');
+    final extApi = File('$extServerDir/roxum_api.js');
 
-    File('$extServerDir/event.js').writeAsBytesSync(eventJs.buffer.asUint8List());
-    File('$extServerDir/extension_host.js').writeAsBytesSync(extHostJs.buffer.asUint8List());
-    File('$extServerDir/roxum_api.js').writeAsBytesSync(roxApiJs.buffer.asUint8List());
+    if (!await extEvent.exists()) {
+      final eventJs = await rootBundle.load('assets/extension/event.js');
+      await extEvent.writeAsBytes(eventJs.buffer.asUint8List());
+    }
+
+    if (!await extHost.exists()) {
+      final extHostJs = await rootBundle.load('assets/extension/extension_host.js');
+      await extHost.writeAsBytes(extHostJs.buffer.asUint8List());
+    }
+
+    if (!await extApi.exists()) {
+      final roxApiJs = await rootBundle.load('assets/extension/roxum_api.js');
+      await extApi.writeAsBytes(roxApiJs.buffer.asUint8List());
+    }
 
     //----------------text-ext-----------------
     final testJs = await rootBundle.load('assets/extension/test/extension.js');

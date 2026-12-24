@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import '../utils/constants.dart';
-import '../utils/copilot_auth.dart';
-import 'agentic_tools.dart';
+import '../constants.dart';
+import 'copilot_auth.dart';
+import '../agentic_tools.dart';
 
 class CopilotAuthContext {
   final String authToken;

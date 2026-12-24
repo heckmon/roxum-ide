@@ -12,7 +12,7 @@ import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/ui/widgets/git_commit_graph.dart';
 import 'package:roxum/utils/ai.dart';
 import 'package:roxum/utils/constants.dart';
-import 'package:roxum/utils/copilot_chat.dart';
+import 'package:roxum/utils/copilot/copilot_chat.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/themes.dart';
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';

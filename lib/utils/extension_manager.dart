@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:code_forge/code_forge/controller.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_archive/flutter_archive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/utils/constants.dart';
@@ -34,6 +33,7 @@ class ExtensionManager {
   Future<void> start() async {
     messengerKey.currentState?.showSnackBar(
       SnackBar(
+        behavior: .floating,
         shape: RoundedRectangleBorder(borderRadius: .circular(5)),
         content: Row(
           spacing: 5,
@@ -535,17 +535,6 @@ class ExtensionManager {
 
       default:
         throw UnsupportedError('Unknown editor method: $name');
-    }
-  }
-
-  static Future<void> extractExtension(File zipFile) async{
-    try {
-      ZipFile.extractToDirectory(
-        zipFile: zipFile,
-        destinationDir: Directory(extensionDir)
-      );
-    } catch (e) {
-      debugPrint(e.toString());
     }
   }
 

@@ -12,7 +12,7 @@ import 'ui/pages/start_screen.dart';
 import 'ui/widgets/system_edge_gesture_guard.dart';
 import 'utils/functions.dart';
 import 'utils/themes.dart';
-import 'terminal/terminal.dart';
+import 'utils/terminal/terminal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

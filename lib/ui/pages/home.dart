@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,6 +8,7 @@ import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/ui/pages/extension_marketplace.dart';
+import 'package:roxum/utils/alpine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
@@ -19,10 +21,10 @@ import 'editor_page.dart';
 import 'menu_screen.dart';
 import 'project_screen.dart';
 import 'settings.dart';
-import '../../bloc/ui_bloc/ui_bloc.dart';
-import '../../terminal/terminal.dart';
 import 'contribute.dart';
 import 'github_page.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/terminal/terminal.dart';
 import '../../utils/constants.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
@@ -47,6 +49,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    Alpine.start();
+
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openPendingSharedFile();
@@ -472,6 +476,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                           projectDir: currentlySelectedTerminalID == null ? homeDir : "$storageDir/media/com.roxum",
                                           sshId: !isTermux ? currentlySelectedTerminalID : null,
                                           termuxId: isTermux ? currentlySelectedTerminalID : null,
+                                          //TODO
+                                          isUml: !isTermux,
                                         ),
                                       transitionsBuilder:(context, animation, secondaryAnimation, child,) {
                                         return SizeTransition(

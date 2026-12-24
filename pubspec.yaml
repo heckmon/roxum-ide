@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   android_intent_plus: ^6.0.0
+  archive: ^4.8.0
   bloc: ^9.2.3
   code_forge: ^12.4.1
   cryptography: ^2.9.0
@@ -17,7 +18,6 @@ dependencies:
   file_picker: ^13.6.3
   flterm: ^0.0.6
   flutter: { sdk: flutter }
-  flutter_archive: ^6.3.4
   flutter_bloc: ^9.1.4
   flutter_colorpicker: ^1.1.0
   flutter_json: ^0.2.0
@@ -58,6 +58,7 @@ flutter:
     - assets/webview/
     - assets/fonts/
     - assets/certificates/
+    - assets/alpine/
     - assets/extension/
     - assets/extension/test/
 

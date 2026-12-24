@@ -13,10 +13,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../bloc/ui_bloc/ui_bloc.dart';
-import '../utils/constants.dart';
-import '../utils/functions.dart';
-import '../utils/themes.dart';
+
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/alpine.dart';
+import '../constants.dart';
+import '../functions.dart';
+import '../themes.dart';
 
 class EmbeddedTerminal extends StatelessWidget {
   final String projectDir;
@@ -40,6 +42,7 @@ class EmbeddedTerminal extends StatelessWidget {
       useScaffold: false,
       showKeyboardMenu: showKeyboardMenu,
       readOnly: readOnly,
+      isUml: false,
     );
   }
 }
@@ -48,7 +51,7 @@ class EmbeddedTerminal extends StatelessWidget {
 class TerminalSessionMeta {
   final String id, title, dir;
   final DateTime createdAt;
-  final bool isRunning, isTermux, isHome, hasUserInput;
+  final bool isRunning, isTermux, isHome, hasUserInput, isUml;
   final int? sshId;
 
   const TerminalSessionMeta({
@@ -61,12 +64,14 @@ class TerminalSessionMeta {
     this.isTermux = false,
     this.isHome = false,
     this.hasUserInput = false,
+    this.isUml = false
   });
 
   TerminalSessionMeta copyWith({
     String? title,
     bool? isRunning,
     bool? hasUserInput,
+    bool? isUml,
   }) {
     return TerminalSessionMeta(
       id: id,
@@ -77,6 +82,7 @@ class TerminalSessionMeta {
       sshId: sshId,
       isTermux: isTermux,
       isHome: isHome,
+      isUml: isUml ?? this.isUml,
       hasUserInput: hasUserInput ?? this.hasUserInput,
     );
   }
@@ -87,9 +93,8 @@ abstract class TerminalSessionEvent {}
 
 class CreateTerminalSession extends TerminalSessionEvent {
   final String id, title, dir;
-  final bool makeActive, isRunning, isHome;
+  final bool makeActive, isRunning, isHome, isTermux, isUml;
   final int? sshId;
-  final bool isTermux;
 
   CreateTerminalSession({
     required this.id,
@@ -100,6 +105,7 @@ class CreateTerminalSession extends TerminalSessionEvent {
     this.sshId,
     this.isTermux = false,
     this.isHome = false,
+    this.isUml = false
   });
 }
 
@@ -174,6 +180,7 @@ class TerminalSessionBloc extends Bloc<TerminalSessionEvent, TerminalSessionStat
         sshId: event.sshId,
         isTermux: event.isTermux,
         isHome: event.isHome,
+        isUml: event.isUml
       );
       emit(state.copyWith(
         sessions: [newSession, ...state.sessions],
@@ -234,9 +241,9 @@ class TerminalRuntimeRegistry {
 }
 
 class TerminalRuntime {
-  final String sessionId;
-  final String title;
+  final String sessionId, title;
   final TerminalController controller;
+  IOSink? umlSink;
 
   Pty? pty;
   SSHSession? sshSession;
@@ -251,7 +258,8 @@ class TerminalRuntime {
     required this.controller,
   });
 
-  bool get isRunning => sshSession != null || pty != null;
+  bool get isUml => umlSink != null;
+  bool get isRunning => sshSession != null || pty != null || umlSink != null;
   bool get isDisposed => _disposed;
 
   void trackIO(StreamSubscription<dynamic> sub) => _ioSubs.add(sub);
@@ -282,6 +290,7 @@ class TerminalRuntime {
     }
     pty = null;
     sshSession = null;
+    umlSink = null;
   }
 
   Future<void> dispose() async {
@@ -296,13 +305,14 @@ class SetupTerminal extends StatefulWidget {
   final String projectDir;
   final List<String> args;
   final bool useScaffold, showKeyboardMenu, readOnly;
-  final bool isRun, fromHome;
+  final bool isRun, fromHome, isUml;
   final int? sshId, termuxId;
   final String? commandToExecuteInSSH;
 
   const SetupTerminal({
     super.key,
     required this.projectDir,
+    required this.isUml,
     this.args = const [],
     this.useScaffold = true,
     this.showKeyboardMenu = true,
@@ -471,10 +481,14 @@ class _SetupTerminalState extends State<SetupTerminal> {
       }
 
       final pty = rt.pty;
+      final ssh = rt.sshSession;
+      final uml = rt.umlSink;
       if (pty != null) {
         pty.write(data);
-      } else {
-        rt.sshSession?.write(data);
+      } else if (ssh != null) {
+        ssh.write(data);
+      } else if (uml != null) {
+        uml.add(data);
       }
     };
 
@@ -498,6 +512,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       args: widget.args,
       makeActive: true,
       isTermux: termuxId != null,
+      isUml: widget.isUml,
       externalServer: sshId != null
         ? sshServerList.singleWhere((s) => s.id == sshId)
         : termuxId != null
@@ -524,6 +539,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
     bool showFeedback = false,
     SSHInfo? externalServer,
     bool isTermux = false,
+    bool isUml = false,
   }) async {
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     final sessionTitle = title ?? _nextSessionTitle();
@@ -543,6 +559,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       sshId: externalServer?.id,
       isTermux: isTermux,
       isHome: widget.fromHome,
+      isUml: isUml
       ),
     );
 
@@ -551,6 +568,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       args: args,
       externalServer: externalServer,
       isTermux: isTermux,
+      isUml: isUml
     );
 
     if (showFeedback && mounted) {
@@ -596,6 +614,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       externalServer: externalServer,
       isTermux: meta.isTermux,
       workDir: meta.dir,
+      isUml: meta.isUml
     );
   }
 
@@ -608,9 +627,10 @@ class _SetupTerminalState extends State<SetupTerminal> {
   Future<void> _restartSession(String sessionId) async {
     final runtime = TerminalRuntimeRegistry.instance.get(sessionId);
     if (runtime == null) return;
+    final wasUml = runtime.isUml;
     runtime.stopProcess();
     runtime.currentInput = '';
-    await _startShell(runtime, isTermux: false);
+    await _startShell(runtime, isTermux: false, isUml: wasUml);
   }
 
   void _terminateSession(String sessionId) {
@@ -684,8 +704,15 @@ class _SetupTerminalState extends State<SetupTerminal> {
     List<String> args = const [],
     SSHInfo? externalServer,
     required bool isTermux,
+    required bool isUml,
     String? workDir,
   }) async {
+
+    if(isUml) {
+      await _startUmlShell(runtime);
+      return;
+    }
+
     final registry = TerminalRuntimeRegistry.instance.runtimes;
     final rtController = runtime.controller;
     final cwd = workDir ?? widget.projectDir;
@@ -789,6 +816,57 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
   void sendToPty(String sequence) {
     _activeRuntime()?.controller.sendText(sequence);
+  }
+
+  Future<void> _startUmlShell(TerminalRuntime runtime) async {
+    final registry = TerminalRuntimeRegistry.instance.runtimes;
+
+    void showError(String msg) {
+      runtime.controller.write(Uint8List.fromList(utf8.encode('\r\n[$msg]\r\n')));
+      _sessionBloc.add(UpdateTerminalSessionStatus(
+        id: runtime.sessionId, isRunning: false,
+      ));
+    }
+
+    final owner = registry.values.where((r) => r != runtime && r.isUml).firstOrNull;
+    if (owner != null) {
+      showError('Alpine is already attached to another session');
+      return;
+    }
+
+    final Process process;
+    try {
+      process = await Alpine.ensureStarted();
+    } catch (e) {
+      showError('Failed to start Alpine: $e');
+      return;
+    }
+
+    if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
+
+    runtime.umlSink = process.stdin;
+    _sessionBloc.add(UpdateTerminalSessionStatus(
+      id: runtime.sessionId, isRunning: true,
+    ));
+
+    _bindIO(runtime);
+
+    runtime.trackIO(Alpine.output.listen(
+      (data) => runtime.write(Uint8List.fromList(data)),
+    ));
+
+    runtime.trackIO(Alpine.onExit.listen((code) {
+      if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
+      runtime.umlSink = null;
+      runtime.controller.write(Uint8List.fromList(utf8.encode(
+        '\r\n\n[Alpine VM exited with code $code]\r\n',
+      )));
+      _sessionBloc.add(UpdateTerminalSessionStatus(
+        id: runtime.sessionId, isRunning: false,
+      ));
+    }));
+
+    process.stdin.add(utf8.encode('\n'));
   }
 
   TerminalTheme _flutermTheme(double fontSize, String? presetId, String? fontFamily) {
@@ -1078,13 +1156,11 @@ class _SetupTerminalState extends State<SetupTerminal> {
             ),
             actions: [
               IconButton(
-                onPressed: () =>
-                    _onTerminalFontSizeChanged(state.fontSize - 1),
+                onPressed: () => _onTerminalFontSizeChanged(state.fontSize - 1),
                 icon: const Icon(Icons.zoom_out),
               ),
               IconButton(
-                onPressed: () =>
-                    _onTerminalFontSizeChanged(state.fontSize + 1),
+                onPressed: () => _onTerminalFontSizeChanged(state.fontSize + 1),
                 icon: const Icon(Icons.zoom_in),
               ),
               IconButton(
@@ -1092,6 +1168,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
                 onPressed: () => _createSession(
                   makeActive: true,
                   showFeedback: true,
+                  isUml: false
                 ),
                 icon: Row(
                   children: [
@@ -1158,6 +1235,22 @@ class _SetupTerminalState extends State<SetupTerminal> {
               style: TextStyle(color: appTheme.selectScreenCardTextColor),
             ),
           ),
+        MenuItemButton(
+          onPressed: () => _createSession(
+            makeActive: true,
+            showFeedback: true,
+            isUml: true,
+          ),
+          leadingIcon: FaIcon(
+            FontAwesomeIcons.linux,
+            color: appTheme.selectScreenCardTextColor,
+            size: 20,
+          ),
+          child: Text(
+            'Alpine (UML)',
+            style: TextStyle(color: appTheme.selectScreenCardTextColor),
+          ),
+        ),
       ],
       builder: (context, controller, child) => Padding(
         padding: const EdgeInsets.only(right: 6),

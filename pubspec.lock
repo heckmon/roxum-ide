@@ -366,14 +366,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  flutter_archive:
-    dependency: "direct main"
-    description:
-      name: flutter_archive
-      sha256: f5d1c876a9fd052a85418aa8c1e37a86ed9401196ebd236dfa14727846210e66
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.3.4"
   flutter_bloc:
     dependency: "direct main"
     description:
