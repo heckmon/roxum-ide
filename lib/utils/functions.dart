@@ -1905,14 +1905,23 @@ void runCode(BuildContext context, String command, String rootDir) {
   }
 }
 
-void runCodeInTermux(BuildContext context, String command, String rootDir, int? id) {
+void runCodeInServer(
+  BuildContext context,
+  String command,
+  String rootDir,
+  bool isTermux,
+  int? id, {
+  String? remoteDir,
+}) {
   try {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, scondaryAnimation) => SetupTerminal(
           projectDir: rootDir,
-          termuxId: id,
+          termuxId: isTermux ? id : null,
+          sshId: !isTermux ? id : null,
           commandToExecuteInSSH: command,
+          remoteDir: remoteDir,
           isRun: true,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {

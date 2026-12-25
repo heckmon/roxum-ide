@@ -6,8 +6,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../utils/constants.dart';
-import '../utils/functions.dart';
+import '../constants.dart';
+import '../functions.dart';
 
 const _magic = 0xA5;
 const _tOpen = 0x4F;

@@ -641,9 +641,13 @@ class SelectedTerminalState {
 }
 
 class SelectedRunEnvironmentState {
-  final int? currentlyRuntimeID;
+  final int? currentRuntimeID;
+  final bool isTermux;
 
-  const SelectedRunEnvironmentState(this.currentlyRuntimeID);
+  const SelectedRunEnvironmentState(
+    this.currentRuntimeID,
+    this.isTermux
+  );
 }
 
 enum LocalLlamaStatus { idle, loading, ready, generating, error }

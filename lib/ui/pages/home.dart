@@ -7,7 +7,7 @@ import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/ui/pages/extension_marketplace.dart';
-import 'package:roxum/utils/alpine.dart';
+import 'package:roxum/utils/terminal/alpine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
@@ -491,18 +491,30 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                    ? Stack(
                                       alignment: Alignment.center,
                                       children: [
-                                        FaIcon(
-                                          FontAwesomeIcons.terminal,
-                                          color: appTheme.selectScreenCardTextColor,
-                                          size: 28,
+                                        Icon(
+                                          Icons.android,
+                                          color: Colors.green,
+                                          // size: 27,
                                         ),
                                         Positioned(
                                           bottom: 1,
-                                          right: -1.2,
-                                          child: Icon(
-                                            Icons.android,
-                                            size: 19.8,
-                                            color: Colors.green
+                                          right: 0,
+                                          child: Container(
+                                            height: 16,
+                                            width: 16,
+                                            padding: .only(left: 1),
+                                            decoration: BoxDecoration(
+                                              color: appTheme.scaffoldBg,
+                                              borderRadius: .circular(3),
+                                              border: BoxBorder.all(
+                                                color: appTheme.selectScreenCardTextColor
+                                              )
+                                            ),
+                                            child: FaIcon(
+                                              FontAwesomeIcons.terminal,
+                                              size: 12,
+                                              color: appTheme.selectScreenCardTextColor
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -511,18 +523,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       child: Stack(
                                       alignment: Alignment.center,
                                       children: [
-                                        FaIcon(
-                                          FontAwesomeIcons.terminal,
+                                        Icon(
+                                          Icons.terminal,
                                           color: appTheme.selectScreenCardTextColor,
-                                          size: 28,
                                         ),
                                         Positioned(
-                                          bottom: 5,
-                                          right: 0,
+                                          bottom: 4,
+                                          right: 1,
                                           child: SvgPicture.asset(
                                             "assets/icons/tux.svg",
-                                            height: 20,
-                                            width: 20
+                                            height: 18,
+                                            width: 18
                                           ),
                                         ),
                                       ],

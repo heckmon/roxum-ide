@@ -20,6 +20,7 @@ import 'package:vector_math/vector_math_64.dart' hide Colors;
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/repo_bloc/repo_bloc.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/terminal/remote_runner.dart';
 import '../../utils/terminal/terminal.dart';
 import '../../utils/constants.dart';
 import '../../utils/languages.dart';
@@ -2620,7 +2621,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                         BlocBuilder<SelectedRuntimeEnvironmentCubit, SelectedRunEnvironmentState>(
                           builder: (context, runtimeState) {
                             final cubitState = context.read<SelectedRuntimeEnvironmentCubit>();
-                            final currentlyRuntimeID = runtimeState.currentlyRuntimeID;
+                            final currentRuntimeID = runtimeState.currentRuntimeID;
                             return Padding(
                               padding: const EdgeInsets.only(right: 7),
                               child: Row(
@@ -2628,7 +2629,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                   InkWell(
                                     onTap: () async {
                                       if (editorState.activeEditors.isEmpty) return;
-                                      if (currentlyRuntimeID != null) {
+                                      if (currentRuntimeID != null) {
                                         final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
                                         ? editorState.activeEditors[tabController!.index]
                                         : editorState.activeEditors.firstWhere(
@@ -2642,40 +2643,76 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           );
                                         final String command = lang.command ?? '';
 
-                                        final String extension = path.extension(
-                                          filePath.path,
-                                        );
+                                        final String extension = path.extension(filePath.path);
+
+                                        if (!runtimeState.isTermux) {
+                                          await runOnSshServer(
+                                            context,
+                                            serverId: currentRuntimeID,
+                                            rootDir: widget.rootDir,
+                                            filePath: filePath.path,
+                                            extension: extension,
+                                            fallbackCommand: command,
+                                            isCargo: extension == '.rs' && File('${widget.rootDir}/Cargo.toml').existsSync(),
+                                          );
+                                          return;
+                                        }
 
                                         switch (extension) {
                                           case ".c":
                                           case ".c++":
                                           case ".cpp":
                                           case ".cc":
-                                            runCodeInTermux(
+                                            runCodeInServer(
                                               context,
                                               "$command ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
                                               widget.rootDir,
+                                              runtimeState.isTermux,
                                               termuxInfo?.id
                                             );
                                             break;
                                           case '.java':
                                             final String compileCommand = "javac ${filePath.path} -d .";
                                             final String runCommand = "java ${path.basenameWithoutExtension(filePath.path)}";
-                                            runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
+                                            runCodeInServer(
+                                              context,
+                                              "$compileCommand && $runCommand",
+                                              widget.rootDir,
+                                              runtimeState.isTermux,
+                                              termuxInfo?.id
+                                            );
                                             break;
                                           case '.kts':
                                             final String compileCommand = 'echo Compiling... && kotlinc ${filePath.path} -include-runtime -d ./temp.jar';
                                             final String runCommand = 'java -jar ./temp.jar';
-                                            runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
+                                            runCodeInServer(
+                                              context,
+                                              "$compileCommand && $runCommand",
+                                              widget.rootDir,
+                                              runtimeState.isTermux,
+                                              termuxInfo?.id
+                                            );
                                             break;
                                           case '.ts':
                                             final String compileCommand = "tsc ${filePath.path} --outDir .";
                                             final String runCommand = "node ./${path.basenameWithoutExtension(filePath.path)}.js";
-                                            runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
+                                            runCodeInServer(
+                                              context,
+                                              "$compileCommand && $runCommand",
+                                              widget.rootDir,
+                                              runtimeState.isTermux,
+                                              termuxInfo?.id
+                                            );
                                             break;
                                           case '.zig': 
                                             final String runCommand = "zig run ${filePath.path}";
-                                            runCodeInTermux(context, runCommand, widget.rootDir, termuxInfo?.id);
+                                            runCodeInServer(
+                                              context,
+                                              runCommand,
+                                              widget.rootDir,
+                                              runtimeState.isTermux,
+                                              termuxInfo?.id
+                                            );
                                             break;
                                           case ".rs":
                                             final cargoFile = File("${widget.rootDir}/Cargo.toml");
@@ -2694,14 +2731,21 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                 );
                                                 return;
                                               }
-                                              runCodeInTermux(context, "cargo run", widget.rootDir, termuxInfo?.id);
+                                              runCodeInServer(
+                                                context,
+                                                "cargo run",
+                                                widget.rootDir,
+                                                runtimeState.isTermux,
+                                                termuxInfo?.id
+                                              );
                                               break;
                                             }
 
-                                            runCodeInTermux(
+                                            runCodeInServer(
                                               context,
                                               "rustc ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
                                               widget.rootDir,
+                                              runtimeState.isTermux,
                                               termuxInfo?.id
                                             );
                                             break;
@@ -2710,7 +2754,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                               PageRouteBuilder(
                                                 pageBuilder:(context, animation, scondaryAnimation) => SetupTerminal(
                                                   projectDir: widget.rootDir,
-                                                  termuxId: termuxInfo?.id,
+                                                  termuxId: runtimeState.isTermux ? termuxInfo?.id : null,
+                                                  sshId: !runtimeState.isTermux ? currentRuntimeID : null,
                                                   commandToExecuteInSSH: "$command ${filePath.path}",
                                                   isRun: true,
                                                 ),
@@ -2969,7 +3014,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           );
                                       }
                                     },
-                                    child: runtimeState.currentlyRuntimeID == null
+                                    child: runtimeState.currentRuntimeID == null
                                       ? editorState.activeEditors.isNotEmpty && path.extension(
                                         editorState.activeEditors.firstWhere((item) => item.isActive).file.path
                                       ) == ".md"
@@ -2983,21 +3028,21 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                             right: 0,
                                             child: Container(
                                               decoration: BoxDecoration(
-                                                border: BoxBorder.all(
+                                                border: runtimeState.isTermux ? BoxBorder.all(
                                                   color: appTheme.selectScreenCardTextColor,
-                                                )
+                                                ) : null
                                               ),
-                                              child: SvgPicture.asset(
+                                              child: runtimeState.isTermux ? SvgPicture.asset(
                                                 "assets/icons/Termux.svg",
                                                 height: 11,
                                                 width: 11
-                                              ),
+                                              ) : Icon(Icons.cloud, size: 12.5),
                                             ),
                                           ),
                                         ],
                                       ),
                                   ),
-                                  if (termuxInfo != null && termuxInfo!.isConnected) 
+                                  if (sshServerList.isNotEmpty)
                                     MenuAnchor(
                                       style: MenuStyle(
                                         backgroundColor: WidgetStatePropertyAll(appTheme.selectScreenCardsBg),
@@ -3009,33 +3054,35 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       },
                                       menuChildren: [
                                         MenuItemButton(
-                                          onPressed: () => cubitState.updateId(null),
-                                          leadingIcon: Icon(
-                                            Icons.phone_android_outlined,
-                                            color: appTheme.selectScreenCardTextColor,
+                                          onPressed: () => cubitState.updateId(null, false),
+                                          leadingIcon: SvgPicture.asset(
+                                            "assets/icons/tux.svg",
+                                            height: 20,
+                                            width: 20
                                           ),
-                                          trailingIcon: currentlyRuntimeID == null ? Icon(
+                                          trailingIcon: currentRuntimeID == null ? Icon(
                                               Icons.check_circle,
                                               color: Colors.green,
                                               size: 16
                                             )
                                             : null,
                                           child: Text(
-                                            "Roxum",
+                                            "Alpine",
                                             style: TextStyle(
                                               color: appTheme.selectScreenCardTextColor
                                             )
                                           ),
                                         ),
                                         
+                                        if(termuxInfo != null && termuxInfo!.isConnected)
                                         MenuItemButton(
-                                          onPressed: () => cubitState.updateId(termuxInfo!.id),
+                                          onPressed: () => cubitState.updateId(termuxInfo!.id, true),
                                           leadingIcon: SvgPicture.asset(
                                             "assets/icons/Termux.svg",
                                             height: 20,
                                             width: 20
                                           ),
-                                          trailingIcon: currentlyRuntimeID == termuxInfo!.id ? Icon(
+                                          trailingIcon: currentRuntimeID == termuxInfo!.id ? Icon(
                                               Icons.check_circle,
                                               color: Colors.green,
                                               size: 16
@@ -3049,50 +3096,23 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           ),
                                         ),
 
-                                        //TODO
-                                        Opacity(
-                                          opacity: 0.45,
-                                          child: MenuItemButton(
-                                            onPressed: null,
-
-                                            leadingIcon: Padding(
-                                              padding: const EdgeInsets.only(left: 3),
-                                              child: FaIcon(
-                                                FontAwesomeIcons.server,
-                                                color: appTheme.selectScreenCardTextColor,
-                                                size: 20,
-                                              ),
+                                        for (final server in sshServerList)
+                                        if(server.id != termuxInfo?.id)
+                                        MenuItemButton(
+                                          onPressed: () => cubitState.updateId(server.id, false),
+                                          leadingIcon: Padding(
+                                            padding: const EdgeInsets.only(left: 3),
+                                            child: FaIcon(
+                                              FontAwesomeIcons.server,
+                                              color: appTheme.selectScreenCardTextColor,
+                                              size: 20,
                                             ),
-
-                                            child: Row(
-                                              children: [
-                                                Text(
-                                                  "Remote server",
-                                                  style: TextStyle(
-                                                    color: appTheme.selectScreenCardTextColor,
-                                                  ),
-                                                ),
-
-                                                const SizedBox(width: 8),
-
-                                                Container(
-                                                  padding: const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.grey.withAlpha(40),
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                  child: const Text(
-                                                    "Coming Soon",
-                                                    style: TextStyle(
-                                                      fontSize: 10,
-                                                      color: Colors.grey,
-                                                    ),
-                                                  ),
-                                                )
-                                              ],
+                                          ),
+                                        
+                                          child: Text(
+                                            server.name,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor,
                                             ),
                                           ),
                                         )
@@ -3177,11 +3197,11 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                             ),
                                             Positioned(
                                               bottom: 5,
-                                              right: 0,
+                                              right: 1,
                                               child: SvgPicture.asset(
                                                 "assets/icons/tux.svg",
-                                                height: 20,
-                                                width: 20
+                                                height: 17,
+                                                width: 17
                                               ),
                                             ),
                                           ],

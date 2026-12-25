@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flterm/flterm.dart';
@@ -15,7 +16,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../bloc/ui_bloc/ui_bloc.dart';
-import '../../utils/alpine.dart';
+import 'remote_runner.dart';
+import 'alpine.dart';
 import '../constants.dart';
 import '../functions.dart';
 import '../themes.dart';
@@ -311,7 +313,7 @@ class SetupTerminal extends StatefulWidget {
   final bool useScaffold, showKeyboardMenu, readOnly;
   final bool isRun, fromHome, nativeBash;
   final int? sshId, termuxId;
-  final String? commandToExecuteInSSH;
+  final String? commandToExecuteInSSH, remoteDir;
 
   const SetupTerminal({
     super.key,
@@ -326,6 +328,7 @@ class SetupTerminal extends StatefulWidget {
     this.sshId,
     this.termuxId,
     this.commandToExecuteInSSH,
+    this.remoteDir
   });
 
   @override
@@ -719,6 +722,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
     final cwd = workDir ?? widget.projectDir;
 
     if (externalServer != null && externalServer.client != null) {
+      final startDir = widget.remoteDir ?? (isTermux ? cwd : null);
       final session = await externalServer.client!.shell(
         pty: SSHPtyConfig(width: 80, height: 24),
       );
@@ -730,9 +734,10 @@ class _SetupTerminalState extends State<SetupTerminal> {
       rtController.clear();
       _bindIO(runtime);
 
-      if (isTermux) {
-        session.write(utf8.encode('cd $cwd\n'));
+      if (startDir != null) {
+        session.write(utf8.encode('cd ${shellQuote(startDir)}\n'));
       }
+
       if (widget.commandToExecuteInSSH != null) {
         session.write(utf8.encode('${widget.commandToExecuteInSSH}\n'));
       }
@@ -864,29 +869,76 @@ class _SetupTerminalState extends State<SetupTerminal> {
     ));
   }
 
+  
   String _alpineBanner() {
-    const c = '\x1b[36m';
-    const b = '\x1b[1m';
-    const d = '\x1b[2m';
-    const g = '\x1b[32m';
-    const r = '\x1b[0m';
+    const reset = '\x1b[0m';
+    const bold = '\x1b[1m';
 
-    return [
-      '',
-      '$c$b ____   ___  __  __ _   _ __  __$r',
-      '$c$b|  _ \\ / _ \\|  \\/  | | | |  \\/  |$r',
-      '$c$b| |_) | | | | |\\/| | | | | |\\/| |$r',
-      '$c$b|  _ <| |_| | |  | | |_| | |  | |$r',
-      '$c$b|_| \\_\\\\___/|_|  |_|\\___/|_|  |_|$r',
-      '',
-      '  $g●$r Alpine Linux ${b}3.20$r',
-      '  ${d}Lightweight development environment$r',
-      '',
-      '  ${d}ROXUM IDE · Alpine Shell$r',
-      '  ${c}https://github.com/heckmon/roxum-ide$r',
-      '\n',
-    ].join('\n');
+    const List<String> colors = [
+      '\x1b[38;5;45m',
+      '\x1b[38;5;51m',
+      '\x1b[38;5;39m',
+      '\x1b[38;5;33m',
+      '\x1b[38;5;75m',
+      '\x1b[38;5;117m',
+      '\x1b[38;5;82m',
+      '\x1b[38;5;46m',
+      '\x1b[38;5;41m',
+      '\x1b[38;5;48m',
+      '\x1b[38;5;43m',
+      '\x1b[38;5;154m',
+      '\x1b[38;5;226m',
+      '\x1b[38;5;220m',
+      '\x1b[38;5;214m',
+      '\x1b[38;5;208m',
+      '\x1b[38;5;202m',
+      '\x1b[38;5;196m',
+      '\x1b[38;5;203m',
+      '\x1b[38;5;205m',
+      '\x1b[38;5;213m',
+      '\x1b[38;5;201m',
+      '\x1b[38;5;165m',
+      '\x1b[38;5;135m',
+      '\x1b[38;5;141m',
+      '\x1b[38;5;99m', 
+      '\x1b[38;5;177m',
+      '\x1b[38;5;189m',
+      '\x1b[38;5;255m',
+      '\x1b[38;5;250m',
+      '\x1b[38;5;245m',
+    ];
+
+    const white = '\x1b[1;97m';
+    const gray = '\x1b[38;5;245m';
+
+    final random = Random();
+    final logoColor = colors[random.nextInt(colors.length)];
+    final accentColor = colors[random.nextInt(colors.length)];
+
+    return '''
+$logoColor$bold
+ /\$\$\$\$\$\$\$   /\$\$\$\$\$\$  /\$\$   /\$\$ /\$\$   /\$\$ /\$\$      /\$\$
+| \$\$__  \$\$ /\$\$__  \$\$| \$\$  / \$\$| \$\$  | \$\$| \$\$\$    /\$\$\$
+| \$\$  \\ \$\$| \$\$  \\ \$\$|  \$\$/ \$\$/| \$\$  | \$\$| \$\$\$\$  /\$\$\$\$
+| \$\$\$\$\$\$\$/| \$\$  | \$\$ \\  \$\$\$\$/ | \$\$  | \$\$| \$\$ \$\$/\$\$ \$\$
+| \$\$__  \$\$| \$\$  | \$\$  >\$\$  \$\$ | \$\$  | \$\$| \$\$  \$\$\$| \$\$
+| \$\$  \\ \$\$| \$\$  | \$\$ /\$\$/\\  \$\$| \$\$  | \$\$| \$\$  \$  | \$\$
+| \$\$  | \$\$|  \$\$\$\$\$\$/| \$\$  \\ \$\$|  \$\$\$\$\$\$/| \$\$ \\/  | \$\$
+|__/  |__/ \\______/ |__/  |__/ \\______/ |__/     |__/$reset
+
+$gray  ──────────────────────────────────────────────────────$reset
+
+  $accentColor◆$reset $white Alpine Linux 3.20$reset
+  $accentColor◆$reset $white Roxum v3.0.0$reset
+  $accentColor◆$reset $white Docs$reset $accentColor https://github.com/heckmon/roxum-ide$reset
+
+$gray  ──────────────────────────────────────────────────────$reset
+
+$accentColor Build something remarkable.$reset
+
+''';
   }
+
 
   TerminalTheme _flutermTheme(double fontSize, String? presetId, String? fontFamily) {
     return terminalThemePresetById(presetId).theme.toTheme(

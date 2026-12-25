@@ -1375,10 +1375,10 @@ class CurrentlySelectedTerminalCubit extends Cubit<SelectedTerminalState>{
 }
 
 class SelectedRuntimeEnvironmentCubit extends Cubit<SelectedRunEnvironmentState> {
-  SelectedRuntimeEnvironmentCubit() : super(SelectedRunEnvironmentState(null));
+  SelectedRuntimeEnvironmentCubit() : super(SelectedRunEnvironmentState(null, false));
 
-  void updateId(int? id){
-    emit(SelectedRunEnvironmentState(id));
+  void updateId(int? id, bool isTermux){
+    emit(SelectedRunEnvironmentState(id, isTermux));
   }
 }
 
