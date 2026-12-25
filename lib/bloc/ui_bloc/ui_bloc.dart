@@ -1536,7 +1536,7 @@ class GgufDownloadCubit extends Cubit<GgufDownloadState> {
     });
     if (alreadyActive) return;
 
-    final saveDir = Directory('$storageDir/gguf');
+    final saveDir = Directory(ggufPath);
     if (!saveDir.existsSync()) saveDir.createSync();
     final savePath = '${saveDir.path}/${model.fileName}';
 

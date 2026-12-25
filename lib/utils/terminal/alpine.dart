@@ -55,12 +55,29 @@ class Alpine {
   static Future<AlpineSession> openSession({
     int cols = 80,
     int rows = 24,
+    Map<String, String>? env,
+    String? cwd,
   }) async {
     await ensureStarted();
     final sid = _freeSid();
     final ctrl = StreamController<Uint8List>();
     _sessions[sid] = ctrl;
-    _send(_tOpen, sid, _u16x2(cols, rows));
+
+    final payload = BytesBuilder();
+    payload.add(_u16x2(cols, rows));
+    if (env != null || cwd != null) {
+      payload.add(utf8.encode(cwd ?? ''));
+      payload.addByte(0);
+      if (env != null) {
+        for (final e in env.entries) {
+          payload.add(utf8.encode('${e.key}=${e.value}'));
+          payload.addByte(0);
+        }
+      }
+      payload.addByte(0);
+    }
+
+    _send(_tOpen, sid, payload.toBytes());
     return AlpineSession._(sid, ctrl.stream);
   }
 

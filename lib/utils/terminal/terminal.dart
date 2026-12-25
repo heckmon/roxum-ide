@@ -835,7 +835,25 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
     AlpineSession? session;
     try {
-      session = await Alpine.openSession(cols: runtime.cols, rows: runtime.rows);
+      session = await Alpine.openSession(
+        cols: runtime.cols,
+        rows: runtime.rows,
+        env: {
+          'HOME': widget.projectDir == homeDir ? '/mnt/roxum/root/home' : '/mnt/roxum/media',
+          'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+          'PS1': ' \x1b[32m\\w \x1b[0m\$ ',
+        },
+        cwd: ((){
+          String cwd = widget.projectDir;
+          final extern = "$externalDir/media/com.roxum";
+          if (cwd.contains(extern)) {
+            cwd = cwd.replaceFirst(extern, '/mnt/roxum/media');
+          } else if(cwd.contains(appDir)) {
+            cwd = cwd.replaceFirst(appDir, '/mnt/roxum/root');
+          }
+          return cwd;
+        })()
+      );
     } catch (e) {
       write('\n[Failed to start Alpine: $e]\n');
       _sessionBloc.add(UpdateTerminalSessionStatus(
@@ -913,25 +931,27 @@ class _SetupTerminalState extends State<SetupTerminal> {
     final random = Random();
     final logoColor = colors[random.nextInt(colors.length)];
     final accentColor = colors[random.nextInt(colors.length)];
+    final art = asciiArts[random.nextInt(5)];
 
     return '''
-$logoColor$bold
- /\$\$\$\$\$\$\$   /\$\$\$\$\$\$  /\$\$   /\$\$ /\$\$   /\$\$ /\$\$      /\$\$
-| \$\$__  \$\$ /\$\$__  \$\$| \$\$  / \$\$| \$\$  | \$\$| \$\$\$    /\$\$\$
-| \$\$  \\ \$\$| \$\$  \\ \$\$|  \$\$/ \$\$/| \$\$  | \$\$| \$\$\$\$  /\$\$\$\$
-| \$\$\$\$\$\$\$/| \$\$  | \$\$ \\  \$\$\$\$/ | \$\$  | \$\$| \$\$ \$\$/\$\$ \$\$
-| \$\$__  \$\$| \$\$  | \$\$  >\$\$  \$\$ | \$\$  | \$\$| \$\$  \$\$\$| \$\$
-| \$\$  \\ \$\$| \$\$  | \$\$ /\$\$/\\  \$\$| \$\$  | \$\$| \$\$  \$  | \$\$
-| \$\$  | \$\$|  \$\$\$\$\$\$/| \$\$  \\ \$\$|  \$\$\$\$\$\$/| \$\$ \\/  | \$\$
-|__/  |__/ \\______/ |__/  |__/ \\______/ |__/     |__/$reset
+$logoColor$bold$art$reset
 
-$gray  ──────────────────────────────────────────────────────$reset
+$gray  ──────────────────────────────────────────────────$reset
 
   $accentColor◆$reset $white Alpine Linux 3.20$reset
   $accentColor◆$reset $white Roxum v3.0.0$reset
   $accentColor◆$reset $white Docs$reset $accentColor https://github.com/heckmon/roxum-ide$reset
 
-$gray  ──────────────────────────────────────────────────────$reset
+$gray  ──────────────────────────────────────────────────$reset
+
+  ╻──────────────────────────────────────────────────╻
+  ┃💡 Tip: $accentColor/mnt/roxum/media$reset in alpine is             ┃
+  ┃ $accentColor/storage/emulated/0/Android/media/com.roxum$reset      ┃
+  ┃ in real device.                                  ┃
+  ┃                                                  ┃
+  ┃💡 Tip: $accentColor/mnt/roxum/root$reset in alpine is              ┃
+  ┃  $accentColor/data/data/com.roxum$reset in real device.            ┃
+  ╹──────────────────────────────────────────────────╹
 
 $accentColor Build something remarkable.$reset
 
