@@ -961,18 +961,15 @@ class AgenticTools {
       'HOME': homeDir,
       'PWD': workingDirectory,
       'PS1': r' \[\e[32m\]\w \[\e[0m\]\$ ',
-      'PATH': '$binDir:$runtimesDir/node/bin:/bin:/usr/bin:/sbin:/usr/sbin',
+      'PATH': '$binDir:/bin:/usr/bin:/sbin:/usr/sbin',
       'PROMPT_DIRTRIM': '2',
       'ROXUM_SHARED_PATH': sharedPath,
-      'LD_LIBRARY_PATH': '$sharedPath:$libDir:$runtimesDir/clang',
+      'LD_LIBRARY_PATH': '$sharedPath:$libDir/clang',
       'LD_PRELOAD': '$sharedPath/libc++_shared.so',
       'PREFIX': '/data/data/com.roxum',
-      'JAVA_HOME': '$runtimesDir/java-21-openjdk',
       'GIT_EXEC_PATH': '$binDir/git-core',
       'GIT_SSL_CAINFO': '$certDir/cacert.pem',
       'CARGO_HTTP_CAINFO': '$certDir/cacert.pem',
-      'RUSTFLAGS': '--sysroot $runtimesDir/rust',
-      'GOROOT': '$runtimesDir/go',
     };
   }
 

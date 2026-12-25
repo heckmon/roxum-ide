@@ -15,7 +15,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import 'about.dart';
 import 'donation_page.dart';
-import 'file_manager.dart';
 import 'editor_page.dart';
 import 'menu_screen.dart';
 import 'project_screen.dart';
@@ -416,12 +415,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             backgroundColor: Colors.transparent,
             actions: [
               IconButton(
-                tooltip: l10n.fileManager,
+                tooltip: l10n.runtimes,
                 onPressed: () {
                   Navigator.of(context).push(
                     PageRouteBuilder(
-                      pageBuilder: (context, animation, secondaryAnimation) => const FileManagerPage(),
-                      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                      pageBuilder: (_, _, _) => ExtensionMarketplace(),
+                      transitionsBuilder: (_, animation, _, child) {
                         return SizeTransition(
                           sizeFactor: animation,
                           child: child,
@@ -430,27 +429,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ),
                   );
                 },
-                icon: const Icon(Icons.folder_copy_outlined, size: 30),
-              ),
-              Transform.scale(
-                scale: 0.8,
-                child: IconButton(
-                  tooltip: l10n.runtimes,
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      PageRouteBuilder(
-                        pageBuilder: (_, _, _) => ExtensionMarketplace(),
-                        transitionsBuilder: (_, animation, _, child) {
-                          return SizeTransition(
-                            sizeFactor: animation,
-                            child: child,
-                          );
-                        },
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.extension, size: 35),
-                ),
+                icon: const Icon(Icons.extension, size: 26),
               ),
               BlocBuilder<SSHServersCubit, SSHServersState>(
                 builder: (context, sshState) {
@@ -472,7 +451,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     PageRouteBuilder(
                                       pageBuilder: (context, animation, scondaryAnimation) =>
                                         SetupTerminal(
-                                          projectDir: currentlySelectedTerminalID == null ? homeDir : "$storageDir/media/com.roxum",
+                                          projectDir: currentlySelectedTerminalID == null ? homeDir : "$externalDir/media/com.roxum",
                                           sshId: !isTermux ? currentlySelectedTerminalID : null,
                                           termuxId: isTermux ? currentlySelectedTerminalID : null,
                                           nativeBash: currentlySelectedTerminalID == null && selectedTerminalState.isBash,
@@ -494,7 +473,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                         Icon(
                                           Icons.android,
                                           color: Colors.green,
-                                          // size: 27,
                                         ),
                                         Positioned(
                                           bottom: 1,
@@ -753,7 +731,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           ),
                         );
                       } else {
-                        return const FaIcon(FontAwesomeIcons.github);
+                        return const FaIcon(FontAwesomeIcons.github, size: 28);
                       }
                     },
                   ),

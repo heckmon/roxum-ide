@@ -31,7 +31,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
         ),
         child: CustomScrollView(
           slivers: [
-            SliverAppBar(),
+        SliverAppBar(),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const .symmetric(horizontal: 10),

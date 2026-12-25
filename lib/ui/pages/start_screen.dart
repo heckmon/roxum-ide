@@ -94,9 +94,12 @@ class _StartScreenState extends State<StartScreen> {
     final symlinks = [
       {'src': '$sharedPath/libreadline.so', 'dst': '$libDir/libreadline.so.8'},
       {'src': '$sharedPath/libncursesw.so', 'dst': '$libDir/libncursesw.so.6'},
+      {'src': '$sharedPath/libcrypto.so', 'dst': '$libDir/libcrypto.so.3'},
+      {'src': '$sharedPath/libz.so', 'dst': '$libDir/libz.so.1'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/bash'},
       {'src': '$sharedPath/libbash.so', 'dst': '$binDir/sh'},
       {'src': '$sharedPath/libqjs.so', 'dst': '$binDir/qjs'},
+      {'src': '$sharedPath/libgit.so', 'dst': '$binDir/git'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-https'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-http'},
     ];

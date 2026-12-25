@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:ui';
 import 'package:bloc/bloc.dart';
 import 'package:code_forge/code_forge.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:llama_flutter_android/llama_flutter_android.dart';
@@ -1384,6 +1385,8 @@ class SelectedRuntimeEnvironmentCubit extends Cubit<SelectedRunEnvironmentState>
 
 class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
   LlamaController? _controller;
+  static const _saf = MethodChannel('roxum/saf');
+  String? _openedModelUri;
 
   LocalLlamaBloc() : super(const LocalLlamaState()) {
     on<LocalLlamaLoadModel>(_onLoadModel);
@@ -1399,28 +1402,25 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
     LocalLlamaLoadModel event,
     Emitter<LocalLlamaState> emit,
   ) async {
-    if (state.loadedModelPath == event.model.modelPath && state.status == LocalLlamaStatus.ready) return;
+    if (state.loadedModelPath == event.model.modelPath &&
+        state.status == LocalLlamaStatus.ready) {
+      return;
+    }
 
-    await _controller?.dispose();
-    _controller = null;
-
-    emit(state.copyWith(
-      status: LocalLlamaStatus.loading,
-      clearError: true,
-    ));
+    await _releaseModel();
+    emit(state.copyWith(status: LocalLlamaStatus.loading, clearError: true));
 
     try {
+      final modelPath = await _resolveModelPath(event.model.modelPath);
+
       _controller = LlamaController();
-
-      GpuInfo? gpuInfo = state.gpuInfo;
-      gpuInfo ??= await _controller!.detectGpu();
-
+      GpuInfo? gpuInfo = state.gpuInfo ?? await _controller!.detectGpu();
       final layers = event.model.gpuLayers == 0
         ? gpuInfo.recommendedGpuLayers
         : event.model.gpuLayers;
 
       await _controller!.loadModel(
-        modelPath: event.model.modelPath,
+        modelPath: modelPath,
         threads: event.model.threads,
         contextSize: event.model.contextSize,
         gpuLayers: layers,
@@ -1433,21 +1433,47 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
         gpuInfo: gpuInfo,
       ));
     } catch (e) {
-      await _controller?.dispose();
-      _controller = null;
+      await _releaseModel();
       emit(state.copyWith(
         status: LocalLlamaStatus.error,
-        error: e.toString(),
+        error: _friendlyError(e),
       ));
     }
+  }
+
+  Future<String> _resolveModelPath(String stored) async {
+    if (!stored.startsWith('content://')) return stored;
+    final fdPath = await _saf.invokeMethod<String>('openModelFd', {'uri': stored});
+    if (fdPath == null) throw StateError('Could not open model file');
+    _openedModelUri = stored;
+    return fdPath;
+  }
+
+  Future<void> _releaseModel() async {
+    await _controller?.dispose();
+    _controller = null;
+    final uri = _openedModelUri;
+    _openedModelUri = null;
+    if (uri != null) {
+      try {
+        await _saf.invokeMethod('closeModelFd', {'uri': uri});
+      } catch (_) {}
+    }
+  }
+
+  String _friendlyError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('OPEN_FAILED') || msg.contains('SecurityException')) {
+      return 'Model file is no longer accessible. Please re-select it.';
+    }
+    return msg;
   }
 
   Future<void> _onUnloadModel(
     LocalLlamaUnloadModel event,
     Emitter<LocalLlamaState> emit,
   ) async {
-    await _controller?.dispose();
-    _controller = null;
+    await _releaseModel();
     emit(const LocalLlamaState());
   }
 
@@ -1477,10 +1503,10 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
       emit(state.copyWith(status: LocalLlamaStatus.ready));
     }
   }
-
+  
   @override
   Future<void> close() async {
-    await _controller?.dispose();
+    await _releaseModel();
     return super.close();
   }
 }

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:code_forge/code_forge.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flterm/flterm.dart' hide Scrollbar;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1701,18 +1700,23 @@ int main() {
   }
 
   Future<void> _loadLocalGgufModel(BuildContext context, AppThemeState appThemeState) async {
-    final file = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['gguf'],
-    );
-    final path = file?.path;
-    final fileName = file?.name;
+    const saf = MethodChannel('roxum/saf');
+    final res = await saf.invokeMapMethod<String, dynamic>('pickSafFile');
+    if (res == null) return;
 
-    if (fileName == null || path == null) return;
+    final uri = res['uri'] as String;
+    final fileName = res['name'] as String;
+    if (!fileName.toLowerCase().endsWith('.gguf')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please select a .gguf file')),
+        );
+      }
+      return;
+    }
 
     final nameController = TextEditingController(text: fileName.replaceAll('.gguf', ''));
-    
-    if(!context.mounted) return;
+    if (!context.mounted) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1721,64 +1725,56 @@ int main() {
         title: const Text('Configure Local LLM'),
         content: Form(
           key: _ggufKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Display name')),
-              settingsTextField(
-                nameController,
-                Icons.abc,
-                "Display name",
-                appThemeState.appTheme.selectScreenCardTextColor,
-                null,
-                (val) => val == null || val.isEmpty ? "Display name cannot be empty" : null
-              ),
-            ],
+          child: settingsTextField(
+            nameController,
+            Icons.abc,
+            "Display name",
+            appThemeState.appTheme.selectScreenCardTextColor,
+            null,
+            (val) => val == null || val.isEmpty ? "Display name cannot be empty" : null,
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () {
-            if(_ggufKey.currentState!.validate()){
-              Navigator.pop(ctx, false);
-            }
-          }, child: const Text('Add')),
+          TextButton(
+            onPressed: () {
+              if (_ggufKey.currentState!.validate()) Navigator.pop(ctx, true);
+            },
+            child: const Text('Add'),
+          ),
         ],
       ),
     );
-
     if (confirmed != true) return;
 
     final prefs = await SharedPreferences.getInstance();
-    final aiConfigStr = await getAiConfig();
-    Map<String, dynamic> aiConfig = jsonDecode(aiConfigStr);
+    final aiConfig = jsonDecode(await getAiConfig()) as Map<String, dynamic>;
     final modelId = 'LocalLlama-${DateTime.now().millisecondsSinceEpoch}';
     aiConfig[modelId] = {
       'provider': 'LocalLlama',
       'apiProvider': 'LocalLlama',
       'modelName': nameController.text,
       'model': nameController.text,
-      'modelPath': path,
+      'modelUri': uri,
       'threads': 4,
       'contextSize': 4096,
       'gpuLayers': 0,
     };
     await prefs.setString('aiConfig', jsonEncode(aiConfig));
-    if (context.mounted) {
-      context.read<AIBloc>().add(AIConfigEvent(aiConfig));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Model "${nameController.text}" added to AI models')),
-      );
 
-      final modelSelectedStr = await getModelSelected();
-      Map<String, dynamic> modelSelected = jsonDecode(modelSelectedStr);
-      if ((modelSelected['chat'] as String? ?? '').isEmpty) {
-        modelSelected['chat'] = modelId;
-        await prefs.setString('modelSelected', jsonEncode(modelSelected));
-        if(context.mounted) context.read<AIBloc>().add(ModelSelectEvent(modelSelected));
-      }
+    if (!context.mounted) return;
+    context.read<AIBloc>().add(AIConfigEvent(aiConfig));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Model "${nameController.text}" added to AI models')),
+    );
+
+    final modelSelected = jsonDecode(await getModelSelected()) as Map<String, dynamic>;
+    if ((modelSelected['chat'] as String? ?? '').isEmpty) {
+      modelSelected['chat'] = modelId;
+      await prefs.setString('modelSelected', jsonEncode(modelSelected));
+      if (context.mounted) context.read<AIBloc>().add(ModelSelectEvent(modelSelected));
     }
-  }
+}
 
   Future<void> _saveCodeForgeConfig(Map<String, dynamic> currentState) async {
     if (mounted) {

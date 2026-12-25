@@ -18,6 +18,7 @@ import 'package:roxum/utils/themes.dart';
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 import '../../utils/constants.dart';
+import '../../utils/saf_write_back.dart';
 
 class CodeEditor extends StatefulWidget {
   final File filePath;
@@ -94,6 +95,7 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
         _saveTimer = Timer(const Duration(milliseconds: 200), () {
           try {
             controller.saveFile();
+            SafWriteBack.instance.markDirty(widget.filePath.path);
           } catch (_) {}
           _statusRefreshTimer?.cancel();
           _statusRefreshTimer = Timer(const Duration(milliseconds: 400), () {

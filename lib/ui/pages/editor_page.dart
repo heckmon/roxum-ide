@@ -20,6 +20,7 @@ import 'package:vector_math/vector_math_64.dart' hide Colors;
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/repo_bloc/repo_bloc.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/saf_write_back.dart';
 import '../../utils/terminal/remote_runner.dart';
 import '../../utils/terminal/terminal.dart';
 import '../../utils/constants.dart';
@@ -80,8 +81,11 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
 
   @override
   void initState() {
-    WidgetsBinding.instance.addObserver(this);
     super.initState();
+    if (widget.isProject) {
+      SafWriteBack.instance.loadFor(widget.rootDir);
+    }
+    WidgetsBinding.instance.addObserver(this);
     final uiBloc = context.read<ConfigCubit>();
     _activeEditorBloc = ActiveEditorBloc(
       widget.rootDir,
@@ -232,7 +236,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
         'PATH': '$binDir:/bin:/usr/bin',
         'HOME': homeDir,
         'ROXUM_SHARED_PATH': sharedPath,
-        'LD_LIBRARY_PATH': '$runtimesDir/node/lib:$sharedPath:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
       },
     );
 
@@ -525,6 +528,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SafWriteBack.instance.flush();
     for (final entry in _editorListeners.entries) {
       entry.key.removeListener(entry.value);
     }
@@ -1465,6 +1469,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
 
     try {
       editor.controller.saveFile();
+      SafWriteBack.instance.markDirty(editor.file.path);
       _savedSnapshotByController[editor.controller] = editor.controller.text;
       _dirtyControllers.remove(editor.controller);
       if (mounted) {
@@ -2926,7 +2931,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           final String goCommand =
   '''
   set -e
-  export GOROOT="$runtimesDir/go"
   export PATH="\$GOROOT/bin:\$PATH"
   export CC=clang
   export GOOS=android
@@ -2967,7 +2971,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   '''
   set -e
   trap 'rm -f "$rustExe"' EXIT
-  rustc "${filePath.path}" -o "$rustExe" -C linker=clang --sysroot "$runtimesDir/rust"
   $linker64 "$rustExe"
   ''';
                                           }
@@ -3170,18 +3173,29 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       ? Stack(
                                           alignment: Alignment.center,
                                           children: [
-                                            FaIcon(
-                                              FontAwesomeIcons.terminal,
-                                              color: appTheme.selectScreenCardTextColor,
-                                              size: 28,
+                                            Icon(
+                                              Icons.android,
+                                              color: Colors.green,
                                             ),
                                             Positioned(
                                               bottom: 1,
-                                              right: -1.2,
-                                              child: Icon(
-                                                Icons.android,
-                                                size: 19.8,
-                                                color: Colors.green
+                                              right: 0,
+                                              child: Container(
+                                                height: 16,
+                                                width: 16,
+                                                padding: .only(left: 1),
+                                                decoration: BoxDecoration(
+                                                  color: appTheme.scaffoldBg,
+                                                  borderRadius: .circular(3),
+                                                  border: BoxBorder.all(
+                                                    color: appTheme.selectScreenCardTextColor
+                                                  )
+                                                ),
+                                                child: FaIcon(
+                                                  FontAwesomeIcons.terminal,
+                                                  size: 12,
+                                                  color: appTheme.selectScreenCardTextColor
+                                                ),
                                               ),
                                             ),
                                           ],
@@ -3190,18 +3204,17 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           child: Stack(
                                           alignment: Alignment.center,
                                           children: [
-                                            FaIcon(
-                                              FontAwesomeIcons.terminal,
+                                            Icon(
+                                              Icons.terminal,
                                               color: appTheme.selectScreenCardTextColor,
-                                              size: 28,
                                             ),
                                             Positioned(
-                                              bottom: 5,
+                                              bottom: 4,
                                               right: 1,
                                               child: SvgPicture.asset(
                                                 "assets/icons/tux.svg",
-                                                height: 17,
-                                                width: 17
+                                                height: 18,
+                                                width: 18
                                               ),
                                             ),
                                           ],
@@ -3385,34 +3398,13 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                             ),
                             Padding(
                               padding: const EdgeInsets.only(bottom: 15),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    isRepoThere
-                                      ? "Version control (.git) found \u2713"
-                                      : "No version control (.git) found on this folder/project",
-                                    style: TextStyle(
-                                      color: Colors.grey[appTheme.isDark ? 500 : 600],
-                                    ),
-                                  ),
-                                  if (!widget.isCloned)
-                                    Card(
-                                      child: Wrap(
-                                        children: [
-                                          Padding(
-                                            padding:
-                                              const EdgeInsets.only(left: 15,top: 8, bottom: 8),
-                                            child: Text(
-                                              "Note: This is a clone of the selected folder in Roxum's private directory. Modifications here will not affect the original folder.",
-                                              style: TextStyle(
-                                                color: Colors.grey[appTheme.isDark ? 500 : 600],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
+                              child: Text(
+                                isRepoThere
+                                  ? "Version control (.git) found \u2713"
+                                  : "No version control (.git) found on this folder/project",
+                                style: TextStyle(
+                                  color: Colors.grey[appTheme.isDark ? 500 : 600],
+                                ),
                               ),
                             ),
                           ],

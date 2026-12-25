@@ -8,7 +8,6 @@ import 'package:code_forge/code_forge.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:diff_match_patch/diff_match_patch.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +18,7 @@ import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
+import 'saf_write_back.dart';
 import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
@@ -260,41 +260,8 @@ Future<Directory> setupTempDir() async {
 
 Future<Directory> setupFilesDir() async {
   final target = Directory(filesDir);
-  if (!target.existsSync()) {
-    await target.create(recursive: true);
-  }
-  final ggufDir = Directory('${target.path}/gguf');
-  if (!ggufDir.existsSync()) await ggufDir.create(recursive: true);
-
-  final currentFiles = File('${target.path}/.current_files.json');
-
-  if (!await currentFiles.exists()) {
-    await currentFiles.writeAsString(jsonEncode({}));
-    return target;
-  }
-
-  try {
-    final raw = await currentFiles.readAsString();
-    if (raw.trim().isEmpty) {
-      await currentFiles.writeAsString(jsonEncode({}));
-      return target;
-    }
-
-    final Map<String, dynamic> data = jsonDecode(raw);
-    final Map<String, String> cleaned = {};
-
-    for (final entry in data.entries) {
-      final filePath = '${target.path}/${entry.key}';
-      if (await File(filePath).exists()) {
-        cleaned[entry.key] = entry.value.toString();
-      }
-    }
-
-    await currentFiles.writeAsString(jsonEncode(cleaned), flush: true);
-  } catch (e) {
-    await currentFiles.writeAsString(jsonEncode({}), flush: true);
-  }
-
+  await target.create(recursive: true);
+  await Directory('${target.path}/gguf').create(recursive: true);
   return target;
 }
 
@@ -1568,36 +1535,37 @@ String extractRepoName(String url) {
   if (repoName.endsWith('.git')) {
     repoName = repoName.substring(0, repoName.length - 4);
   }
-
   return repoName;
 }
 
+Future<String> safKeyFor(String uri) async {
+  return (await Sha1().hash(utf8.encode(uri))).bytes.join().substring(0, 16);
+}
+
 Future<File?> pickFile() async {
-  final picked = await FilePicker.pickFile(
-    type: FileType.custom,
-  );
+  const saf = MethodChannel('roxum/saf');
+  final res = await saf.invokeMapMethod<String, dynamic>('pickSafFile');
+  if (res == null) return null;
 
-  if (picked == null) return null;
-
+  final uri = res['uri'] as String;
+  final name = res['name'] as String;
   final projectDir = await setupFilesDir();
-  final currentFiles = File('${projectDir.path}/.current_files.json');
 
-  Map<String, String> fileMap = {};
+  final targetDir = Directory('${projectDir.path}/files/${await safKeyFor(uri)}');
+  await targetDir.create(recursive: true);
+  final targetFile = File('${targetDir.path}/$name');
 
-  if (currentFiles.existsSync() && currentFiles.lengthSync() > 0) {
-    fileMap = Map<String, String>.from(
-      jsonDecode(currentFiles.readAsStringSync()),
-    );
+  try {
+    await saf.invokeMethod('readSafFileToLocal', {
+      'uri': uri,
+      'localPath': targetFile.path,
+    });
+  } on PlatformException catch (e) {
+    debugPrint('readSafFileToLocal failed: ${e.code} ${e.message}');
+    rethrow;
   }
 
-  fileMap[picked.name] = picked.uri.toString();
-
-  await currentFiles.writeAsString(jsonEncode(fileMap), flush: true);
-
-  final targetFile = File('${projectDir.path}/${picked.name}');
-
-  await targetFile.writeAsBytes(await picked.readAsBytes(), flush: true);
-
+  await SafWriteBack.instance.register(targetFile.path, uri);
   return targetFile;
 }
 
@@ -1620,13 +1588,11 @@ Future<String?> selectDir({
   required String fileName,
   required Uint8List bytes,
 }) async {
-  final uri = await FilePicker.saveFile(
-    dialogTitle: dialogeTitle,
-    fileName: fileName,
-    initialDirectory: initialDirectory,
-    bytes: bytes,
-  );
-  return uri?.toString();
+  const saf = MethodChannel('roxum/saf');
+  return saf.invokeMethod<String>('createSafFile', {
+    'fileName': fileName,
+    'bytes': bytes,
+  });
 }
 
 Future<File?> createFile(
@@ -2017,17 +1983,17 @@ bool isLspServerAvailable({
   if (!executableExists) return false;
   final normalizedExt = ext.toLowerCase();
 
-  if (normalizedExt == 'dart') {
-    return File('$runtimesDir/dart/bin/dartaotruntime').existsSync() &&
-      File('$runtimesDir/dart/bin/snapshots/analysis_server_aot.dart.snapshot')
-        .existsSync();
-  }
+  // if (normalizedExt == 'dart') {
+  //   return File('$runtimesDir/dart/bin/dartaotruntime').existsSync() &&
+  //     File('$runtimesDir/dart/bin/snapshots/analysis_server_aot.dart.snapshot')
+  //       .existsSync();
+  // }
 
-  if (normalizedExt == 'js' || normalizedExt == 'ts') {
-    return File(
-      '$runtimesDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs',
-    ).existsSync();
-  }
+  // if (normalizedExt == 'js' || normalizedExt == 'ts') {
+  //   return File(
+  //     '$runtimesDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs',
+  //   ).existsSync();
+  // }
 
   if (normalizedExt == 'c' ||
       normalizedExt == 'cpp' ||
@@ -2087,15 +2053,13 @@ Future<LspConfig?> startLspServer({
   if (executable == null) return null;
   try {
     final String sharedPath = await NativeChannel.getLibraryPath();
-    final String runtimeDir = runtimesDir;
     final String normalizedExt = ext.toLowerCase();
-    final String dartRuntimeDir = '$runtimeDir/dart';
-    final String dartRuntimeExecutable = '$dartRuntimeDir/bin/dart';
-    final String dartAotRuntimeExecutable = '$dartRuntimeDir/bin/dartaotruntime';
-    final String dartAnalysisServerSnapshot = '$dartRuntimeDir/bin/snapshots/analysis_server_aot.dart.snapshot';
-    final String resolvedExecutable = normalizedExt == 'dart'
-      ? dartAotRuntimeExecutable
-      : executable;
+    // final String dartRuntimeExecutable = '$dartRuntimeDir/bin/dart';
+    // final String dartAotRuntimeExecutable = '$dartRuntimeDir/bin/dartaotruntime';
+    // final String dartAnalysisServerSnapshot = '$dartRuntimeDir/bin/snapshots/analysis_server_aot.dart.snapshot';
+    // final String resolvedExecutable = normalizedExt == 'dart'
+    //   ? dartAotRuntimeExecutable
+    //   : executable;
     List<String> resolveServerArgs(String ext, List<String> args) {
       // TODO
       // final normalizedExt = ext.toLowerCase();
@@ -2141,10 +2105,10 @@ Future<LspConfig?> startLspServer({
 
     final resolvedArgs = (() {
       if (normalizedExt == 'ts' || normalizedExt == 'js') {
-        return [
-          "$runtimeDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs",
-          ...args,
-        ];
+        // return [
+        //   "$runtimeDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs",
+        //   ...args,
+        // ];
       } else if (normalizedExt == 'py' || normalizedExt == 'pyi') {
         return ["server"];
       } else if (normalizedExt == 'c' ||
@@ -2156,77 +2120,77 @@ Future<LspConfig?> startLspServer({
           normalizedExt == 'hh' ||
           normalizedExt == 'hxx') {
         return [
-          '--init={"cache":{"directory":"$tempDir/.ccls-cache"}, "clang":{"extraArgs":["-isystem","$runtimeDir/clang/sysroot/usr/include/c++/v1","-isystem","$runtimeDir/clang/sysroot/usr/include","-isystem","$runtimeDir/clang/lib/clang/21/include"],"resourceDir":"$runtimeDir/clang/lib/clang/21"}}',
+          // '--init={"cache":{"directory":"$tempDir/.ccls-cache"}, "clang":{"extraArgs":["-isystem","$runtimeDir/clang/sysroot/usr/include/c++/v1","-isystem","$runtimeDir/clang/sysroot/usr/include","-isystem","$runtimeDir/clang/lib/clang/21/include"],"resourceDir":"$runtimeDir/clang/lib/clang/21"}}',
         ];
       } else if (normalizedExt == 'dart') {
         return [
-          dartAnalysisServerSnapshot,
-          "--protocol=lsp",
-          "--dart-sdk=$dartRuntimeDir",
+          // dartAnalysisServerSnapshot,
+          // "--protocol=lsp",
+          // "--dart-sdk=$dartRuntimeDir",
         ];
       }
       return resolveServerArgs(ext, args);
     })();
 
     final resolvedEnvironment = {
-      ...environment ?? {},
-      'PATH': '$binDir:$runtimeDir/dart/bin:/bin:/usr/bin:${Platform.environment['PATH'] ?? ''}',
-      'ROXUM_SHARED_PATH': sharedPath,
-      'LD_LIBRARY_PATH': '${normalizedExt == 'dart' ? '$sharedPath:$libDir' : '$libDir:$runtimeDir/clang:$runtimeDir/node/lib:$sharedPath'}:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
-      if (normalizedExt == 'dart') 'DART_ROOT': dartRuntimeDir,
-      'JAVA_HOME': '$runtimeDir/java-21-openjdk',
+      // ...environment ?? {},
+      // 'PATH': '$binDir:$runtimeDir/dart/bin:/bin:/usr/bin:${Platform.environment['PATH'] ?? ''}',
+      // 'ROXUM_SHARED_PATH': sharedPath,
+      // 'LD_LIBRARY_PATH': '${normalizedExt == 'dart' ? '$sharedPath:$libDir' : '$libDir:$runtimeDir/clang:$runtimeDir/node/lib:$sharedPath'}:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
+      // if (normalizedExt == 'dart') 'DART_ROOT': dartRuntimeDir,
+      // 'JAVA_HOME': '$runtimeDir/java-21-openjdk',
     };
 
-    if (normalizedExt == 'dart') {
-      try {
-        final config = await LspStdioConfig.start(
-          executable: resolvedExecutable,
-          capabilities: capabilities ?? const LspClientCapabilities(),
-          args: resolvedArgs,
-          environment: resolvedEnvironment,
-          workspacePath: workspacePath,
-          languageId: langId.toLowerCase(),
-        );
-        debugPrint('Dart LSP started with AOT runtime executable: $resolvedExecutable');
-        return config;
-      } catch (primaryError) {
-        debugPrint(
-          'Primary Dart LSP startup failed with $resolvedExecutable: $primaryError',
-        );
-        final fallbackExecutable = dartRuntimeExecutable;
-        final fallbackConfig = await LspStdioConfig.start(
-          executable: fallbackExecutable,
-          capabilities: capabilities ?? const LspClientCapabilities(),
-          args: [
-            'language-server',
-            '--protocol=lsp',
-            '--sdk=$dartRuntimeDir',
-          ],
-          environment: resolvedEnvironment,
-          workspacePath: workspacePath,
-          languageId: langId.toLowerCase(),
-        );
-        debugPrint('Dart LSP started with fallback executable: $fallbackExecutable');
-        return fallbackConfig;
-      }
-    }
+    // if (normalizedExt == 'dart') {
+    //   try {
+    //     final config = await LspStdioConfig.start(
+    //       executable: resolvedExecutable,
+    //       capabilities: capabilities ?? const LspClientCapabilities(),
+    //       args: resolvedArgs,
+    //       environment: resolvedEnvironment,
+    //       workspacePath: workspacePath,
+    //       languageId: langId.toLowerCase(),
+    //     );
+    //     debugPrint('Dart LSP started with AOT runtime executable: $resolvedExecutable');
+    //     return config;
+    //   } catch (primaryError) {
+    //     debugPrint(
+    //       'Primary Dart LSP startup failed with $resolvedExecutable: $primaryError',
+    //     );
+    //     final fallbackExecutable = dartRuntimeExecutable;
+    //     final fallbackConfig = await LspStdioConfig.start(
+    //       executable: fallbackExecutable,
+    //       capabilities: capabilities ?? const LspClientCapabilities(),
+    //       args: [
+    //         'language-server',
+    //         '--protocol=lsp',
+    //         '--sdk=$dartRuntimeDir',
+    //       ],
+    //       environment: resolvedEnvironment,
+    //       workspacePath: workspacePath,
+    //       languageId: langId.toLowerCase(),
+    //     );
+    //     debugPrint('Dart LSP started with fallback executable: $fallbackExecutable');
+    //     return fallbackConfig;
+    //   }
+    // }
 
-    final initializationOptions = normalizedExt == 'zig'
-      ? {
-          'zig_exe_path': '$binDir/zig',
-        }
-      : <String, dynamic>{};
+    // final initializationOptions = normalizedExt == 'zig'
+    //   ? {
+    //       'zig_exe_path': '$binDir/zig',
+    //     }
+    //   : <String, dynamic>{};
 
-    final config = await LspStdioConfig.start(
-      executable: resolvedExecutable,
-      capabilities: capabilities ?? const LspClientCapabilities(),
-      args: resolvedArgs,
-      environment: resolvedEnvironment,
-      workspacePath: workspacePath,
-      languageId: langId.toLowerCase(),
-      initializationOptions: initializationOptions
-    );
-    return config;
+    // final config = await LspStdioConfig.start(
+    //   executable: resolvedExecutable,
+    //   capabilities: capabilities ?? const LspClientCapabilities(),
+    //   args: resolvedArgs,
+    //   environment: resolvedEnvironment,
+    //   workspacePath: workspacePath,
+    //   languageId: langId.toLowerCase(),
+    //   initializationOptions: initializationOptions
+    // );
+    // return config;
   } catch (e) {
     debugPrint('LSP Initialization failed: $e');
   }
@@ -2235,8 +2199,6 @@ Future<LspConfig?> startLspServer({
 
 class NativeChannel {
   static const MethodChannel _channel = MethodChannel('com.roxum');
-  static const MethodChannel _pfdMethodChannel = MethodChannel('roxum/pfd');
-  static const EventChannel _pfdEventChannel = EventChannel('roxum/pfd_events');
 
   static Future<String> getLibraryPath() async {
     try {
@@ -2278,48 +2240,6 @@ class NativeChannel {
     }
   }
 
-  static Future<bool> isModuleInstalled(String moduleName) async {
-    try {
-      final bool? installed = await _pfdMethodChannel.invokeMethod<bool>(
-        'isModuleInstalled',
-        {'moduleName': moduleName},
-      );
-      return installed ?? false;
-    } on PlatformException catch (e) {
-      debugPrint('Failed to check module install state: ${e.message}');
-      return false;
-    }
-  }
-
-  static Future<void> installModule(String moduleName) async {
-    await _pfdMethodChannel.invokeMethod(
-      'installModule',
-      {'moduleName': moduleName},
-    );
-  }
-
-  static Future<void> uninstallModule(String moduleName) async {
-    await _pfdMethodChannel.invokeMethod(
-      'uninstallModule',
-      {'moduleName': moduleName},
-    );
-  }
-
-  static Future<void> copyModuleAssetToPath({
-    required String moduleName,
-    required String assetName,
-    required String targetPath,
-  }) async {
-    await _pfdMethodChannel.invokeMethod(
-      'copyModuleAssetToPath',
-      {
-        'moduleName': moduleName,
-        'assetName': assetName,
-        'targetPath': targetPath,
-      },
-    );
-  }
-
   static Future<bool> syncImportedItem({
     required String sourceUri,
     required String localPath,
@@ -2339,15 +2259,6 @@ class NativeChannel {
       debugPrint('Failed to sync imported item: ${e.message}');
       return false;
     }
-  }
-
-  static Stream<Map<String, dynamic>> moduleInstallEvents() {
-    return _pfdEventChannel.receiveBroadcastStream().map((event) {
-      if (event is Map) {
-        return Map<String, dynamic>.from(event);
-      }
-      return <String, dynamic>{};
-    }).where((event) => event.isNotEmpty);
   }
 }
 

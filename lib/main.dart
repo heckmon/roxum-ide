@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:roxum/utils/extension_manager.dart';
+import 'package:roxum/utils/saf_write_back.dart';
 import 'bloc/repo_bloc/repo_bloc.dart';
 import 'bloc/ui_bloc/ui_bloc.dart';
 import 'ui/pages/start_screen.dart';
@@ -16,6 +17,7 @@ import 'utils/terminal/terminal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SafWriteBack.instance.loadAll();
   await migrateSharedStorageRoots();
   final recent = await getRecent();
   final appTheme = await getAppTheme();

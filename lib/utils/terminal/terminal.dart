@@ -784,7 +784,6 @@ class _SetupTerminalState extends State<SetupTerminal> {
         'GIT_SSL_CAINFO': '$certDir/cacert.pem',
         'CURL_CA_BUNDLE': '$certDir/cacert.pem',
         'SSL_CERT_FILE': '$certDir/cacert.pem',
-        'ZIG_LIB_DIR': '$runtimesDir/zig/lib',
       };
 
       final process = Pty.start(
@@ -1311,13 +1310,38 @@ $accentColor Build something remarkable.$reset
             showFeedback: true,
             isBash: true,
           ),
-          leadingIcon: Icon(
-            Icons.terminal,
-            color: appTheme.selectScreenCardTextColor,
-            size: 20,
+          leadingIcon: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(
+                Icons.android,
+                color: Colors.green,
+              ),
+              Positioned(
+                bottom: 1,
+                right: 0,
+                child: Container(
+                  height: 13,
+                  width: 13,
+                  padding: .only(left: 1),
+                  decoration: BoxDecoration(
+                    color: appTheme.scaffoldBg,
+                    borderRadius: .circular(3),
+                    border: BoxBorder.all(
+                      color: appTheme.selectScreenCardTextColor
+                    )
+                  ),
+                  child: FaIcon(
+                    FontAwesomeIcons.terminal,
+                    size: 9,
+                    color: appTheme.selectScreenCardTextColor
+                  ),
+                ),
+              ),
+            ],
           ),
           child: Text(
-            'Native bash',
+            'Android terminal',
             style: TextStyle(color: appTheme.selectScreenCardTextColor),
           ),
         ),

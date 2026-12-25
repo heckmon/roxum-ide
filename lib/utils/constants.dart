@@ -3,7 +3,6 @@ const binDir = "$appDir/bin";
 const libDir = "$appDir/lib";
 const tempDir = "$appDir/tmp";
 const homeDir = "$appDir/home";
-const runtimesDir = "$appDir/runtimes";
 const certDir = "$appDir/files/certs";
 const extServerDir = "$appDir/extension_server";
 const alpineRoot = "$appDir/files/alpine";
