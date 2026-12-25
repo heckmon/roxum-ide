@@ -973,6 +973,19 @@ class MartLLM extends OpenAiCompatible {
   MartLLM({required this.apiKey, this.model = defaultModel});
 }
 
+/// TrustedRouter (https://trustedrouter.com): OpenAI-compatible LLM router.
+/// Model ids are `vendor/model`, like `deepseek/deepseek-v4-flash`, see
+/// https://api.trustedrouter.com/v1/models
+class TrustedRouter extends OpenAiCompatible {
+  static const String defaultModel = "deepseek/deepseek-v4-flash";
+
+  @override
+  String get baseUrl => "https://api.trustedrouter.com/v1";
+  @override
+  final String apiKey, model;
+  TrustedRouter({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;
