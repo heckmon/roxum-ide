@@ -960,6 +960,19 @@ class Hopscotch extends OpenAiCompatible {
   Hopscotch({required this.apiKey, this.model = defaultModel});
 }
 
+/// MartLLM (https://martllm.com): OpenAI-compatible API for text, image, video,
+/// music and speech models from many makers with one key. Model ids are
+/// `maker/model`, like `anthropic/claude-sonnet-5.6`, see https://martllm.com/models
+class MartLLM extends OpenAiCompatible {
+  static const String defaultModel = "anthropic/claude-sonnet-5.6";
+
+  @override
+  String get baseUrl => "https://api.martllm.com/v1";
+  @override
+  final String apiKey, model;
+  MartLLM({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;
