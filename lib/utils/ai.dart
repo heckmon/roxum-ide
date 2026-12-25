@@ -973,7 +973,7 @@ class MartLLM extends OpenAiCompatible {
   MartLLM({required this.apiKey, this.model = defaultModel});
 }
 
-/// TrustedRouter (https://trustedrouter.com): OpenAI-compatible LLM router.
+/// TrustedRouter (https://trustedrouter.com?utm_source=roxum-ide): OpenAI-compatible LLM router.
 /// Model ids are `vendor/model`, like `deepseek/deepseek-v4-flash`, see
 /// https://api.trustedrouter.com/v1/models
 class TrustedRouter extends OpenAiCompatible {
@@ -981,6 +981,8 @@ class TrustedRouter extends OpenAiCompatible {
 
   @override
   String get baseUrl => "https://api.trustedrouter.com/v1";
+  @override
+  Map<String, String> get headers => {...super.headers, "X-Title": "Roxum IDE"};
   @override
   final String apiKey, model;
   TrustedRouter({required this.apiKey, this.model = defaultModel});
