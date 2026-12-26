@@ -1869,6 +1869,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case AimlApi():
       case Hopscotch():
       case MartLLM():
+      case Bf16():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1941,6 +1942,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case AimlApi():
       case Hopscotch():
       case MartLLM():
+      case Bf16():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {
