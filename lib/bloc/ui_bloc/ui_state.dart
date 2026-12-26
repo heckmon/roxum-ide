@@ -164,6 +164,11 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       return MartLLM(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : MartLLM.defaultModel);
     case 'TrustedRouter':
       return TrustedRouter(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : TrustedRouter.defaultModel);
+    case GmiCloud.providerName:
+      return GmiCloud(
+        apiKey: apiKey.trim(),
+        model: modelName.trim().isEmpty ? GmiCloud.defaultModel : modelName.trim(),
+      );
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;
@@ -264,6 +269,14 @@ class AIState {
         }
         return _modelFromConfig(config[modelSelected['chat']] as Map<String, dynamic>);
       })();
+
+  Models? chatModelFor(String? selectedId) {
+    if (selectedId == null || selectedId.isEmpty || selectedId == modelSelected['chat']) {
+      return chatModel;
+    }
+    final selected = config[selectedId];
+    return selected is Map<String, dynamic> ? _modelFromConfig(selected) : null;
+  }
 
   AIState copyWith({
     Map<String, dynamic>? config,

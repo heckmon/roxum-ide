@@ -1870,6 +1870,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Hopscotch():
       case MartLLM():
       case TrustedRouter():
+      case GmiCloud():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1943,6 +1944,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Hopscotch():
       case MartLLM():
       case TrustedRouter():
+      case GmiCloud():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {
@@ -2637,7 +2639,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
             builder: (context, appThemeState) {
               return BlocBuilder<AIBloc, AIState>(
                 builder: (context, aiState) {
-                  final Models? chatModel = aiState.chatModel;
+                  final Models? chatModel = aiState.chatModelFor(aiChatUIState.selectedModelId);
                   final bool externalModelConfigured = !(aiState.config.isEmpty || aiState.modelSelected.isEmpty);
 
                   return BlocBuilder<ChatSessionBloc, ChatSessionState>(
@@ -2727,7 +2729,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       textColor, 
                                                       isDark,
                                                       copilotSignedIn,
-                                                      aiChatUIState.selectedModelId,
+                                                      aiChatUIState.selectedModelId ?? aiState.modelSelected['chat'],
                                                     ),
                                                     Row(
                                                       children: [
