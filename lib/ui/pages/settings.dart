@@ -15,6 +15,7 @@ import 'package:roxum/ui/widgets/flutter_switch.dart';
 import 'package:roxum/ui/widgets/gguf_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../utils/ai.dart' show GmiCloud;
 import '../../utils/alpine/disk_usage.dart';
 import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
@@ -142,6 +143,7 @@ int main() {
     "MartLLM",
     "TrustedRouter",
     "Infer",
+    GmiCloud.providerName,
     "Custom",
     "LocalLlama"
   ];
@@ -991,6 +993,18 @@ int main() {
     modelIdController.clear();
   }
 
+  void _updateGmiFields(String? previous, String? next) {
+    final wasGmi = previous == GmiCloud.providerName;
+    final isGmi = next == GmiCloud.providerName;
+    if (wasGmi == isGmi) return;
+    if (previous != null) apiController.clear();
+    if (isGmi && modelNameController.text.trim().isEmpty) {
+      modelNameController.text = GmiCloud.defaultModel;
+    } else if (wasGmi && modelNameController.text == GmiCloud.defaultModel) {
+      modelNameController.clear();
+    }
+  }
+
   Future<void> _showModelDialog({
     required BuildContext context,
     required AIState aiState,
@@ -1014,6 +1028,7 @@ int main() {
         : '';
     apiController.text = isEditing ? (existingConfig['apiKey']?.toString() ?? '') : '';
     modelIdController.text = isEditing ? editingModelId : '';
+    _updateGmiFields(null, provider);
 
     final customUrlController = TextEditingController(
       text: isEditing ? (existingConfig['url']?.toString() ?? '') : '',
@@ -1106,6 +1121,7 @@ int main() {
                               ),
                               onChanged: (val) {
                                 setDialogState(() {
+                                  _updateGmiFields(provider, val);
                                   provider = val;
                                 });
                               },
@@ -1177,7 +1193,7 @@ int main() {
                                 if (isCustomProvider) {
                                   return null;
                                 }
-                                return value == null || value.isEmpty
+                                return value == null || value.trim().isEmpty
                                     ? 'Enter a valid API key'
                                     : null;
                               },
@@ -5072,6 +5088,7 @@ int main() {
                                 height: 45,
                                 child: ElevatedButton(
                                   onPressed: (){
+                                    _clearModelDialogControllers();
                                     String? provider;
                                     String customHttpMethod = 'POST';
                                     String customToolCallingMethod = 'openAiCompatible';
@@ -5158,6 +5175,7 @@ int main() {
                                                             ),
                                                             onChanged: (val){
                                                               setDialogState(() {
+                                                                _updateGmiFields(provider, val);
                                                                 provider = val;
                                                               });
                                                             },
@@ -5185,8 +5203,9 @@ int main() {
                                                               if (isCustomProvider) {
                                                                 return null;
                                                               }
-                                                              return value == null || value.isEmpty ? "Enter a valid API key" : null;
-                                                            }
+                                                              return value == null || value.trim().isEmpty ? "Enter a valid API key" : null;
+                                                            },
+                                                            true,
                                                           ),
                                                           if (isCustomProvider) ...[
                                                             const SizedBox(height: 15),
@@ -5366,10 +5385,11 @@ int main() {
                                                               };
                                                               final newConfig = Map<String, dynamic>.from(aiState.config)..addAll(aiConfig);
                                                               await prefs.setString('aiConfig', jsonEncode(newConfig));
+                                                              final currentModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
+                                                              currentModelSelected['chat'] = modelId;
+                                                              await prefs.setString('modelSelected', jsonEncode(currentModelSelected));
                                                               if (context.mounted) {
                                                                 context.read<AIBloc>().add(AIConfigEvent(newConfig));
-                                                                final currentModelSelected = Map<String, dynamic>.from(newConfig);
-                                                                currentModelSelected['chat'] = modelId;
                                                                 context.read<AIBloc>().add(ModelSelectEvent(currentModelSelected));
                                                                 ScaffoldMessenger.of(context).showSnackBar(
                                                                   SnackBar(content: Text("Successfully created model $modelName"))

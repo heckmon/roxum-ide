@@ -1001,6 +1001,17 @@ class Infer extends OpenAiCompatible {
   Infer({required this.apiKey, this.model = defaultModel});
 }
 
+class GmiCloud extends OpenAiCompatible {
+  static const String providerName = "GMI Cloud";
+  static const String defaultModel = "deepseek-ai/DeepSeek-V4.1-Flash";
+
+  @override
+  String get baseUrl => "https://api.gmi-serving.com/v1";
+  @override
+  final String apiKey, model;
+  GmiCloud({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;
