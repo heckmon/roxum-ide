@@ -2041,40 +2041,31 @@ Future<LspConfig?> startLspServer({
   required String langId,
   Map<String, String>? environment,
   LspClientCapabilities? capabilities,
+  void Function(AlpineLspSession session)? onSessionCreated,
 }) async {
   if (executable == null || executable.isEmpty) return null;
-
   try {
-
-    //TODO - wire it for all
-//     final script = '''
-// if ! command -v ${shellQuote(executable)} >/dev/null 2>&1; then
-//   echo "Installing LSP server for $langId..." >&2
-//   apk add --no-cache nodejs npm || { echo "apk install failed" >&2; exit 127; }
-//   npm install -g pyright || { echo "npm install failed" >&2; exit 127; }
-// fi
-// exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}
-// ''';
     final script = 'exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}';
-
     final lspSession = await AlpineLspSession.spawn(
       argv: ['sh', '-c', script],
       cwd: workspacePath,
       env: {
         'HOME': '/mnt/roxum/root/home',
-        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
+        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:'
+            '/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
         ...?environment,
       },
     );
 
-    final config = LspStreamConfig(
+    onSessionCreated?.call(lspSession);
+
+    return LspStreamConfig(
       channel: lspSession.jsonChannel,
       workspacePath: workspacePath,
       languageId: langId.toLowerCase(),
       capabilities: capabilities ?? LspClientCapabilities(),
       responseTimeout: const Duration(seconds: 60),
     );
-    return config;
   } catch (e) {
     debugPrint('LSP startup failed for $langId: $e');
     return null;

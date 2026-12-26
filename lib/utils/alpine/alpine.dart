@@ -297,7 +297,10 @@ class Alpine {
     if (type == _tStdioEof) {
       if (payload.isEmpty) return;
       final s = _lspChannels[payload[0]];
-      if (s != null && !s._in.isClosed) s._in.close();
+      if (s != null) {
+        if (!s._in.isClosed) s._in.close();
+        if (!s._jsonIn.isClosed) s._jsonIn.close();
+      }
       return;
     }
 

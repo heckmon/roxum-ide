@@ -202,29 +202,27 @@ static void pump_lsp(unsigned ch) {
 }
 
 static void reap_children(void) {
-    for (;;) {
+    for (int ch = 0; ch < MAX_LSP; ch++) {
+        if (lsp_pid[ch] <= 0) continue;
+
         int status = 0;
-        pid_t pid = waitpid(-1, &status, WNOHANG);
-        if (pid <= 0) break;
+        pid_t pid = waitpid(lsp_pid[ch], &status, WNOHANG);
+        if (pid <= 0) continue;   // 0 = still running, -1 = error
 
         int code = WIFEXITED(status) ? WEXITSTATUS(status)
         : WIFSIGNALED(status) ? -WTERMSIG(status)
         : -1;
 
-        for (int ch = 0; ch < MAX_LSP; ch++) {
-            if (lsp_pid[ch] == pid) {
-                lsp_pid[ch] = -1;
-                unsigned char payload[5] = {
-                    (unsigned char)ch,
-                    (unsigned char)(code >> 24),
-                    (unsigned char)(code >> 16),
-                    (unsigned char)(code >> 8),
-                    (unsigned char)(code),
-                };
-                send_frame(T_SPAWN_EXIT, 0, payload, 5);
-                break;
-            }
-        }
+        if (lsp_stdin[ch] >= 0) { close(lsp_stdin[ch]); lsp_stdin[ch] = -1; }
+        lsp_pid[ch] = -1;
+        unsigned char payload[5] = {
+            (unsigned char)ch,
+            (unsigned char)(code >> 24),
+            (unsigned char)(code >> 16),
+            (unsigned char)(code >> 8),
+            (unsigned char)(code),
+        };
+        send_frame(T_SPAWN_EXIT, 0, payload, 5);
     }
 }
 
@@ -323,8 +321,12 @@ static void handle_frame(unsigned char type, unsigned char sid, const unsigned c
     case T_STDIO: {
         if (len < 1) break;
         unsigned ch = p[0];
-        if (ch < MAX_LSP && lsp_stdin[ch] >= 0)
+        if (ch >= MAX_LSP) break;
+        if (len == 1) {
+            if (lsp_stdin[ch] >= 0) { close(lsp_stdin[ch]); lsp_stdin[ch] = -1; }
+        } else if (lsp_stdin[ch] >= 0) {
             (void)write_all(lsp_stdin[ch], p + 1, len - 1);
+        }
         break;
     }}
 }

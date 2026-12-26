@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roxum/utils/constants.dart';
 import '../../utils/ai.dart';
 import '../../utils/agentic_tool_catalog.dart';
+import '../../utils/alpine/alpine.dart';
 import '../../utils/copilot/copilot_auth.dart';
 import '../../utils/copilot/copilot_chat.dart';
 import '../../utils/copilot/copilot_lsp.dart';
@@ -158,6 +159,7 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final Map<String, dynamic> config;
   static final Map<String, LspConfig?> _globalLspConfigs = {};
   static final Map<String, Future<LspConfig?>> _lspStartupFutures = {};
+  static final Map<String, AlpineLspSession> _lspSessions = {}; 
   final Map<String, LspConfig?> _lspConfigs = _globalLspConfigs;
   final Set<CodeForgeController> _watched = {};
   final Map<CodeForgeController, VoidCallback> _listenerMap = {};
@@ -212,6 +214,9 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
       workspacePath: rootDir,
       langId: languageId,
       capabilities: capabilities,
+      onSessionCreated: (session) {
+        _lspSessions[key] = session;
+      },
     ).then((config) {
       _lspConfigs[key] = config;
       return config;
@@ -233,11 +238,36 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   }
 
   @override
-  Future<void> close() {
+  Future<void> close() async {
     for (final c in _watched) {
       c.removeListener(_listenerMap[c]!);
     }
     _watched.clear();
+
+    final prefix = '${Directory(rootDir).absolute.path.toLowerCase()}::';
+    final keys = _lspConfigs.keys.where((k) => k.startsWith(prefix)).toList();
+
+    for (final k in keys) {
+      final config = _lspConfigs.remove(k);
+      final session = _lspSessions.remove(k);
+
+      if (config != null) {
+        try { await config.shutdown().timeout(const Duration(seconds: 5)); }
+        catch (_) {}
+        try { await config.exitServer().timeout(const Duration(seconds: 2)); }
+        catch (_) {}
+      }
+
+      if (session != null) {
+        try {
+          await session.exitCode.timeout(const Duration(seconds: 3));
+        } on TimeoutException {
+          debugPrint('[LSP] $k did not exit gracefully; forcing stdin close');
+          session.dispose();
+        }
+      }
+    }
+
     return super.close();
   }
 

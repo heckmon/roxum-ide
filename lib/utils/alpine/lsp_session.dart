@@ -13,6 +13,8 @@ class AlpineLspSession {
   final BytesBuilder _rx = BytesBuilder(copy: false);
   final Completer<int?> _exit = Completer<int?>();
 
+  Future<int?> get exitCode => _exit.future;
+
   AlpineLspSession._(this.channelId) {
     channel = StreamChannel(_in.stream, _out.sink);
     _out.stream.listen((data) {
@@ -110,7 +112,11 @@ class AlpineLspSession {
     Alpine._lspChannels.remove(channelId);
     if (!_in.isClosed) _in.close();
     if (!_out.isClosed) _out.close();
-    if (!_jsonIn.isClosed) _jsonIn.close();
+
+    final frame = Uint8List(1);
+    frame[0] = channelId;
+    Alpine._send(Alpine._tStdio, 0, frame);
+
     if (!_exit.isCompleted) _exit.complete(null);
   }
 }
