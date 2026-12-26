@@ -162,6 +162,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       return Hopscotch(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Hopscotch.defaultModel);
     case 'MartLLM':
       return MartLLM(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : MartLLM.defaultModel);
+    case 'bf16.ai':
+      return Bf16(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Bf16.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;

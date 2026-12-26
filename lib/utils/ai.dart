@@ -973,6 +973,21 @@ class MartLLM extends OpenAiCompatible {
   MartLLM({required this.apiKey, this.model = defaultModel});
 }
 
+/// bf16.ai (https://bf16.ai): OpenAI-compatible API with 11 endpoints
+/// (4 `bf16/auto*` smart routers and 7 concrete 1M-context / 131K-output
+/// models). Model ids follow `vendor/model`, like
+/// `deepseek/deepseek-v4.1-flash-uncensored`; live catalog at
+/// https://api.bf16.ai/v1/models
+class Bf16 extends OpenAiCompatible {
+  static const String defaultModel = "deepseek/deepseek-v4.1-flash-uncensored";
+
+  @override
+  String get baseUrl => "https://api.bf16.ai/v1";
+  @override
+  final String apiKey, model;
+  Bf16({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;
