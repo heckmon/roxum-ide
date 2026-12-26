@@ -141,6 +141,7 @@ int main() {
     "Hopscotch",
     "MartLLM",
     "TrustedRouter",
+    "Infer",
     "Custom",
     "LocalLlama"
   ];
