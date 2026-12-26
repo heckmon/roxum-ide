@@ -191,6 +191,9 @@ class LanguageSpec {
   final Mode? language;
   final String? command, installCommand;
   final List<CustomCodeSnippet>? customCodeSnippet;
+
+  String? lspExecutable;
+  List<String> args = []; 
   
   LanguageSpec({
     required this.name,
@@ -222,7 +225,7 @@ final langpython = LanguageSpec(
   packages: ['python3'],
   binaries: ['python3'],
   command: 'python3 {file}',
-);
+)..lspExecutable = 'ty' ..args = ['server'];
 final langjavascript = LanguageSpec(
   name: 'Javascript',
   extensions: ['js', 'mjs', 'cjs'],
@@ -276,7 +279,7 @@ final langc = LanguageSpec(
   packages: ['gcc'],
   binaries: ['gcc'],
   command: 'gcc {file} -o {out} && {out}',
-);
+)..lspExecutable = 'clangd' ..args = const [];
 
 final langH = LanguageSpec(
   name: 'C/C++ header file',

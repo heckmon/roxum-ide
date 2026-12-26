@@ -559,7 +559,8 @@ class MainActivity : FlutterActivity() {
         val projectsRoot = File("/storage/emulated/0/Android/media/$packageName/Projects")
         if (!projectsRoot.exists()) projectsRoot.mkdirs()
 
-        val target = File(projectsRoot, "${src.name ?: "ImportedProject"}-${uriHash(treeUri.toString())}")
+        val name = src.name ?: "ImportedProject"
+        val target = uniqueProjectDir(projectsRoot, name, treeUri.toString())
         val totalBytes = calculateDocumentBytes(src)
         val copiedBytes = AtomicLong(0L)
         val manifest = mutableMapOf<String, String>()
@@ -965,6 +966,22 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun uniqueProjectDir(root: File, baseName: String, treeUri: String): File {
+        val existing = root.listFiles()?.firstOrNull { dir ->
+            val meta = File(dir, ".roxum_source.json")
+            meta.exists() && JSONObject(meta.readText()).optString("sourceUri") == treeUri
+        }
+        if (existing != null) return existing
+
+        var candidate = File(root, baseName)
+        var i = 2
+        while (candidate.exists()) {
+            candidate = File(root, "$baseName-$i")
+            i++
+        }
+        return candidate
     }
 
     private fun buildUniqueFile(directory: File, baseName: String): File {

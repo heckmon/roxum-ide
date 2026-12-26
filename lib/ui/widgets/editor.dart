@@ -395,17 +395,16 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     if (selectedLanguage.name == language.name) return;
 
     final activeEditorBloc = context.read<ActiveEditorBloc>();
-    // final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
-    // TODO
-    // LspConfig? nextLspConfig;
-    // if (codeForgeConfig['enableLSP'] == true) {
-    //   nextLspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
-    //     languageId: _lspLanguageIdForPath(selectedLanguage, file.path),
-    //     ext: lspServerExtForFilePath(file.path),
-    //     executable: selectedLanguage.lspExecutable,
-    //     args: selectedLanguage.args ?? const [],
-    //   );
-    // }
+    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
+    LspConfig? nextLspConfig;
+    if (codeForgeConfig['enableLSP'] == true) {
+      nextLspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
+        languageId: _lspLanguageIdForPath(selectedLanguage, file.path),
+        ext: lspServerExtForFilePath(file.path),
+        executable: selectedLanguage.lspExecutable,
+        args: selectedLanguage.args,
+      );
+    }
 
     if (!mounted) return;
 
@@ -433,8 +432,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
     setState(() {
       language = selectedLanguage;
-      // TODO
-      // controller.lspConfig = nextLspConfig;
+      controller.lspConfig = nextLspConfig;
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -934,15 +932,14 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
       workspacePath: widget.workspacePath,
       languageId: lspLanguageId,
     );
-    // TODO
-    // final lspExt = language.extensions.isNotEmpty
-    //     ? language.extensions[0]
-    //     : path.extension(file.path).replaceFirst('.', '');
-    // final isLspServerInstalled = isLspServerAvailable(
-    //   ext: lspExt,
-    //   executable: language.lspExecutable,
-    //   args: language.args ?? const [],
-    // );
+    final lspExt = language.extensions.isNotEmpty
+        ? language.extensions[0]
+        : path.extension(file.path).replaceFirst('.', '');
+    final isLspServerInstalled = isLspServerAvailable(
+      ext: lspExt,
+      executable: language.lspExecutable,
+      args: language.args,
+    );
     final workspaceLspConfig = activeEditorBloc.sharedLspConfigs[lspCacheKey];
     final isWorkspaceLspRunning =
         workspaceLspConfig != null && workspaceLspConfig == controller.lspConfig;
@@ -954,7 +951,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
       lspFeatureToggle[language.name.toLowerCase()] ?? const [],
     );
     bool isLspFeatureEnabled(String feature) {
-      if (!lspEnabled || /*TODO !isLspServerInstalled || */ !isWorkspaceLspRunning) {
+      if (!lspEnabled || !isLspServerInstalled || !isWorkspaceLspRunning) {
         return false;
       }
       return !disabledLspFeatures.contains(feature);
@@ -1479,20 +1476,18 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                                         orElse: () => languages[0],
                                       );
 
-                                      // TODO
+                                      final config = context.read<ConfigCubit>().state.codeForgeConfig;
+                                      LspConfig? lspConfig;
+                                      if (config['enableLSP']) {
+                                        lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
+                                          languageId: _lspLanguageIdForPath(lang, targetFile.path),
+                                          ext: lspServerExtForFilePath(targetFile.path),
+                                          executable: lang.lspExecutable,
+                                          args: lang.args,
+                                        );
+                                      }
                             
-                                      // final config = context.read<ConfigCubit>().state.codeForgeConfig;
-                                      // LspConfig? lspConfig;
-                                      // if (config['enableLSP']) {
-                                      //   lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
-                                      //     languageId: _lspLanguageIdForPath(lang, targetFile.path),
-                                      //     ext: lspServerExtForFilePath(targetFile.path),
-                                      //     executable: lang.lspExecutable,
-                                      //     args: lang.args ?? [],
-                                      //   );
-                                      // }
-                            
-                                      final newController = CodeForgeController(/*TODO lspConfig: lspConfig */);
+                                      final newController = CodeForgeController(lspConfig: lspConfig);
                                       await _applyPendingAgenticDiffForFile(newController, targetFile.path);
                                       final newEditor = ActiveEditor(
                                         file: targetFile,

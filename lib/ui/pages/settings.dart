@@ -16,11 +16,12 @@ import 'package:roxum/ui/widgets/gguf_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../utils/ai.dart' show GmiCloud;
+import '../../utils/alpine/disk_usage.dart';
 import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
-import '../../utils/terminal/alpine.dart';
+import '../../utils/alpine/alpine.dart';
 import '../../utils/themes.dart';
 import '../widgets/small_widgets.dart';
 
@@ -141,6 +142,7 @@ int main() {
     "Hopscotch",
     "MartLLM",
     "TrustedRouter",
+    "Infer",
     GmiCloud.providerName,
     "Custom",
     "LocalLlama"
@@ -5951,7 +5953,7 @@ int main() {
                                       controller: excludeScrollCtrl,
                                       child: ListView(
                                         controller: excludeScrollCtrl,
-                                        children: languages.where((langs) => false /* TODO langs.lspExecutable != null */).map((lang) {
+                                        children: languages.where((langs) => langs.lspExecutable != null).map((lang) {
                                           final langKey = lang.name.toLowerCase();
                                           final disabledFeatures = List<String>.from(currentFeatureToggle[langKey] ?? []);
                                           final hasDisabledFeatures = disabledFeatures.isNotEmpty;

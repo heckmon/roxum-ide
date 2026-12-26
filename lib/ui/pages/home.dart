@@ -7,7 +7,7 @@ import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/ui/pages/extension_marketplace.dart';
-import 'package:roxum/utils/terminal/alpine.dart';
+import 'package:roxum/utils/alpine/alpine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';

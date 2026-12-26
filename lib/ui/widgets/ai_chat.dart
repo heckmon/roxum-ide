@@ -1870,6 +1870,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Hopscotch():
       case MartLLM():
       case TrustedRouter():
+      case Infer():
       case GmiCloud():
       case CustomModel():
         for (final line in chunk.split('\n')) {
@@ -1944,6 +1945,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Hopscotch():
       case MartLLM():
       case TrustedRouter():
+      case Infer():
       case GmiCloud():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});

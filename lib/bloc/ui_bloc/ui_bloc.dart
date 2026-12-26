@@ -270,15 +270,14 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
             workspacePath: rootDir,
             languageId: languageId,
           );
-          // TODO
-          // if (config['enableLSP'] && _lspConfigs[key] == null) {
-          //   _lspConfigs[key] = await getOrStartSharedLspConfig(
-          //     languageId: languageId,
-          //     ext: lspServerExtForFilePath(filePath),
-          //     executable: lang.lspExecutable,
-          //     args: lang.args ?? [],
-          //   );
-          // }
+          if (config['enableLSP'] && _lspConfigs[key] == null) {
+            _lspConfigs[key] = await getOrStartSharedLspConfig(
+              languageId: languageId,
+              ext: lspServerExtForFilePath(filePath),
+              executable: lang.lspExecutable,
+              args: lang.args,
+            );
+          }
           lspConfig = _lspConfigs[key];
         }
         final controller = CodeForgeController(lspConfig: lspConfig)

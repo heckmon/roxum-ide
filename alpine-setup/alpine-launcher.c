@@ -17,8 +17,21 @@
 #define MAX_SESS 256
 #define STDIN_TAG 0xFFFFFFFFu
 
-enum { T_OPEN = 'O', T_DATA = 'D', T_RESIZE = 'R', T_CLOSE = 'X', T_POWEROFF = 'P' };
+enum {
+    T_OPEN = 'O',
+    T_DATA = 'D',
+    T_RESIZE = 'R',
+    T_CLOSE = 'X',
+    T_POWEROFF = 'P',
+    T_SPAWN = 'S',
+    T_STDIO = 'I',
+    T_STDIO_EOF = 'E',
+    T_SPAWN_EXIT = 'Q',
+};
 
+#define MAX_LSP 64
+static int lsp_stdin[MAX_LSP], lsp_stdout[MAX_LSP];
+static pid_t lsp_pid[MAX_LSP];
 static int master[MAX_SESS];
 static pid_t child[MAX_SESS];
 static int ep;
@@ -166,6 +179,55 @@ static void pump_master(unsigned sid) {
     else close_session(sid, 1);
 }
 
+static void pump_lsp(unsigned ch) {
+    unsigned char buf[4096];
+    ssize_t n = read(lsp_stdout[ch], buf, sizeof buf);
+    if (n > 0) {
+        unsigned char payload[1 + 4096];
+        payload[0] = (unsigned char)ch;
+        memcpy(payload + 1, buf, (size_t)n);
+        send_frame(T_STDIO, 0, payload, (uint16_t)(1 + n));
+    } else if (n < 0 && errno == EINTR) {
+        return;
+    } else {
+        /* EOF: child closed its stdout */
+        unsigned char eof[1] = { (unsigned char)ch };
+        send_frame(T_STDIO_EOF, 0, eof, 1);
+        epoll_ctl(ep, EPOLL_CTL_DEL, lsp_stdout[ch], NULL);
+        close(lsp_stdout[ch]);
+        lsp_stdout[ch] = -1;
+        close(lsp_stdin[ch]);
+        lsp_stdin[ch] = -1;
+    }
+}
+
+static void reap_children(void) {
+    for (;;) {
+        int status = 0;
+        pid_t pid = waitpid(-1, &status, WNOHANG);
+        if (pid <= 0) break;
+
+        int code = WIFEXITED(status) ? WEXITSTATUS(status)
+        : WIFSIGNALED(status) ? -WTERMSIG(status)
+        : -1;
+
+        for (int ch = 0; ch < MAX_LSP; ch++) {
+            if (lsp_pid[ch] == pid) {
+                lsp_pid[ch] = -1;
+                unsigned char payload[5] = {
+                    (unsigned char)ch,
+                    (unsigned char)(code >> 24),
+                    (unsigned char)(code >> 16),
+                    (unsigned char)(code >> 8),
+                    (unsigned char)(code),
+                };
+                send_frame(T_SPAWN_EXIT, 0, payload, 5);
+                break;
+            }
+        }
+    }
+}
+
 static void handle_frame(unsigned char type, unsigned char sid, const unsigned char *p, uint16_t len) {
     switch (type) {
     case T_OPEN:
@@ -188,7 +250,83 @@ static void handle_frame(unsigned char type, unsigned char sid, const unsigned c
         sync();
         reboot(RB_POWER_OFF);
         break;
+    case T_SPAWN: {
+        if (len < 1) break;
+        unsigned ch = p[0];
+        if (ch >= MAX_LSP) break;
+
+        const char *q   = (const char *)(p + 1);
+        const char *end = (const char *)p + len;
+
+        char *cwd = NULL;
+        {
+            size_t n = strnlen(q, (size_t)(end - q));
+            if (n > 0) { cwd = malloc(n + 1); memcpy(cwd, q, n); cwd[n] = 0; }
+            q += n + 1;
+        }
+
+        char *envp[128]; int envc = 0;
+        while (q < end && envc < 127) {
+            size_t n = strnlen(q, (size_t)(end - q));
+            if (n == 0) { q += 1; break; }
+            char *kv = malloc(n + 1); memcpy(kv, q, n); kv[n] = 0;
+            envp[envc++] = kv;
+            q += n + 1;
+        }
+        envp[envc] = NULL;
+
+        char *argv[128]; int argvc = 0;
+        while (q < end && argvc < 127) {
+            size_t n = strnlen(q, (size_t)(end - q));
+            if (n == 0) break;
+            char *a = malloc(n + 1); memcpy(a, q, n); a[n] = 0;
+            argv[argvc++] = a;
+            q += n + 1;
+        }
+        argv[argvc] = NULL;
+        if (argvc == 0) break;
+
+        int in_pipe[2], out_pipe[2];
+        if (pipe(in_pipe) < 0 || pipe(out_pipe) < 0) break;
+
+        pid_t pid = fork();
+        if (pid == 0) {
+            setsid();
+            if (cwd) chdir(cwd);
+            for (int i = 0; i < envc; i++) {
+                char *eq = strchr(envp[i], '=');
+                if (eq) { *eq = 0; setenv(envp[i], eq + 1, 1); *eq = '='; }
+            }
+            dup2(in_pipe[0], 0);
+            dup2(out_pipe[1], 1);
+            int errlog = open("/tmp/lsp_stderr.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+            if (errlog >= 0) { dup2(errlog, 2); if (errlog > 2) close(errlog); }
+            close(in_pipe[1]); close(out_pipe[0]);
+            execvp(argv[0], argv);
+            _exit(127);
+        }
+
+        close(in_pipe[0]);
+        close(out_pipe[1]);
+
+        lsp_stdin[ch]  = in_pipe[1];
+        lsp_stdout[ch] = out_pipe[0];
+        lsp_pid[ch]    = pid;
+
+        struct epoll_event ev = {
+            .events = EPOLLIN,
+            .data.u32 = 0x80000000u | ch,
+        };
+        epoll_ctl(ep, EPOLL_CTL_ADD, out_pipe[0], &ev);
+        break;
     }
+    case T_STDIO: {
+        if (len < 1) break;
+        unsigned ch = p[0];
+        if (ch < MAX_LSP && lsp_stdin[ch] >= 0)
+            (void)write_all(lsp_stdin[ch], p + 1, len - 1);
+        break;
+    }}
 }
 
 static void read_stdin(void) {
@@ -213,6 +351,10 @@ static void read_stdin(void) {
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < MAX_SESS; i++) master[i] = -1;
+    for (int i = 0; i < MAX_LSP; i++) {
+        lsp_stdin[i] = lsp_stdout[i] = -1;
+        lsp_pid[i] = -1;
+    }
     struct termios t;
     if (tcgetattr(0, &t) != 0) {
         dprintf(2, "agent: tcgetattr failed errno=%d\n", errno);
@@ -230,9 +372,12 @@ int main(void) {
         struct epoll_event evs[16];
         int n = epoll_wait(ep, evs, 16, -1);
         if (n < 0) continue;
+        reap_children();
         for (int i = 0; i < n; i++) {
-            if (evs[i].data.u32 == STDIN_TAG) read_stdin();
-            else pump_master(evs[i].data.u32);
+            uint32_t tag = evs[i].data.u32;
+            if (tag == STDIN_TAG) read_stdin();
+            else if (tag & 0x80000000u) pump_lsp(tag & 0x7fffffffu);
+            else pump_master(tag);
         }
     }
 }

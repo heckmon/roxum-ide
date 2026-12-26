@@ -18,6 +18,7 @@ import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
+import 'alpine/alpine.dart';
 import 'saf_write_back.dart';
 import 'terminal/remote_runner.dart';
 import 'terminal/terminal.dart';
@@ -1953,6 +1954,7 @@ void runCodeInServer(
   }
 }
 
+//TODO
 String lspLanguageIdForExtension({
   required String ext,
   required String fallbackLanguageName,
@@ -2028,67 +2030,7 @@ bool isLspServerAvailable({
   required String? executable,
   required List<String> args,
 }) {
-  if (executable == null || executable.isEmpty) return false;
-  final executableExists = File(executable).existsSync();
-  if (!executableExists) return false;
-  final normalizedExt = ext.toLowerCase();
-
-  // if (normalizedExt == 'dart') {
-  //   return File('$runtimesDir/dart/bin/dartaotruntime').existsSync() &&
-  //     File('$runtimesDir/dart/bin/snapshots/analysis_server_aot.dart.snapshot')
-  //       .existsSync();
-  // }
-
-  // if (normalizedExt == 'js' || normalizedExt == 'ts') {
-  //   return File(
-  //     '$runtimesDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs',
-  //   ).existsSync();
-  // }
-
-  if (normalizedExt == 'c' ||
-      normalizedExt == 'cpp' ||
-      normalizedExt == 'cc' ||
-      normalizedExt == 'c++') {
-    return true;
-  }
-
-  // TODO
-  // if (['py', 'sh', 'bash', 'zsh'].contains(normalizedExt)) {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.contains(normalizedExt),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-  //     serverFile = matched.first.serverFile.first;
-  //   }
-  // } else if (normalizedExt == 'html') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'html'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-  //     serverFile = matched.first.serverFile[0];
-  //   }
-  // } else if (normalizedExt == 'css') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'css'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-  //     serverFile = matched.first.serverFile[1];
-  //   }
-  // } else if (normalizedExt == 'json') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'json'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-  //     serverFile = matched.first.serverFile[2];
-  //   }
-  // }
-
-  // if (serverFile != null && serverFile.isNotEmpty) {
-  //   final resolved = _resolveLspServerPath(serverFile);
-  //   return File(resolved).existsSync();
-  // }
-
-  return true;
+  return executable != null && executable.isNotEmpty;
 }
 
 Future<LspConfig?> startLspServer({
@@ -2100,151 +2042,43 @@ Future<LspConfig?> startLspServer({
   Map<String, String>? environment,
   LspClientCapabilities? capabilities,
 }) async {
-  if (executable == null) return null;
+  if (executable == null || executable.isEmpty) return null;
+
   try {
-    final String sharedPath = await NativeChannel.getLibraryPath();
-    final String normalizedExt = ext.toLowerCase();
-    // final String dartRuntimeExecutable = '$dartRuntimeDir/bin/dart';
-    // final String dartAotRuntimeExecutable = '$dartRuntimeDir/bin/dartaotruntime';
-    // final String dartAnalysisServerSnapshot = '$dartRuntimeDir/bin/snapshots/analysis_server_aot.dart.snapshot';
-    // final String resolvedExecutable = normalizedExt == 'dart'
-    //   ? dartAotRuntimeExecutable
-    //   : executable;
-    List<String> resolveServerArgs(String ext, List<String> args) {
-      // TODO
-      // final normalizedExt = ext.toLowerCase();
 
-      // if (['sh', 'bash', 'zsh'].contains(normalizedExt)) {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.contains(normalizedExt),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      //     return [matched.first.serverFile.first, ...args];
-      //   }
-      // }
+    //TODO - wire it for all
+//     final script = '''
+// if ! command -v ${shellQuote(executable)} >/dev/null 2>&1; then
+//   echo "Installing LSP server for $langId..." >&2
+//   apk add --no-cache nodejs npm || { echo "apk install failed" >&2; exit 127; }
+//   npm install -g pyright || { echo "npm install failed" >&2; exit 127; }
+// fi
+// exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}
+// ''';
+    final script = 'exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}';
 
-      // if (normalizedExt == 'html') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'html'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      //     return [matched.first.serverFile[0], ...args];
-      //   }
-      // }
+    final lspSession = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', script],
+      cwd: workspacePath,
+      env: {
+        'HOME': '/mnt/roxum/root/home',
+        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
+        ...?environment,
+      },
+    );
 
-      // if (normalizedExt == 'css') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'css'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-      //     return [matched.first.serverFile[1], ...args];
-      //   }
-      // }
-
-      // if (normalizedExt == 'json') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'json'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-      //     return [matched.first.serverFile[2], ...args];
-      //   }
-      // }
-
-      return args;
-    }
-
-    final resolvedArgs = (() {
-      if (normalizedExt == 'ts' || normalizedExt == 'js') {
-        // return [
-        //   "$runtimeDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs",
-        //   ...args,
-        // ];
-      } else if (normalizedExt == 'py' || normalizedExt == 'pyi') {
-        return ["server"];
-      } else if (normalizedExt == 'c' ||
-          normalizedExt == 'cpp' ||
-          normalizedExt == 'cc' ||
-          normalizedExt == 'c++' ||
-          normalizedExt == 'h' ||
-          normalizedExt == 'hpp' ||
-          normalizedExt == 'hh' ||
-          normalizedExt == 'hxx') {
-        return [
-          // '--init={"cache":{"directory":"$tempDir/.ccls-cache"}, "clang":{"extraArgs":["-isystem","$runtimeDir/clang/sysroot/usr/include/c++/v1","-isystem","$runtimeDir/clang/sysroot/usr/include","-isystem","$runtimeDir/clang/lib/clang/21/include"],"resourceDir":"$runtimeDir/clang/lib/clang/21"}}',
-        ];
-      } else if (normalizedExt == 'dart') {
-        return [
-          // dartAnalysisServerSnapshot,
-          // "--protocol=lsp",
-          // "--dart-sdk=$dartRuntimeDir",
-        ];
-      }
-      return resolveServerArgs(ext, args);
-    })();
-
-    final resolvedEnvironment = {
-      // ...environment ?? {},
-      // 'PATH': '$binDir:$runtimeDir/dart/bin:/bin:/usr/bin:${Platform.environment['PATH'] ?? ''}',
-      // 'ROXUM_SHARED_PATH': sharedPath,
-      // 'LD_LIBRARY_PATH': '${normalizedExt == 'dart' ? '$sharedPath:$libDir' : '$libDir:$runtimeDir/clang:$runtimeDir/node/lib:$sharedPath'}:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
-      // if (normalizedExt == 'dart') 'DART_ROOT': dartRuntimeDir,
-      // 'JAVA_HOME': '$runtimeDir/java-21-openjdk',
-    };
-
-    // if (normalizedExt == 'dart') {
-    //   try {
-    //     final config = await LspStdioConfig.start(
-    //       executable: resolvedExecutable,
-    //       capabilities: capabilities ?? const LspClientCapabilities(),
-    //       args: resolvedArgs,
-    //       environment: resolvedEnvironment,
-    //       workspacePath: workspacePath,
-    //       languageId: langId.toLowerCase(),
-    //     );
-    //     debugPrint('Dart LSP started with AOT runtime executable: $resolvedExecutable');
-    //     return config;
-    //   } catch (primaryError) {
-    //     debugPrint(
-    //       'Primary Dart LSP startup failed with $resolvedExecutable: $primaryError',
-    //     );
-    //     final fallbackExecutable = dartRuntimeExecutable;
-    //     final fallbackConfig = await LspStdioConfig.start(
-    //       executable: fallbackExecutable,
-    //       capabilities: capabilities ?? const LspClientCapabilities(),
-    //       args: [
-    //         'language-server',
-    //         '--protocol=lsp',
-    //         '--sdk=$dartRuntimeDir',
-    //       ],
-    //       environment: resolvedEnvironment,
-    //       workspacePath: workspacePath,
-    //       languageId: langId.toLowerCase(),
-    //     );
-    //     debugPrint('Dart LSP started with fallback executable: $fallbackExecutable');
-    //     return fallbackConfig;
-    //   }
-    // }
-
-    // final initializationOptions = normalizedExt == 'zig'
-    //   ? {
-    //       'zig_exe_path': '$binDir/zig',
-    //     }
-    //   : <String, dynamic>{};
-
-    // final config = await LspStdioConfig.start(
-    //   executable: resolvedExecutable,
-    //   capabilities: capabilities ?? const LspClientCapabilities(),
-    //   args: resolvedArgs,
-    //   environment: resolvedEnvironment,
-    //   workspacePath: workspacePath,
-    //   languageId: langId.toLowerCase(),
-    //   initializationOptions: initializationOptions
-    // );
-    // return config;
+    final config = LspStreamConfig(
+      channel: lspSession.jsonChannel,
+      workspacePath: workspacePath,
+      languageId: langId.toLowerCase(),
+      capabilities: capabilities ?? LspClientCapabilities(),
+      responseTimeout: const Duration(seconds: 60),
+    );
+    return config;
   } catch (e) {
-    debugPrint('LSP Initialization failed: $e');
+    debugPrint('LSP startup failed for $langId: $e');
+    return null;
   }
-  return null;
 }
 
 class NativeChannel {
