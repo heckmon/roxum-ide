@@ -138,6 +138,7 @@ int main() {
     "FireWorks",
     "Hopscotch",
     "MartLLM",
+    "TrustedRouter",
     "Custom",
     "LocalLlama"
   ];
