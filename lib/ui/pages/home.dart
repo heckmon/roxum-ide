@@ -96,7 +96,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (!imported.existsSync()) return;
 
       final language = languages.firstWhere(
-        (item) => item.extension.contains(
+        (item) => item.extensions.contains(
           path.extension(imported.path).replaceFirst('.', ''),
         ),
         orElse: () => languages[0],
@@ -498,24 +498,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       ],
                                     ) : Padding(
                                       padding: const EdgeInsets.only(right: 2.5),
-                                      child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.terminal,
-                                          color: appTheme.selectScreenCardTextColor,
-                                        ),
-                                        Positioned(
-                                          bottom: 4,
-                                          right: 1,
-                                          child: SvgPicture.asset(
-                                            "assets/icons/tux.svg",
-                                            height: 18,
-                                            width: 18
-                                          ),
-                                        ),
-                                      ],
-                                    )
+                                      child: Icon(
+                                        Icons.terminal,
+                                        color: appTheme.selectScreenCardTextColor,
+                                      )
                                     )
                                   : isTermux
                                     ? SvgPicture.asset(
@@ -913,7 +899,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                               isProject: false,
                                               file: file,
                                               languageDetails: languages.firstWhere(
-                                                (language) => language.extension.contains(
+                                                (language) => language.extensions.contains(
                                                   path.extension(file.path).replaceFirst(".", ""),
                                                 ),
                                                 orElse: () => languages[0],
@@ -966,7 +952,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       final file = await pickFile();
                       if (file != null) {
                         final language = languages.firstWhere(
-                          (language) => language.extension.contains(
+                          (language) => language.extensions.contains(
                             path.extension(file.path).replaceFirst(".", ""),
                           ),
                           orElse: () => languages[0],
@@ -1730,12 +1716,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                 rootDir: rootDir,
                                                 languageDetails: (() {
                                                   final matchingLang = languages.where(
-                                                    (lang) => lang.extension.contains(
+                                                    (lang) => lang.extensions.contains(
                                                       path.extension(entryPath).toLowerCase().replaceFirst(".",""))).toList();
                                                   if (matchingLang.isNotEmpty) return matchingLang[0];
-                                                  return Language(
+                                                  return LanguageSpec(
                                                     name: "Unknown",
-                                                    extension: ["null"],
+                                                    extensions: ["null"],
                                                     details: "Unknown language",
                                                     language: unknown,
                                                     helloWorld: "Unknown type of file",

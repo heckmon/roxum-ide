@@ -1,7 +1,6 @@
 import 'package:code_forge/code_forge.dart';
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
-import 'package:roxum/utils/constants.dart';
 import 'additional_grammars/zig.dart';
 
 final txt = Mode();
@@ -186,137 +185,125 @@ List<CustomCodeSnippet> _defaultSnippetsForExtensions(List<String> extensions) {
   ];
 }
 
-class Language {
+class LanguageSpec {
   final String name, details, helloWorld;
-  final List<String> extension;
+  final List<String> extensions, packages, binaries;
   final Mode? language;
-  final String? command, type, lspExecutable;
-  final List<String>? args;
+  final String? command, installCommand;
   final List<CustomCodeSnippet>? customCodeSnippet;
-  Language({
+  
+  LanguageSpec({
     required this.name,
-    required this.extension,
+    required this.extensions,
     required this.details,
     required this.language,
     required this.helloWorld,
     this.command,
-    this.type,
-    this.lspExecutable,
-    this.args,
+    this.installCommand,
+    this.packages = const [],
+    this.binaries = const [],
     List<CustomCodeSnippet>? customCodeSnippet,
-  }) : customCodeSnippet = customCodeSnippet ?? _defaultSnippetsForExtensions(extension);
+  }) : customCodeSnippet = customCodeSnippet ?? _defaultSnippetsForExtensions(extensions);
 }
 
-final langtxt = Language(
+final langtxt = LanguageSpec(
   name: 'Text File',
-  extension: ['txt'],
+  extensions: ['txt'],
   details: 'A normal text file.',
   language: txt,
   helloWorld: 'Hello World',
 );
-final langpython = Language(
+final langpython = LanguageSpec(
   name: 'Python',
-  extension: ['py', 'pyi'],
+  extensions: ['py', 'pyi'],
   details: 'A popular language known for simplicity and versatility.',
   language: builtinAllLanguages['python'],
   helloWorld: 'print("Hello, World!")',
-  command: 'python',
-  type: 'interpreted',
-  lspExecutable: "/data/data/com.roxum/bin/ty",
+  packages: ['python3'],
+  binaries: ['python3'],
+  command: 'python3 {file}',
 );
-final langjavascript = Language(
+final langjavascript = LanguageSpec(
   name: 'Javascript',
-  extension: ['js', 'mjs', 'cjs'],
+  extensions: ['js', 'mjs', 'cjs'],
   details: 'A versatile scripting language for dynamic web development.',
   language: builtinAllLanguages['javascript'],
   helloWorld: 'console.log("Hello, World!");',
-  command: 'node',
-  type: 'interpreted',
-  lspExecutable: "/data/data/com.roxum/bin/node",
-  args: ["--stdio"]
+  packages: ['nodejs'],
+  binaries: ['node'],
+  command: 'node {file}',
 );
-final langjsx = Language(
+final langjsx = LanguageSpec(
   name: 'JSX',
-  extension: ['jsx'],
+  extensions: ['jsx'],
   details: 'JavaScript with XML-like syntax for React components.',
   language: builtinAllLanguages['javascript'],
   helloWorld: 'const App = () => <h1>Hello, World!</h1>;',
-  command: 'node',
-  type: 'interpreted',
-  lspExecutable: "/data/data/com.roxum/bin/node",
-  args: ["--stdio"]
 );
-final langtypescript = Language(
-    name: 'Typescript',
-    extension: ['ts'],
-    details: 'A statically typed superset of JavaScript.',
+final langtypescript = LanguageSpec(
+  name: 'Typescript',
+  extensions: ['ts'],
+  details: 'A statically typed superset of JavaScript.',
   language: builtinAllLanguages['typescript'],
-    helloWorld: 'console.log("Hello, World!");',
-    command: 'tsc',
-    type: 'interpreted',
-    lspExecutable: "/data/data/com.roxum/bin/node",
-    args: ["--stdio"]
+  helloWorld: 'console.log("Hello, World!");',
+  packages: ['nodejs'],
+  binaries: ['node'],
+  command: 'node {file}',
 );
-final langtsx = Language(
+final langtsx = LanguageSpec(
   name: 'TSX',
-  extension: ['tsx'],
+  extensions: ['tsx'],
   details: 'TypeScript with XML-like syntax for React components.',
   language: builtinAllLanguages['typescript'],
   helloWorld: 'const App = (): JSX.Element => <h1>Hello, World!</h1>;',
-  command: 'tsc',
-  type: 'interpreted',
-  lspExecutable: "/data/data/com.roxum/bin/node",
-  args: ["--stdio"]
 );
-final langjava = Language(
+final langjava = LanguageSpec(
   name: 'Java',
-  extension: ['java'],
+  extensions: ['java'],
   details: 'A platform-independent language for enterprise and web apps.',
   language: builtinAllLanguages['java'],
   helloWorld:'public class tempCode{\n  public static void main(String[] args){ \n    System.out.println("Hello, World!");\n  }\n}',
-  command: 'javac',
-  type: 'compiled',
-  lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
+  packages: ['openjdk21'],
+  binaries: ['javac', 'java'],
+  command: 'javac -d /tmp {file} && java -cp /tmp {class}',
 );
-final langc = Language(
+final langc = LanguageSpec(
   name: 'C',
-  extension: ['c'],
+  extensions: ['c'],
   details:'A powerful, low-level language widely used in system programming.',
   language: builtinAllLanguages['c'],
   helloWorld:'#include <stdio.h> \n\nint main(){\n  printf("Hello, World!");\n  return 0;\n}',
-  command: 'clang',
-  type: 'compiled',
-  lspExecutable: "/data/data/com.roxum/bin/ccls",
+  packages: ['gcc'],
+  binaries: ['gcc'],
+  command: 'gcc {file} -o {out} && {out}',
 );
 
-final langH = Language(
+final langH = LanguageSpec(
   name: 'C/C++ header file',
-  extension: ['h', 'hpp'],
+  extensions: ['h', 'hpp'],
   details: "C/C++ header file",
   language: builtinAllLanguages['c'],
   helloWorld: "",
-  lspExecutable: "/data/data/com.roxum/bin/ccls",
 );
 
-final langcpp = Language(
+final langcpp = LanguageSpec(
   name: 'C++',
-  extension: ['cpp','c++','cc'],
+  extensions: ['cpp','c++','cc'],
   details:'A high-performance language used for system programming and games.',
   language: builtinAllLanguages['cpp'],
   helloWorld:'#include <iostream> \n\nint main(){\n  std::cout << "Hello, World!" << std::endl;\n  return 0; }',
-  command: 'clang++',
-  type: 'compiled',
-  lspExecutable: "/data/data/com.roxum/bin/ccls",
+  packages: ['g++'],
+  binaries: ['g++'],
+  command: 'g++ {file} -o {out} && {out}',
 );
 
-final langdart = Language(
+final langdart = LanguageSpec(
   name: 'Dart',
-  extension: ['dart'],
+  extensions: ['dart'],
   details:'Optimized for building fast, multi-platform apps, often with Flutter.',
   language: builtinAllLanguages['dart'],
   helloWorld: 'void main(){\n print("Hello, World!");\n}',
   command: 'dart',
-  type: 'compiled(no binary)',
   customCodeSnippet: [
     CustomCodeSnippet(
       label: 'if',
@@ -330,12 +317,11 @@ final langdart = Language(
       cursorLocations: {18, 31},
     ),
   ],
-  lspExecutable: '$binDir/dart'
 );
 
-final langhtml = Language(
+final langhtml = LanguageSpec(
   name: 'HTML',
-  extension: ['html','htm'],
+  extensions: ['html','htm'],
   details: 'The standard markup language for creating web pages.',
   language: builtinAllLanguages['xml'],
   helloWorld:
@@ -352,424 +338,447 @@ final langhtml = Language(
 </body>
 </html>
 ''',
-  args: ["--stdio"],
-  lspExecutable: "/data/data/com.roxum/bin/node",
 );
-final langcss = Language(
+final langcss = LanguageSpec(
   name: 'CSS',
-  extension: ['css'],
+  extensions: ['css'],
   details: 'Used to style and format web pages.',
   language: builtinAllLanguages['css'],
   helloWorld: '/* Hello, World! */',
-  lspExecutable: "/data/data/com.roxum/bin/node",
-  args: ["--stdio"],
 );
-final langscss = Language(
+final langscss = LanguageSpec(
   name: 'SCSS',
-  extension: ['scss'],
+  extensions: ['scss'],
   details: 'Enhances CSS with features like variables and nesting.',
   language: builtinAllLanguages['scss'],
   helloWorld: '/* Hello, World! */',
 );
-final langless = Language(
+final langless = LanguageSpec(
   name: 'Less',
-  extension: ['less'],
+  extensions: ['less'],
   details: 'A CSS pre-processor with a more dynamic syntax.',
   language: builtinAllLanguages['less'],
   helloWorld: '/* Hello, World! */',
 );
-final langphp = Language(
+final langphp = LanguageSpec(
   name: 'PHP',
-  extension: ['php'],
+  extensions: ['php'],
   details: 'A server-side language for dynamic web development.',
   language: builtinAllLanguages['php'],
   helloWorld: '<?php echo "Hello, World!"; ?>',
-  command: 'php');
-final langsql = Language(
+  packages: ['php83'],
+  binaries: ['php83'],
+  command: 'php83 {file}',
+);
+final langsql = LanguageSpec(
   name: 'SQL',
-  extension: ['sql'],
+  extensions: ['sql'],
   details: 'Used for querying and managing relational databases.',
   language: builtinAllLanguages['sql'],
   helloWorld: '-- Hello, World!',
 );
-final langxml = Language(
+final langxml = LanguageSpec(
   name: 'XML',
-  extension: ['xml'],
+  extensions: ['xml'],
   details:'Markup language primarily used to store and transport structured data.',
   language: builtinAllLanguages['xml'],
   helloWorld:'<catalog>\n <book id="1">\n  <title>Learning XML</title>\n  <author>John Doe</author>\n  <price>29.99</price>\n </book>\n</catalog>',
 );
-final langswift = Language(
+final langswift = LanguageSpec(
   name: 'Swift',
-  extension: ['swift'],
+  extensions: ['swift'],
   details: 'Apple\'s language for iOS and macOS apps.',
   language: builtinAllLanguages['swift'],
   helloWorld: 'print("Hello, World!")',
-  command: 'swift',
-  type: 'compiled',
-  lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
 );
-final langkotlin = Language(
+final langkotlin = LanguageSpec(
   name: 'Kotlin',
-  extension: ['kt', 'kts'],
+  extensions: ['kt', 'kts'],
   details: 'Modern JVM language, popular for Android development.',
   language: builtinAllLanguages['kotlin'],
   helloWorld: 'fun main(){\n println("Hello, World!")\n}',
-  command: 'kotlinc',
-  type: 'compiled',
-  lspExecutable: "/data/data/com.roxum/bin/kmp-lsp",
+  packages: ['openjdk21-jdk', 'bash', 'unzip'],
+  binaries: ['kotlinc', 'java'],
+  installCommand: r'''
+if ! command -v kotlinc >/dev/null 2>&1; then
+  KOTLIN_VERSION=2.5.0
+  KOTLIN_DIR=/opt/kotlin
+  echo "Downloading Kotlin $KOTLIN_VERSION ..." >&2
+  mkdir -p /opt
+  wget -q -O /tmp/kotlin.zip \
+    "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
+    || { echo "Kotlin download failed." >&2; exit 127; }
+  unzip -q /tmp/kotlin.zip -d /opt \
+    || { echo "Kotlin unzip failed." >&2; exit 127; }
+  rm -f /tmp/kotlin.zip
+  ln -sf /opt/kotlinc/bin/kotlinc /usr/local/bin/kotlinc
+  ln -sf /opt/kotlinc/bin/kotlin /usr/local/bin/kotlin
+fi
+''',
+  command: 'kotlinc {file} -include-runtime -d /tmp/app.jar && java -jar /tmp/app.jar',
 );
-final langcsharp = Language(
+final langcsharp = LanguageSpec(
   name: 'C#',
-  extension: ['cs'],
+  extensions: ['cs'],
   details: 'A modern, object-oriented language for Windows apps and games.',
   language: builtinAllLanguages['csharp'],
   helloWorld:'using System;\n\nclass Program{\n static void Main(){\n  Console.WriteLine("Hello, World!");\n  }\n }',
-  command: 'mcs',
-  type: 'compiled'
+  packages: ['mono'],
+  binaries: ['mcs','mono'],
+  command: 'mcs -out:{out}.exe {file} && mono {out}.exe',
 );
-final langrust = Language(
+final langrust = LanguageSpec(
   name: 'Rust',
-  extension: ['rs'],
+  extensions: ['rs'],
   details: 'Focused on performance, safety, and concurrency.',
   language: builtinAllLanguages['rust'],
   helloWorld: 'fn main(){\n println!("Hello, World!");\n}',
-  command: 'rustc',
-  type: 'compiled',
-  lspExecutable: '/data/data/com.roxum/bin/rust-analyzer',
+  packages: ['rust'],
+  binaries: ['rustc'],
+  command: 'rustc {file} -o {out} && {out}',
 );
-final langgo = Language(
+final langgo = LanguageSpec(
   name: 'Go',
-  extension: ['go'],
+  extensions: ['go'],
   details:'Known for simplicity and performance, ideal for concurrent programming.',
   language: builtinAllLanguages['go'],
   helloWorld:'package main\n\nimport "fmt"\n\nfunc main(){\n fmt.Println("Hello, World!")\n}',
-  command: 'go run',
-  type: 'compiled(no binary)',
-  lspExecutable: '/data/data/com.roxum/bin/gopls',
+  packages: ['go'],
+  binaries: ['go'],
+  command: 'GOCACHE=/tmp/gocache go run {file}',
 );
-final langruby = Language(
+final langruby = LanguageSpec(
   name: 'Ruby',
-  extension: ['rb'],
+  extensions: ['rb'],
   details: 'Dynamic language, often used with the Rails framework.',
   language: builtinAllLanguages['ruby'],
   helloWorld: 'puts "Hello, World!"',
-  command: 'ruby',
-  type: 'compiled(no binary)'
+  packages: ['ruby'],
+  binaries: ['ruby'],
+  command: 'ruby {file}',
 );
-final langjson = Language(
+final langjson = LanguageSpec(
   name: 'Json',
-  extension: ['json'],
+  extensions: ['json'],
   details: 'A lightweight format for data interchange.',
   language: builtinAllLanguages['json'],
-  lspExecutable: "/data/data/com.roxum/bin/node",
-  args: ["--stdio"],
   helloWorld: '{ "hello": "world" }',
 );
-final langmarkdown = Language(
+final langmarkdown = LanguageSpec(
   name: 'Markdown',
-  extension: ['md'],
+  extensions: ['md'],
   details: 'A markup language for formatting plain text.',
   language: builtinAllLanguages['markdown'],
-  args: ["--stdio"],
   helloWorld: '# Hello, World!',
 );
-final langyaml = Language(
+final langyaml = LanguageSpec(
   name: 'Yaml',
-  extension: ['yml','yaml'],
+  extensions: ['yml','yaml'],
   details: 'A readable data serialization format.',
   language: builtinAllLanguages['yaml'],
   helloWorld: '# Hello, World!',
 );
-final langr = Language(
+final langr = LanguageSpec(
   name: 'R',
-  extension: ['r'],
+  extensions: ['r'],
   details: 'Used for statistical computing and data visualization.',
   language: builtinAllLanguages['r'],
   helloWorld: 'cat("Hello, World!")',
-  type: 'interpreted'
+  packages: ['R'],
+  binaries: ['Rscript'],
+  command: 'Rscript {file}',
 );
-final langscala = Language(
+final langscala = LanguageSpec(
   name: 'Scala',
-  extension: ['scala'],
+  extensions: ['scala'],
   details: 'Combines functional and object-oriented programming.',
   language: builtinAllLanguages['scala'],
-  command: 'scalac',
   helloWorld:'object Hello{\n def main(args: Array[String]) = {\n  println("Hello, World!")  \n} \n}',
-  type: 'compiled'
+  packages: ['scala'],
+  binaries: ['scalac','scala'],
+  command: 'scalac -d /tmp {file} && scala -cp /tmp {class}'
 );
-final langlua = Language(
+final langlua = LanguageSpec(
   name: 'Lua',
-  extension: ['lua', 'luau'],
+  extensions: ['lua', 'luau'],
   details:'A lightweight scripting language often used in game development.',
   language: builtinAllLanguages['lua'],
   command: 'lua',
   helloWorld: 'print("Hello, World!")',
-  type: 'compiled(no binary)',
-  lspExecutable: '/data/data/com.roxum/bin/emmyluals',
 );
-final langbash = Language(
-  name: 'Bash',
-  extension: ['sh', 'bash', 'zsh'],
+final langbash = LanguageSpec(
+  name: 'Shell',
+  extensions: ['sh', 'bash', 'zsh'],
   details: 'A shell scripting language for automating Unix-based tasks.',
   language: builtinAllLanguages['bash'],
   helloWorld: 'echo "Hello, World!"',
-  command: 'bash',
-  lspExecutable: '$binDir/node',
-  args: ["start"],
-  type: 'interpreted'
+  command: 'sh {file}',
 );
-final langhaskell = Language(
+final langhaskell = LanguageSpec(
   name: 'Haskell',
-  extension: ['hs'],
+  extensions: ['hs'],
   details: 'A purely functional language with strong static typing.',
   language: builtinAllLanguages['haskell'],
   helloWorld: 'main = putStrLn "Hello, World!"',
+   packages: ['ghc'],
+   binaries: ['ghc'],
+  command: 'ghc -o {out} {file} && {out}'
 );
-final langelixir = Language(
+final langelixir = LanguageSpec(
   name: 'Elixir',
-  extension: ['ex','exs'],
+  extensions: ['ex','exs'],
   details: 'A functional language for building scalable applications.',
   language: builtinAllLanguages['elixir'],
   helloWorld: 'IO.puts "Hello, World!"',
-  command: 'elixir',
-  type: 'compiled(no binary)',
+  packages: ['elixir'],
+  binaries: ['elixir'],
+  command: 'elixir {file}'
 );
-final langobjectivec = Language(
+final langobjectivec = LanguageSpec(
   name: 'Objective C',
-  extension: ['m','mm'],
+  extensions: ['m','mm'],
   details: 'Used for macOS and iOS development.',
   language: builtinAllLanguages['objectivec'],
   helloWorld:'#import <Foundation/Foundation.h> \nint main() {\n NSLog(@"Hello, World!");\n return 0;\n}',
   command: 'gcc',
-  type: 'compiled'
 );
-final langfsharp = Language(
+final langfsharp = LanguageSpec(
   name: 'Fsharp',
-  extension: ['fsx','fs'],
+  extensions: ['fsx','fs'],
   details: 'A functional-first language for .NET applications.',
   language: builtinAllLanguages['fsharp'],
   helloWorld: 'printfn "Hello, World!"',
   command: 'mono',
-  type: 'compiled',
 );
-final langperl = Language(
+final langperl = LanguageSpec(
   name: 'Perl',
-  extension: ['pl'],
+  extensions: ['pl'],
   details: 'Known for text processing and system scripting.',
   language: builtinAllLanguages['perl'],
   helloWorld: 'print "Hello, World!";',
-  command: 'perl',
-  type: 'interpreted',
+  packages: ['perl'],
+  binaries: ['perl'],
+  command: 'perl {file}',
 ); 
-final langclojure = Language(
+final langclojure = LanguageSpec(
   name: 'Clojure',
-  extension: ['clj','cljs'],
+  extensions: ['clj','cljs'],
   details:'A functional language running on the JVM, known for immutability.',
   language: builtinAllLanguages['clojure'],
   helloWorld: '(println "Hello, World!")',
-  command: 'lein run',
+  packages: ['clojure'], binaries: ['clojure'],
+  command: 'clojure {file}',
 );
-final langarduino = Language(
+final langarduino = LanguageSpec(
   name: 'Arduino',
-  extension: ['ino'],
+  extensions: ['ino'],
   details: 'Used to program Arduino microcontrollers for interactive devices.',
   language: builtinAllLanguages['arduino'],
   helloWorld: 'void setup(){\n  Serial.begin(9600);\n} \n\nvoid loop(){\n  Serial.println("Hello, World!");\n  delay(1000);\n}',
 );
-final langx86asm = Language(
+final langx86asm = LanguageSpec(
   name: 'x86 assembly',
-  extension: ['asm'],
+  extensions: ['asm'],
   details: 'Low-level language for x86 processors.',
   language: builtinAllLanguages['x86asm'],
   helloWorld:'mov eax, 0 \nmov ebx, 4 \nmov ecx, msg \nmov edx, 13 \nint 0x80 \nret \nmsg db "Hello, World!", 0',
 );
-final langarmasm = Language(
+final langarmasm = LanguageSpec(
   name: 'ARM assembly',
-  extension: ['s','S'],
+  extensions: ['s','S'],
   details:'Low-level language for ARM processors, common in embedded systems.',
   language: builtinAllLanguages['armasm'],
   helloWorld:'.section .data \nmsg: .asciz "Hello, World!" \n.section .text \n.global _start \n_start: \nldr r0, =msg \nmov r7, #4 \nsvc #0',
 );
-final langavrasm = Language(
+final langavrasm = LanguageSpec(
   name: 'AVR assembly',
-  extension: ['asm'],
+  extensions: ['asm'],
   details: 'Assembly language for AVR microcontrollers in embedded systems.',
   language: builtinAllLanguages['avrasm'],
   helloWorld:'.section .data \nmsg: .asciz "Hello, World!" \n.section .text \n.global _start \n_start: \nldi r16, low(msg) \nout 0x20, r16 \nldi r16, high(msg) \nout 0x21, r16',
 );
-final langcoffeescript = Language(
+final langcoffeescript = LanguageSpec(
   name: 'Coffeescript',
-  extension: ['coffee'],
+  extensions: ['coffee'],
   details: 'Compiles to JavaScript, offering a cleaner syntax.',
   language: builtinAllLanguages['coffeescript'],
   helloWorld: 'console.log "Hello, World!"',
   command: 'coffee',
-  type: 'interpreted',
 );
-final langaccesslog = Language(
+final langaccesslog = LanguageSpec(
   name: 'Access Log',
-  extension: ['log'],
+  extensions: ['log'],
   details: 'Common format for logging web server requests.',
   language: builtinAllLanguages['accesslog'],
   helloWorld: '# Placeholder for Hello, World!',
 );
-final langada = Language(
+final langada = LanguageSpec(
   name: 'Ada',
-  extension: ['ada'],
+  extensions: ['ada'],
   details: 'A structured, statically typed, high-level language.',
   language: builtinAllLanguages['ada'],
   helloWorld: 'with Ada.Text_IO; use Ada.Text_IO;\nbegin\n  Put_Line("Hello, World!");\nend;',
+  packages: ['gcc-ada'],
+  binaries: ['gnatmake'],
+  command: 'gnatmake -o {out} {file} && {out}',
 );
-final langangelscript = Language(
+final langangelscript = LanguageSpec(
   name: 'AngelScript',
-  extension: ['as'],
+  extensions: ['as'],
   details: 'A scripting language designed for game development.',
   language: builtinAllLanguages['angelscript'],
   helloWorld: 'void main() {\n print("Hello, World!");\n}',
 );
-final langbrainfuck = Language(
+final langbrainfuck = LanguageSpec(
   name: 'Brainfuck',
-  extension: ['bf'],
+  extensions: ['bf'],
   details: 'A minimalist, esoteric programming language.',
   language: builtinAllLanguages['brainfuck'],
   helloWorld: '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+<<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.',
 );
-final langcmake = Language(
+final langcmake = LanguageSpec(
   name: 'CMake',
-  extension: ['cmake'],
+  extensions: ['cmake'],
   details: 'Cross-platform build system.',
   language: builtinAllLanguages['cmake'],
   helloWorld: '# Placeholder for Hello, World!',
 );
-final langd = Language(
+final langd = LanguageSpec(
   name: 'D',
-  extension: ['d'],
+  extensions: ['d'],
   details: 'A system programming language with C-like syntax and features.',
   language: builtinAllLanguages['d'],
   helloWorld: 'import std.stdio; void main() { writeln("Hello, World!"); }',
 );
-final langerlang = Language(
+final langerlang = LanguageSpec(
   name: 'Erlang',
-  extension: ['erl'],
+  extensions: ['erl'],
   details: 'A language for building scalable, fault-tolerant systems.',
   language: builtinAllLanguages['erlang'],
   helloWorld: 'io:format("Hello, World!~n").',
 );
-final langfortran = Language(
+final langfortran = LanguageSpec(
   name: 'Fortran',
-  extension: ['f90'],
+  extensions: ['f90'],
   details: 'A language for numerical and scientific computing.',
   language: builtinAllLanguages['fortran'],
   helloWorld: 'program hello\n  print *, "Hello, World!"\nend program hello',
+  packages: ['gfortran'],
+  binaries: ['gfortran'],
+  command: 'gfortran {file} -o {out} && {out}',
 );
-final langgradle = Language(
+final langgradle = LanguageSpec(
   name: 'Gradle',
-  extension: ['gradle'],
+  extensions: ['gradle'],
   details: 'Configuration file used for Android development.',
   language: builtinAllLanguages['gradle'],
   helloWorld: 'program hello\n  print *, "Hello, World!"\nend program hello',
 );
-final langgroovy = Language(
+final langgroovy = LanguageSpec(
   name: 'Groovy',
-  extension: ['groovy'],
+  extensions: ['groovy'],
   details: 'A language for the JVM with dynamic and static features.',
   language: builtinAllLanguages['groovy'],
   helloWorld: 'println "Hello, World!"',
 );
-final langjulia = Language(
+final langjulia = LanguageSpec(
   name: 'Julia',
-  extension: ['jl'],
+  extensions: ['jl'],
   details: 'A high-performance language for technical computing.',
   language: builtinAllLanguages['julia'],
   helloWorld: 'println("Hello, World!")',
 );
-final langlisp = Language(
+final langlisp = LanguageSpec(
   name: 'Lisp',
-  extension: ['lisp'],
+  extensions: ['lisp'],
   details: 'A family of functional, symbolic programming languages.',
   language: builtinAllLanguages['lisp'],
   helloWorld: '(print "Hello, World!")',
 );
-final langverilog = Language(
+final langverilog = LanguageSpec(
   name: 'Verilog',
-  extension: ['v'],
+  extensions: ['v'],
   details: 'A hardware description language used in digital design.',
   language: builtinAllLanguages['verilog'],
   helloWorld: 'module hello;\ninitial begin\n  \$display("Hello, World!");\nend\nendmodule',
 );
-final langZig = Language(
+final langZig = LanguageSpec(
   name: 'Zig',
-  extension: ['zig'],
+  extensions: ['zig'],
   details: 'Zig is a general-purpose programming language and toolchain for maintaining robust, optimal and reusable software.',
   language: langzig,
   helloWorld: 'const std = @import("std");\npub fn main() void {\n  std.debug.print("Hello, World!", .{});\n}',
-  lspExecutable: '/data/data/com.roxum/bin/zls',
+  packages: ['zig'],
+  binaries: ['zig'],
+  command: 'zig run {file}',
 );
-final langOCaml = Language(
+final langOCaml = LanguageSpec(
   name: 'OCaml',
-  extension: ['ml', 'mli'],
+  extensions: ['ml', 'mli'],
   details: 'An industrial-strength functional programming language with an emphasis on expressiveness and safety.',
   language: builtinAllLanguages['ocaml'],
   helloWorld: 'let () = print_endline "Hello, World!"',
+  packages: ['ocaml'],
+  binaries: ['ocaml'],
+  command: 'ocaml {file}'
 );
 
-List<Language> languages = [
+List<LanguageSpec> languages = [
   langtxt,
   langpython,
   langjavascript,
-  langjsx,
   langtypescript,
-  langtsx,
   langjava,
   langc,
   langcpp,
-  langdart,
-  langhtml,
-  langcss,
-  langkotlin,
-  langrust,
-  langZig,
-  langgo,
+  langH,
   langcsharp,
-  langscss,
-  langless,
+  langgo,
+  langrust,
   langphp,
-  langsql,
-  langxml,
+  langkotlin,
+  langdart,
   langswift,
   langruby,
+  langhtml,
+  langcss,
   langjson,
+  langscss,
+  langsql,
   langmarkdown,
   langyaml,
-  langr,
-  langscala,
-  langlua,
+  langxml,
+  langless,
   langbash,
-  langhaskell,
-  langelixir,
-  langobjectivec,
-  langfsharp,
+  langr,
+  langlua,
+  langjulia,
   langperl,
+  langcoffeescript,
+  langscala,
+  langgroovy,
+  langgradle,
+  langobjectivec,
+  langZig,
+  langelixir,
+  langerlang,
+  langhaskell,
+  langfsharp,
+  langOCaml,
   langclojure,
+  langlisp,
   langarduino,
+  langverilog,
   langx86asm,
   langarmasm,
   langavrasm,
-  langcoffeescript,
-  langaccesslog,
-  langada,
-  langangelscript,
-  langbrainfuck,
-  langcmake,
-  langd,
-  langerlang,
   langfortran,
-  langgradle,
-  langgroovy,
-  langjulia,
-  langlisp,
-  langverilog,
-  langH,
-  langOCaml
+  langada,
+  langd,
+  langcmake,
+  langangelscript,
+  langaccesslog,
+  langbrainfuck,
+  langjsx,
+  langtsx,
 ];

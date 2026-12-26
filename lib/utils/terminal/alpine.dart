@@ -4,10 +4,13 @@ import 'dart:io';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants.dart';
 import '../functions.dart';
+import '../themes.dart';
 
 const _magic = 0xA5;
 const _tOpen = 0x4F;
@@ -15,7 +18,7 @@ const _tData = 0x44;
 const _tResize = 0x52;
 const _tClose = 0x58;
 const _tPoweroff = 0x50;
-const _initialDiskBytes = 1 << 30;
+const _initialDiskBytes = 5 << 30;
 const _diskWarnRatio = 0.15;
 const _diskWarnBytes = 256 << 20;
 
@@ -26,9 +29,11 @@ class DiskUsage {
 }
 
 class AlpineSession {
-  AlpineSession._(this.id, this.output);
   final int id;
   final Stream<Uint8List> output;
+  final Future<int?> exitCode;
+
+  AlpineSession._(this.id, this.output, this.exitCode);
 
   void write(Uint8List data) => Alpine._send(_tData, id, data);
   void resize(int cols, int rows) => Alpine._send(_tResize, id, _u16x2(cols, rows));
@@ -36,6 +41,12 @@ class AlpineSession {
 }
 
 class Alpine {
+  static const maxDiskBytes = 16 << 30;
+  static const expandStepBytes = 2 << 30;
+  static const minHostFreeBytes = 4 << 30;
+  static const _tHello = 0x48;
+  static const _knownFromGuest = {0x44, 0x58, 0x48};
+  static Completer<void>? _ready;
   static final _sessions = <int, StreamController<Uint8List>>{};
   static final _rx = BytesBuilder(copy: false);
   static final _diskLow = StreamController<DiskUsage>.broadcast();
@@ -52,16 +63,41 @@ class Alpine {
     return _pending ??= _start().whenComplete(() => _pending = null);
   }
 
+  static Future<void> install() async {
+    final alpineFile = File("$alpineRoot/alpine.ext4");
+    await alpineFile.create(recursive: true);
+    final fileSystem = await rootBundle.load('assets/alpine/alpine.ext4.zip');
+    final bytes = fileSystem.buffer.asUint8List(
+      fileSystem.offsetInBytes,
+      fileSystem.lengthInBytes,
+    );
+    final outFile = File("$alpineRoot/alpine.ext4");
+    final archive = ZipDecoder().decodeBytes(bytes);
+    await outFile.writeAsBytes(archive.first.content);
+  }
+
+  static final _exitCompleters = <int, Completer<int?>>{};
+
   static Future<AlpineSession> openSession({
     int cols = 80,
     int rows = 24,
     Map<String, String>? env,
     String? cwd,
+    String? command,
   }) async {
     await ensureStarted();
+    final ready = _ready;
+    if (ready != null) {
+      await ready.future.timeout(
+        const Duration(seconds: 90),
+        onTimeout: () => throw StateError('Alpine did not start within 90 seconds'),
+      );
+    }
     final sid = _freeSid();
     final ctrl = StreamController<Uint8List>();
+    final completer = Completer<int?>();
     _sessions[sid] = ctrl;
+    _exitCompleters[sid] = completer;
 
     final payload = BytesBuilder();
     payload.add(_u16x2(cols, rows));
@@ -75,10 +111,14 @@ class Alpine {
         }
       }
       payload.addByte(0);
+      if (command != null) {
+        payload.add(utf8.encode(command));
+        payload.addByte(0);
+      }
     }
 
     _send(_tOpen, sid, payload.toBytes());
-    return AlpineSession._(sid, ctrl.stream);
+    return AlpineSession._(sid, ctrl.stream, completer.future);
   }
 
   static Future<void> shutdown({
@@ -131,6 +171,10 @@ class Alpine {
       await _extendImage(_initialDiskBytes - size);
     }
 
+    _rx.takeBytes();
+    _ready = Completer<void>();
+    _ready!.future.ignore();
+
     final process = await Process.start(
       umnetPath,
       [
@@ -161,11 +205,17 @@ class Alpine {
       onError: (e) => debugPrint('[UML] stdout error: $e'),
     );
     process.stderr
-        .transform(utf8.decoder)
-        .listen((d) => debugPrint('[UML ERROR] $d'));
+      .transform(utf8.decoder)
+      .listen((d) => debugPrint('[UML ERROR] $d'));
 
     process.exitCode.then((code) {
       debugPrint('[UML] Exited with code $code');
+      _rx.takeBytes();
+      final r = _ready;
+      _ready = null;
+      if (r != null && !r.isCompleted) {
+        r.completeError(StateError('Alpine exited during boot'));
+      }
       if (identical(_process, process)) _process = null;
       _closeAllSessions();
       _diskTimer?.cancel();
@@ -180,12 +230,30 @@ class Alpine {
     return process;
   }
 
+  static Future<int> imageFileBytes() async => File('$alpineRoot/alpine.ext4').length();
+
+  static Future<int> hostFreeBytes() async {
+    final r = await Process.run('df', ['-k', appDir]);
+    final cols = (r.stdout as String).trim().split('\n').last.split(RegExp(r'\s+'));
+    return int.parse(cols[3]) * 1024;
+  }
+
+  static Future<String?> expansionBlocker() async {
+    if (await imageFileBytes() >= maxDiskBytes) {
+      return 'The disk is already at the ${maxDiskBytes >> 30} GB limit.';
+    }
+    if (await hostFreeBytes() < minHostFreeBytes) {
+      return 'Less than ${minHostFreeBytes >> 30} GB is free on the device.';
+    }
+    return null;
+  }
+
   static void _onStdout(List<int> chunk) {
     _rx.add(chunk);
     final b = _rx.takeBytes();
     var off = 0;
     while (b.length - off >= 5) {
-      if (b[off] != _magic) {
+      if (b[off] != _magic || !_knownFromGuest.contains(b[off + 1])) {
         off++;
         continue;
       }
@@ -203,13 +271,26 @@ class Alpine {
   }
 
   static void _dispatch(int type, int sid, Uint8List payload) {
-    final ctrl = _sessions[sid];
-    if (ctrl == null) return;
+    if (type == _tHello) {
+      final r = _ready;
+      if (r != null && !r.isCompleted) r.complete();
+      return;
+    }
+
     if (type == _tData) {
-      if (!ctrl.isClosed) ctrl.add(payload);
+      final ctrl = _sessions[sid];
+      if (ctrl != null && !ctrl.isClosed) ctrl.add(payload);
     } else if (type == _tClose) {
-      _sessions.remove(sid);
-      ctrl.close();
+      int? code;
+      if (payload.length >= 4) {
+        code = ByteData.sublistView(payload).getInt32(0, Endian.big);
+      }
+      final completer = _exitCompleters.remove(sid);
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(code);
+      }
+      final ctrl = _sessions.remove(sid);
+      ctrl?.close();
     }
   }
 
@@ -288,5 +369,141 @@ class Alpine {
   }
 }
 
-Uint8List _u16x2(int a, int b) =>
-    Uint8List.fromList([a >> 8, a & 0xff, b >> 8, b & 0xff]);
+Uint8List _u16x2(int a, int b) => Uint8List.fromList([a >> 8, a & 0xff, b >> 8, b & 0xff]);
+
+class AlpineDiskDialog extends StatefulWidget {
+  final AppTheme theme;
+  const AlpineDiskDialog({super.key, required this.theme});
+
+  @override
+  State<AlpineDiskDialog> createState() => AlpineDiskDialogState();
+}
+
+class AlpineDiskDialogState extends State<AlpineDiskDialog> {
+  late final Future<_DiskInfo> _info = _load();
+  bool _busy = false;
+
+  Future<_DiskInfo> _load() async {
+    final usage = await Alpine.readDiskUsage();
+    final fileBytes = await Alpine.imageFileBytes();
+    final blocker = await Alpine.expansionBlocker();
+    return _DiskInfo(usage, fileBytes, blocker);
+  }
+
+  Future<void> _expand() async {
+    setState(() => _busy = true);
+    await Alpine.expandDisk(Alpine.expandStepBytes);
+    if (!mounted) return;
+    Navigator.pop(context);
+    messengerKey.currentState?.showSnackBar(const SnackBar(
+      content: Text('Disk expanded. It takes effect the next time Alpine starts.'),
+    ));
+  }
+
+  String _fmt(int bytes) {
+    if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
+    return '${(bytes / (1 << 20)).toStringAsFixed(0)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.theme;
+    final textColor = t.selectScreenCardTextColor;
+
+    return AlertDialog(
+      backgroundColor: t.editorPageDrawerBg,
+      title: Text('Alpine disk', style: TextStyle(color: textColor)),
+      content: FutureBuilder<_DiskInfo>(
+        future: _info,
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return Text('Could not read disk: ${snap.error}',
+                style: TextStyle(color: textColor));
+          }
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final info = snap.data!;
+          final total = info.usage.totalBytes;
+          final used = total - info.usage.freeBytes;
+          final pending = info.fileBytes > total;
+          final blocker = info.blocker;
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${_fmt(used)} used of ${_fmt(total)}',
+                  style: TextStyle(color: textColor)),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: used / total),
+              if (pending) ...[
+                const SizedBox(height: 8),
+                Text('Expanded to ${_fmt(info.fileBytes)}. Applies on next start.',
+                    style: TextStyle(color: textColor.withAlpha(200))),
+              ],
+              if (blocker != null) ...[
+                const SizedBox(height: 8),
+                Text(blocker, style: const TextStyle(color: Colors.orange)),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                '''
+Expanding stops all Alpine terminals. Open sessions will close.
+
+Note: The ${_fmt(total)} is the allowed size limit of alpine, not the occupied space. The actual disk usage is ${_fmt(used)}.
+                ''',
+                style: TextStyle(fontSize: 12, color: textColor.withAlpha(160)),
+              ),
+            ],
+          );
+        },
+      ),
+      actions: [
+        ElevatedButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.white,
+            padding: .symmetric(horizontal: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: .circular(8)
+            )
+          ),
+          child: const Text('Close'),
+        ),
+        Padding(
+          padding: const .only(left: 8),
+          child: FutureBuilder<_DiskInfo>(
+            future: _info,
+            builder: (context, snap) {
+              final blocked = !snap.hasData || snap.data!.blocker != null;
+              return ElevatedButton(
+                onPressed: (blocked || _busy) ? null : _expand,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue.shade600,
+                  foregroundColor: Colors.white,
+                  padding: .symmetric(horizontal: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: .circular(8)
+                  )
+                ),
+                child: _busy
+                  ? const SizedBox(
+                    width: 16, height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text('Expand +${Alpine.expandStepBytes >> 30} GB'),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DiskInfo {
+  final DiskUsage usage;
+  final int fileBytes;
+  final String? blocker;
+  _DiskInfo(this.usage, this.fileBytes, this.blocker);
+}

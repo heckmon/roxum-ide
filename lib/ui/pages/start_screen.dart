@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:archive/archive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/utils/constants.dart';
+import '../../utils/terminal/alpine.dart';
 import 'home.dart';
 import '../../utils/functions.dart';
 
@@ -107,18 +107,9 @@ class _StartScreenState extends State<StartScreen> {
     final totalLinks = symlinks.length;
     int completedLinks = 0;
 
-    final alpineFile = File("$alpineRoot/alpine.ext4");
-    //TODO
-    if(/* !await alpine.exists() */ true) {
-      await alpineFile.create(recursive: true);
-      final fileSystem = await rootBundle.load('assets/alpine/alpine.ext4.zip');
-      final bytes = fileSystem.buffer.asUint8List(
-        fileSystem.offsetInBytes,
-        fileSystem.lengthInBytes,
-      );
-      final outFile = File("$alpineRoot/alpine.ext4");
-      final archive = ZipDecoder().decodeBytes(bytes);
-      await outFile.writeAsBytes(archive.first.content);
+    final alpineFile = File("$alpineRoot  /alpine.ext4");
+    if(!await alpineFile.exists()) {
+      await Alpine.install();
     }
 
     for (final link in symlinks) {
@@ -182,6 +173,7 @@ class _StartScreenState extends State<StartScreen> {
     }
 
     //----------------text-ext-----------------
+    // TODO
     final testJs = await rootBundle.load('assets/extension/test/extension.js');
     final testManifest = await rootBundle.load('assets/extension/test/package.json');
     (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());

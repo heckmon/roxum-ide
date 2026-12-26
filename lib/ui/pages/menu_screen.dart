@@ -15,7 +15,7 @@ class MenuScreen extends StatelessWidget {
     final List<Card> allLangs = languages
       .map((e) => Card(child: ListTile(
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-        leading: SvgPicture(fileToIcon("file.${e.extension[0]}"), height: 28, width: 28),
+        leading: SvgPicture(fileToIcon("file.${e.extensions[0]}"), height: 28, width: 28),
         title: Padding(
           padding: const EdgeInsets.only(left: 5),
           child: Text(e.name),
@@ -50,7 +50,7 @@ class MenuScreen extends StatelessWidget {
                   child: TextField(
                       onEditingComplete: () => context.read<MenuSearchCubit>().updateSearch(const []),
                       onChanged: (data) {
-                        List<Language> searched = languages
+                        List<LanguageSpec> searched = languages
                           .where((language) => language.name.toLowerCase().contains(data.toLowerCase())).toList()..sort((a, b) {
                           String query = data.toLowerCase();
                           String nameA = a.name.toLowerCase();
@@ -92,10 +92,10 @@ class MenuScreen extends StatelessWidget {
                           horizontal: 12, vertical: 3),
                         child: state.searchedLangs.isEmpty
                           ? allLangs[index]
-                          : state.searchedLangs.map((Language e) => Card(child: ListTile(
+                          : state.searchedLangs.map((LanguageSpec e) => Card(child: ListTile(
                           shape: const RoundedRectangleBorder(
                             borderRadius: BorderRadius.all(Radius.circular(10))),
-                          leading: SvgPicture(fileToIcon("file.${e.extension[0]}"), height: 28, width: 28),
+                          leading: SvgPicture(fileToIcon("file.${e.extensions[0]}"), height: 28, width: 28),
                           title: Padding(
                             padding: const EdgeInsets.only(left: 5),
                             child: Text(e.name),

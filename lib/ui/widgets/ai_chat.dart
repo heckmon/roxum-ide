@@ -2991,8 +2991,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       ? fileExtension.substring(1)
                                                       : fileExtension;
                                                     final previewLanguage = languages.singleWhere(
-                                                      (item) => extensionWithoutDot.isNotEmpty &&
-                                                          item.extension.contains(extensionWithoutDot),
+                                                      (item) {
+                                                        return extensionWithoutDot.isNotEmpty && item.extensions.contains(extensionWithoutDot);
+                                                      },
                                                       orElse: () => languages.first,
                                                     );
                                                     final config = isDark

@@ -51,7 +51,7 @@ class ConfigCubit extends Cubit<ConfigState>{
 class MenuSearchCubit extends Cubit<MenuSearchState>{
   MenuSearchCubit():super(const MenuSearchState([]));
 
-  void updateSearch(List<Language> searchedLang) {
+  void updateSearch(List<LanguageSpec> searchedLang) {
     emit(MenuSearchState(searchedLang));
   }
 }
@@ -270,14 +270,15 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
             workspacePath: rootDir,
             languageId: languageId,
           );
-          if (config['enableLSP'] && _lspConfigs[key] == null) {
-            _lspConfigs[key] = await getOrStartSharedLspConfig(
-              languageId: languageId,
-              ext: lspServerExtForFilePath(filePath),
-              executable: lang.lspExecutable,
-              args: lang.args ?? [],
-            );
-          }
+          // TODO
+          // if (config['enableLSP'] && _lspConfigs[key] == null) {
+          //   _lspConfigs[key] = await getOrStartSharedLspConfig(
+          //     languageId: languageId,
+          //     ext: lspServerExtForFilePath(filePath),
+          //     executable: lang.lspExecutable,
+          //     args: lang.args ?? [],
+          //   );
+          // }
           lspConfig = _lspConfigs[key];
         }
         final controller = CodeForgeController(lspConfig: lspConfig)
@@ -357,7 +358,7 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     final text = await File(event.filePath).readAsString();
     final ext = path.extension(event.filePath).replaceFirst('.', '');
     final lang = languages.firstWhere(
-      (l) => l.extension.contains(ext),
+      (l) => l.extensions.contains(ext),
       orElse: () => languages[0]
     );
 

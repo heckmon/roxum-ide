@@ -313,7 +313,7 @@ class SetupTerminal extends StatefulWidget {
   final bool useScaffold, showKeyboardMenu, readOnly;
   final bool isRun, fromHome, nativeBash;
   final int? sshId, termuxId;
-  final String? commandToExecuteInSSH, remoteDir;
+  final String? commandToExecuteInSSH, remoteDir, commandToExecuteInAlpine;
 
   const SetupTerminal({
     super.key,
@@ -328,6 +328,7 @@ class SetupTerminal extends StatefulWidget {
     this.sshId,
     this.termuxId,
     this.commandToExecuteInSSH,
+    this.commandToExecuteInAlpine,
     this.remoteDir
   });
 
@@ -498,13 +499,14 @@ class _SetupTerminalState extends State<SetupTerminal> {
         uml.write(data);
       }
 
-      rt.controller.onResize = (cols, rows) {
-        rt.cols = cols;
-        rt.rows = rows;
-        rt.pty?.resize(rows, cols);
-        rt.sshSession?.resizeTerminal(cols, rows, 0, 0);
-        rt.umlSession?.resize(cols, rows);
-      };
+    };
+    
+    rt.controller.onResize = (cols, rows) {
+      rt.cols = cols;
+      rt.rows = rows;
+      rt.pty?.resize(rows, cols);
+      rt.sshSession?.resizeTerminal(cols, rows, 0, 0);
+      rt.umlSession?.resize(cols, rows);
     };
   }
 
@@ -838,10 +840,10 @@ class _SetupTerminalState extends State<SetupTerminal> {
       session = await Alpine.openSession(
         cols: runtime.cols,
         rows: runtime.rows,
+        command: widget.commandToExecuteInAlpine,
         env: {
           'HOME': widget.projectDir == homeDir ? '/mnt/roxum/root/home' : '/mnt/roxum/media',
           'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-          'PS1': ' \x1b[32m\\w \x1b[0m\$ ',
         },
         cwd: ((){
           String cwd = widget.projectDir;
@@ -862,6 +864,9 @@ class _SetupTerminalState extends State<SetupTerminal> {
       return;
     }
 
+    debugPrint('[Alpine] attach session=${session.id} runtime=${runtime.sessionId} '
+    'active=${_sessionBloc.state.activeSessionId}');
+
     if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) {
       session.close();
       return;
@@ -878,7 +883,9 @@ class _SetupTerminalState extends State<SetupTerminal> {
       onDone: () {
         if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
         runtime.umlSession = null;
-        write('\n\n[Alpine session closed]\n');
+        session!.exitCode.then((code) {
+          write('\n\n[Program finished with exit code ${code ?? '?'}]\n');
+        });
         _sessionBloc.add(UpdateTerminalSessionStatus(
           id: runtime.sessionId, isRunning: false,
         ));

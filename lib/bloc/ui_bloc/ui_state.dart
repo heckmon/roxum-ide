@@ -21,7 +21,7 @@ class ConfigState {
 }
 
 class MenuSearchState {
-  final List<Language> searchedLangs;
+  final List<LanguageSpec> searchedLangs;
   const MenuSearchState(this.searchedLangs);
 }
 

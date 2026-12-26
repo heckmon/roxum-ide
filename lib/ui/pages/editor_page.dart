@@ -38,7 +38,7 @@ class DiagnosticsTickBloc extends Cubit<int> {
 }
 
 class EditorPage extends StatefulWidget {
-  final Language? languageDetails;
+  final LanguageSpec? languageDetails;
   final String rootDir;
   final File? file;
   final bool isProject, isCloned;
@@ -342,7 +342,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
   }
 
-  String _lspLanguageIdForPath(Language language, String filePath) {
+  String _lspLanguageIdForPath(LanguageSpec language, String filePath) {
     return lspLanguageIdForFile(language: language, filePath: filePath);
   }
 
@@ -365,30 +365,31 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
 
     final lang = languages.firstWhere(
-      (language) => language.extension.contains(
+      (language) => language.extensions.contains(
         path.extension(file.path).replaceFirst('.', ''),
       ),
       orElse: () => languages[0],
     );
 
-    final activeEditorBloc = _activeEditorBloc;
-    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
-    LspConfig? lspConfig;
+    // TODO
+    // final activeEditorBloc = _activeEditorBloc;
+    // final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
+    // LspConfig? lspConfig;
 
-    if (codeForgeConfig['enableLSP']) {
-      lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
-        languageId: _lspLanguageIdForPath(lang, file.path),
-        ext: lspServerExtForFilePath(file.path),
-        executable: lang.lspExecutable,
-        args: lang.args ?? [],
-        capabilities: _getLspCapabilities(
-          codeForgeConfig,
-          lang.name.toLowerCase(),
-        ),
-      );
-    }
+    // if (codeForgeConfig['enableLSP']) {
+    //   lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
+    //     languageId: _lspLanguageIdForPath(lang, file.path),
+    //     ext: lspServerExtForFilePath(file.path),
+    //     executable: lang.lspExecutable,
+    //     args: lang.args ?? [],
+    //     capabilities: _getLspCapabilities(
+    //       codeForgeConfig,
+    //       lang.name.toLowerCase(),
+    //     ),
+    //   );
+    // }
 
-    final newController = CodeForgeController(lspConfig: lspConfig);
+    final newController = CodeForgeController(/* TODO lspConfig: lspConfig */);
     await _applyPendingAgenticDiffForFile(newController, file.path);
 
     return ActiveEditor(
@@ -1580,7 +1581,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     return FutureBuilder(
       future: Future.wait([
         widget.file == null && !widget.isProject
-            ? setTempFile(widget.languageDetails!.extension[0])
+            ? setTempFile(widget.languageDetails!.extensions[0])
             : Future.value(widget.file),
         (() async {
           List<dynamic> storedData = jsonDecode(await getRecent());
@@ -1594,7 +1595,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           } else {
             final File file =
                 widget.file ??
-                await setTempFile(widget.languageDetails!.extension[0]);
+                await setTempFile(widget.languageDetails!.extensions[0]);
             dataToInsert = {
               'type': 'file',
               'path': file.path,
@@ -1648,23 +1649,24 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
             !widget.isProject &&
             !(widget.file != null && isPreviewFilePath(widget.file!.path))
             ? (() async {
-                final initialPath =
-                    widget.file?.path ??
-                    '${widget.rootDir}/temp.${widget.languageDetails!.extension[0]}';
-                final languageId = _lspLanguageIdForPath(
-                  widget.languageDetails!,
-                  initialPath,
-                );
-                return _activeEditorBloc.getOrStartSharedLspConfig(
-                  languageId: languageId,
-                  ext: lspServerExtForFilePath(initialPath),
-                  executable: widget.languageDetails!.lspExecutable,
-                  args: widget.languageDetails!.args ?? [],
-                  capabilities: _getLspCapabilities(
-                    uiBloc.state.codeForgeConfig,
-                    widget.languageDetails!.name.toLowerCase(),
-                  ),
-                );
+                // final initialPath =
+                //     widget.file?.path ??
+                //     '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
+                // final languageId = _lspLanguageIdForPath(
+                //   widget.languageDetails!,
+                //   initialPath,
+                // );
+                // TODO
+                // return _activeEditorBloc.getOrStartSharedLspConfig(
+                //   languageId: languageId,
+                //   ext: lspServerExtForFilePath(initialPath),
+                //   executable: widget.languageDetails!.lspExecutable,
+                //   args: widget.languageDetails!.args ?? [],
+                //   capabilities: _getLspCapabilities(
+                //     uiBloc.state.codeForgeConfig,
+                //     widget.languageDetails!.name.toLowerCase(),
+                //   ),
+                // );
               })()
             : Future.value(null),
       ]),
@@ -1740,7 +1742,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           );
         }
 
-        final target = !widget.isProject ? snapshot.data![0] as File? : null;
+        final target = !widget.isProject ? snapshot.data![0] : null;
         final lspConfig = !widget.isProject
           ? snapshot.data!.length > 2
             ? snapshot.data![2] as LspConfig?
@@ -2250,7 +2252,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
 
                                           final lang = languages.firstWhere(
                                             (language) =>
-                                              language.extension.contains(
+                                              language.extensions.contains(
                                                 path.extension(file.path).replaceFirst(".", ""),
                                               ),
                                             orElse: () => languages[0],
@@ -2412,35 +2414,38 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                           );
                         },
                       ),
-                      title: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: tabController == null
-                          ? Text(
-                              editorState.activeEditors.isNotEmpty
-                              ? _displayFileName(editorState.activeEditors[0])
-                              : '',
-                              style: TextStyle(
-                                color: appTheme.selectScreenCardTextColor,
+                      title: SizedBox(
+                        width: double.infinity,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: tabController == null
+                            ? Text(
+                                editorState.activeEditors.isNotEmpty
+                                ? _displayFileName(editorState.activeEditors[0])
+                                : '',
+                                style: TextStyle(
+                                  color: appTheme.selectScreenCardTextColor,
+                                ),
+                              )
+                            : AnimatedBuilder(
+                                animation: tabController!,
+                                builder: (context, _) {
+                                  int idx = tabController!.index;
+                                  if (idx < 0 || idx >= editorState.activeEditors.length) {
+                                    idx = 0;
+                                  }
+                                  final fileName = editorState.activeEditors.isNotEmpty
+                                    ? _displayFileName(editorState.activeEditors[idx])
+                                    : '';
+                                  return Text(
+                                    fileName,
+                                    style: TextStyle(
+                                      color: appTheme.selectScreenCardTextColor,
+                                    ),
+                                  );
+                                },
                               ),
-                            )
-                          : AnimatedBuilder(
-                              animation: tabController!,
-                              builder: (context, _) {
-                                int idx = tabController!.index;
-                                if (idx < 0 || idx >= editorState.activeEditors.length) {
-                                  idx = 0;
-                                }
-                                final fileName = editorState.activeEditors.isNotEmpty
-                                  ? _displayFileName(editorState.activeEditors[idx])
-                                  : '';
-                                return Text(
-                                  fileName,
-                                  style: TextStyle(
-                                    color: appTheme.selectScreenCardTextColor,
-                                  ),
-                                );
-                              },
-                            ),
+                        ),
                       ),
                       bottom: editorState.activeEditors.isNotEmpty
                         ? TabBar(
@@ -2630,6 +2635,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                             return Padding(
                               padding: const EdgeInsets.only(right: 7),
                               child: Row(
+                                mainAxisSize: .min,
                                 children: [
                                   InkWell(
                                     onTap: () async {
@@ -2642,13 +2648,12 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                             orElse: () => editorState.activeEditors.first,
                                           );
                                         final filePath = activeEditorForRun.file;
+                                        final ext = path.extension(filePath.path);
                                         final lang = languages.firstWhere(
-                                            (language) => language.extension.contains(path.extension(filePath.path).replaceFirst(".", "")),
-                                            orElse: () => languages[0],
-                                          );
+                                          (l) => l.extensions.contains(ext.replaceFirst('.', '')),
+                                          orElse: () => languages.first,
+                                        );
                                         final String command = lang.command ?? '';
-
-                                        final String extension = path.extension(filePath.path);
 
                                         if (!runtimeState.isTermux) {
                                           await runOnSshServer(
@@ -2656,130 +2661,29 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                             serverId: currentRuntimeID,
                                             rootDir: widget.rootDir,
                                             filePath: filePath.path,
-                                            extension: extension,
+                                            extension: ext,
                                             fallbackCommand: command,
-                                            isCargo: extension == '.rs' && File('${widget.rootDir}/Cargo.toml').existsSync(),
+                                            isCargo: ext == '.rs' && File('${widget.rootDir}/Cargo.toml').existsSync(),
                                           );
                                           return;
                                         }
 
-                                        switch (extension) {
-                                          case ".c":
-                                          case ".c++":
-                                          case ".cpp":
-                                          case ".cc":
-                                            runCodeInServer(
-                                              context,
-                                              "$command ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          case '.java':
-                                            final String compileCommand = "javac ${filePath.path} -d .";
-                                            final String runCommand = "java ${path.basenameWithoutExtension(filePath.path)}";
-                                            runCodeInServer(
-                                              context,
-                                              "$compileCommand && $runCommand",
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          case '.kts':
-                                            final String compileCommand = 'echo Compiling... && kotlinc ${filePath.path} -include-runtime -d ./temp.jar';
-                                            final String runCommand = 'java -jar ./temp.jar';
-                                            runCodeInServer(
-                                              context,
-                                              "$compileCommand && $runCommand",
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          case '.ts':
-                                            final String compileCommand = "tsc ${filePath.path} --outDir .";
-                                            final String runCommand = "node ./${path.basenameWithoutExtension(filePath.path)}.js";
-                                            runCodeInServer(
-                                              context,
-                                              "$compileCommand && $runCommand",
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          case '.zig': 
-                                            final String runCommand = "zig run ${filePath.path}";
-                                            runCodeInServer(
-                                              context,
-                                              runCommand,
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          case ".rs":
-                                            final cargoFile = File("${widget.rootDir}/Cargo.toml");
-                                  
-                                            if (cargoFile.existsSync()) {
-                                              final mainRs = File("${widget.rootDir}/src/main.rs");
-                                              final libRs = File("${widget.rootDir}/src/lib.rs");
-                                  
-                                              final hasLibTarget = libRs.existsSync();
-                                  
-                                              if (!hasLibTarget && !mainRs.existsSync()) {
-                                                ScaffoldMessenger.of(context).showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text("No src/main.rs or src/lib.rs found in this Cargo project."),
-                                                  ),
-                                                );
-                                                return;
-                                              }
-                                              runCodeInServer(
-                                                context,
-                                                "cargo run",
-                                                widget.rootDir,
-                                                runtimeState.isTermux,
-                                                termuxInfo?.id
-                                              );
-                                              break;
-                                            }
-
-                                            runCodeInServer(
-                                              context,
-                                              "rustc ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
-                                              widget.rootDir,
-                                              runtimeState.isTermux,
-                                              termuxInfo?.id
-                                            );
-                                            break;
-                                          default: 
-                                            Navigator.of(context).push(
-                                              PageRouteBuilder(
-                                                pageBuilder:(context, animation, scondaryAnimation) => SetupTerminal(
-                                                  projectDir: widget.rootDir,
-                                                  termuxId: runtimeState.isTermux ? termuxInfo?.id : null,
-                                                  sshId: !runtimeState.isTermux ? currentRuntimeID : null,
-                                                  commandToExecuteInSSH: "$command ${filePath.path}",
-                                                  isRun: true,
-                                                ),
-                                                transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                                  return SizeTransition(
-                                                    sizeFactor: animation,
-                                                    child: child,
-                                                  );
-                                                },
-                                              ),
-                                            );
+                                        if (ext == '.rs' && File(path.join(widget.rootDir, 'Cargo.toml')).existsSync()) {
+                                          runCodeInServer(context, 'cd ${shellQuote(widget.rootDir)} && cargo run --release', widget.rootDir, true, termuxInfo?.id);
+                                          return;
                                         }
+
+                                        final resolved = resolveLangCommand(lang, filePath.path);
+                                        if (resolved.isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('${lang.name} is not supported.')),
+                                          );
+                                          return;
+                                        }
+                                        runCodeInServer(context, resolved, widget.rootDir, true, termuxInfo?.id);
                                         return;
                                       }
 
-                                      final temp = Directory(tempDir);
-                                      if (!temp.existsSync()) {
-                                        temp.createSync(recursive: true);
-                                      }
                                       final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
                                         ? editorState.activeEditors[tabController!.index]
                                         : editorState.activeEditors.firstWhere(
@@ -2787,263 +2691,127 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                             orElse: () => editorState.activeEditors.first,
                                           );
                                       final filePath = activeEditorForRun.file;
-                                      final viteTs = File(
-                                        path.join(widget.rootDir, 'vite.config.ts'),
-                                      );
-                                      final viteJs = File(
-                                        path.join(widget.rootDir, 'vite.config.js'),
-                                      );
-                                      final nextTs = File(
-                                        path.join(widget.rootDir, 'next.config.ts'),
-                                      );
-                                      final nextJs = File(
-                                        path.join(widget.rootDir, 'next.config.js'),
-                                      );
-                                  
-                                      final packageJson = File(
-                                        path.join(widget.rootDir, 'package.json'),
-                                      );
-                                  
-                                      final hasVite = await viteTs.exists() || await viteJs.exists();
-                                      final hasNext = await nextTs.exists() || await nextJs.exists();
-                                      final hasPkg = await packageJson.exists();
-                                  
-                                      if (hasVite && hasPkg && context.mounted) {
-                                        runCode(
-                                          context,
-                                          "node node_modules/vite/bin/vite.js",
-                                          widget.rootDir,
-                                        );
-                                        return;
-                                      }
-                                  
-                                      if (hasNext && hasPkg && context.mounted) {
-                                        runCode(
-                                          context,
-                                          "npm install --ignore-scripts && npm uninstall lightningcss && node node_modules/next/dist/bin/next dev --webpack",
-                                          widget.rootDir,
-                                        );
-                                        return;
-                                      }
-                                  
-                                      if (isPreviewFilePath(filePath.path) && context.mounted) {
-                                        const message = 'Documents files can be previewed but are not executable.';
+                                      final ext = path.extension(filePath.path);
+
+                                      if (isPreviewFilePath(filePath.path)) {
                                         ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text(message)),
+                                          const SnackBar(content: Text('Documents files can be previewed but not executed.')),
                                         );
                                         return;
                                       }
-                                  
-                                      final String extension = path.extension(filePath.path);
-
-                                      if (!context.mounted) return;
-                                      switch (extension) {
-                                        case '.html':
-                                          if (context.mounted) {
-                                            Navigator.of(context).push(
-                                              PageRouteBuilder(
-                                                pageBuilder: (context, animation, scondaryAnimation) => WebViewScreen(htmlFile: filePath),
-                                                transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                                  return SizeTransition(
-                                                    sizeFactor: animation,
-                                                    child: child,
-                                                  );
-                                                },
-                                              ),
-                                            );
-                                          }
-                                          break;
-                                        case '.c':
-                                        case '.cpp':
-                                        case '.c++':
-                                        case '.cc':
-                                          final bool isC = extension == '.c';
-                                          final String exePath = path.join(tempDir, isC ? '.roxum-c-run' : '.roxum-cpp-run');
-                                          final String compiler = isC ? 'clang' : 'clang++';
-                                          runCode(
-                                            context,
-                                            "trap 'rm -f \"$exePath\"' EXIT; "
-                                            "$compiler -fPIE -pie \"${filePath.path}\" -o \"$exePath\" "
-                                            "&& $linker64 \"$exePath\"",
-                                            widget.rootDir,
-                                          );
-                                          break;
-                                        case '.java':
-                                          final String compileCommand = "javac ${filePath.path} -d ${temp.path}";
-                                          final String runCommand = "cd ${temp.path} && java ${path.basenameWithoutExtension(filePath.path)}";
-                                          runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                          break;
-                                        case '.kt':
-                                        case '.kts':
-                                          final String compileCommand = 'echo Compiling... && kotlinc ${filePath.path} -include-runtime -d ${temp.path}/temp.jar';
-                                          final String runCommand = 'java -jar ${temp.path}/temp.jar';
-                                          runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                          break;
-                                        case '.ts':
-                                          final String compileCommand = "tsc ${filePath.path} --outDir ${temp.path}";
-                                          final String runCommand = "node ${temp.path}/${path.basenameWithoutExtension(filePath.path)}.js";
-                                          runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                          break;
-                                        case '.zig':
-                                          final String zigExe = path.join(tempDir, '.roxum-zig-run');
-                                          final String zigObj = path.join(tempDir, '.roxum-zig-run.o');
-                                          final String tlsZig = path.join(tempDir, '.roxum-tls-align.zig');
-                                          final String tlsObj = path.join(tempDir, '.roxum-tls-align.o');
-                                          final String zigCommand =
-  '''
-  set -e
-
-  cleanup() {
-      rm -f "$zigExe" "$zigObj" "$tlsZig" "$tlsObj"
-  }
-  trap cleanup EXIT
-
-  cd "$tempDir"
-
-  # 1. Create 64-byte TLS alignment object required by ARM64 Bionic
-  cat << 'EOF' > "$tlsZig"
-  export threadlocal var __bionic_tls_align: [64]u8 align(64) = [_]u8{0} ** 64;
-  EOF
-
-  zig build-obj "$tlsZig" \\
-      -fPIC \\
-      -target aarch64-linux-android \\
-      -femit-bin="$tlsObj"
-
-  # 2. Compile user Zig code to an object file
-  # -fstrip prevents Zig's debug runtime from trying to read /proc/self/exe (which is /system/bin/linker64)
-  zig build-obj "${filePath.path}" \\
-      -fPIE \\
-      -fstrip \\
-      -target aarch64-linux-android \\
-      -lc \\
-      -femit-bin="$zigObj"
-
-  # 3. Link with clang (same linker used by Go and Rust)
-  clang -pie "$zigObj" "$tlsObj" -o "$zigExe" -lc -lm -ldl
-
-  $linker64 "$zigExe"
-  ''';
-                                          runCode(context, zigCommand, widget.rootDir);
-                                          break;
-                                        case '.go':
-                                          final String goExe = path.join(tempDir, '.roxum-go-run');
-                                          final String goCommand =
-  '''
-  set -e
-  export PATH="\$GOROOT/bin:\$PATH"
-  export CC=clang
-  export GOOS=android
-  export GOARCH=arm64
-  export CGO_ENABLED=1
-  trap 'rm -f "$goExe"' EXIT
-  echo "Compiling..."
-  go build -o "$goExe" "${filePath.path}"
-  $linker64 "$goExe"
-  ''';
-                                          runCode(context, goCommand, widget.rootDir);
-                                          break;
-                                        case '.rs':
-                                          final cargoFile = File("${widget.rootDir}/Cargo.toml");
-                                          String rustCommand;
-
-                                          if (cargoFile.existsSync()) {
-                                            final hasMain = File("${widget.rootDir}/src/main.rs").existsSync();
-                                            final hasBinDir = Directory("${widget.rootDir}/src/bin").existsSync();
-                                            if (!hasMain && !hasBinDir) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text("No src/main.rs or src/bin found in this Cargo project."),
-                                                ),
-                                              );
-                                              return;
-                                            }
-                                            
-                                            rustCommand =
-  '''
-  export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=clang
-  export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER=$linker64
-  cargo run --release
-  ''';
-                                          } else {
-                                            final String rustExe = path.join(tempDir, '.roxum-rust-run');
-                                            rustCommand =
-  '''
-  set -e
-  trap 'rm -f "$rustExe"' EXIT
-  $linker64 "$rustExe"
-  ''';
-                                          }
-
-                                          runCode(context, rustCommand, widget.rootDir);
-                                          break;
-                                        case '.md':
-                                          Navigator.of(context).push(
-                                            PageRouteBuilder(
-                                              pageBuilder:(context, animation, scondaryAnimation) => MdView(
-                                                data: filePath.readAsStringSync(),
-                                                appTheme: appTheme,
-                                              ),
-                                              transitionsBuilder:(context, animation, secondaryAnimation, child) {
-                                                return SizeTransition(
-                                                  sizeFactor: animation,
-                                                  child: child,
-                                                );
-                                              },
-                                            ),
-                                          );
-                                          break;
-                                        default:
-                                          final lang = languages.firstWhere(
-                                            (language) => language.extension.contains(path.extension(filePath.path).replaceFirst(".", "")),
-                                            orElse: () => languages[0],
-                                          );
-                                          final String command = lang.command ?? '';
-                                          Navigator.of(context).push(
-                                            PageRouteBuilder(
-                                              pageBuilder:(context, animation, scondaryAnimation) => SetupTerminal(
-                                                projectDir: widget.rootDir,
-                                                args: ["-c", "$command ${filePath.path}"],
-                                                isRun: true,
-                                                //TODO
-                                              ),
-                                              transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                                return SizeTransition(
-                                                  sizeFactor: animation,
-                                                  child: child,
-                                                );
-                                              },
-                                            ),
-                                          );
+                                      if (ext == '.md') {
+                                        Navigator.of(context).push(PageRouteBuilder(
+                                          pageBuilder: (_, __, ___) => MdView(data: filePath.readAsStringSync(), appTheme: appTheme),
+                                          transitionsBuilder: (_, a, __, child) => SizeTransition(sizeFactor: a, child: child),
+                                        ));
+                                        return;
                                       }
+                                      if (ext == '.html') {
+                                        Navigator.of(context).push(PageRouteBuilder(
+                                          pageBuilder: (_, __, ___) => WebViewScreen(htmlFile: filePath),
+                                          transitionsBuilder: (_, a, __, child) => SizeTransition(sizeFactor: a, child: child),
+                                        ));
+                                        return;
+                                      }
+
+                                      if (ext == '.rs') {
+                                        final cargoFile = File(path.join(widget.rootDir, 'Cargo.toml'));
+                                        if (cargoFile.existsSync()) {
+                                          final hasMain = File(path.join(widget.rootDir, 'src/main.rs')).existsSync();
+                                          final hasLib  = File(path.join(widget.rootDir, 'src/lib.rs')).existsSync();
+                                          final hasBin  = Directory(path.join(widget.rootDir, 'src/bin')).existsSync();
+                                          if (!hasMain && !hasLib && !hasBin) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(content: Text('No src/main.rs, src/lib.rs, or src/bin found.')),
+                                            );
+                                            return;
+                                          }
+                                          final guestRoot = toAlpineGuestPath(widget.rootDir);
+                                          runCode(context, '''
+                                      if ! command -v cargo >/dev/null 2>&1; then
+                                        echo "Installing Rust + Cargo..." >&2
+                                        apk add --no-cache rust cargo || { echo "Install failed." >&2; exit 127; }
+                                      fi
+                                      cd ${shellQuote(guestRoot)}
+                                      cargo run --release
+                                      ''', widget.rootDir);
+                                          return;
+                                        }
+                                        
+                                        runLanguageInAlpine(context, langrust, filePath.path, widget.rootDir);
+                                        return;
+                                      }
+
+                                      final lang = languages.firstWhere(
+                                        (l) => l.extensions.contains(ext.replaceFirst('.', '')),
+                                        orElse: () => languages.first,
+                                      );
+
+                                      runLanguageInAlpine(context, lang, filePath.path, widget.rootDir);
                                     },
-                                    child: runtimeState.currentRuntimeID == null
-                                      ? editorState.activeEditors.isNotEmpty && path.extension(
-                                        editorState.activeEditors.firstWhere((item) => item.isActive).file.path
-                                      ) == ".md"
-                                        ? Icon(Icons.preview_outlined, size: 35)
-                                        : Icon(Icons.play_arrow, size: 35)
-                                      : Stack(
-                                        children: [
-                                          Icon(Icons.play_arrow),
-                                          Positioned(
-                                            bottom: 2,
-                                            right: 0,
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                border: runtimeState.isTermux ? BoxBorder.all(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                ) : null
-                                              ),
-                                              child: runtimeState.isTermux ? SvgPicture.asset(
-                                                "assets/icons/Termux.svg",
-                                                height: 11,
-                                                width: 11
-                                              ) : Icon(Icons.cloud, size: 12.5),
+                                    child: editorState.activeEditors.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : runtimeState.currentRuntimeID == null
+                                          ? path.extension(
+                                              editorState.activeEditors.firstWhere(
+                                                (item) => item.isActive,
+                                                orElse: () => editorState.activeEditors.first,
+                                              ).file.path,
+                                            ) == '.md'
+                                              ? const Icon(Icons.preview_outlined, size: 35)
+                                              : (() {
+                                                  final activeEditorForRun = tabController != null &&
+                                                    tabController!.index >= 0 &&
+                                                    tabController!.index < editorState.activeEditors.length
+                                                  ? editorState.activeEditors[tabController!.index]
+                                                  : editorState.activeEditors.firstWhere((item) {
+                                                      return item.isActive;
+                                                    }, orElse: () {
+                                                        return editorState.activeEditors.first;
+                                                      },
+                                                    );
+
+                                                  final filePath = activeEditorForRun.file;
+                                                  final ext = path.extension(filePath.path);
+
+                                                  final lang = languages.firstWhere(
+                                                    (l) => l.extensions.contains(
+                                                      ext.replaceFirst('.', ''),
+                                                    ),
+                                                    orElse: () => languages.first,
+                                                  );
+
+                                                  if (lang.command == null) {
+                                                    return const SizedBox.shrink();
+                                                  }
+
+                                                  return const Icon(Icons.play_arrow, size: 35);
+                                                })()
+                                          : Stack(
+                                              children: [
+                                                const Icon(Icons.play_arrow),
+                                                Positioned(
+                                                  bottom: 2,
+                                                  right: 0,
+                                                  child: Container(
+                                                    decoration: BoxDecoration(
+                                                      border: runtimeState.isTermux
+                                                          ? BoxBorder.all(
+                                                              color: appTheme.selectScreenCardTextColor,
+                                                            )
+                                                          : null,
+                                                    ),
+                                                    child: runtimeState.isTermux
+                                                        ? SvgPicture.asset(
+                                                            'assets/icons/Termux.svg',
+                                                            height: 11,
+                                                            width: 11,
+                                                          )
+                                                        : const Icon(Icons.cloud, size: 12.5),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                          ),
-                                        ],
-                                      ),
                                   ),
                                   if (sshServerList.isNotEmpty)
                                     MenuAnchor(
@@ -3147,6 +2915,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                             return Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: Row(
+                                mainAxisSize: .min,
                                 children: [
                                   InkWell(
                                     onTap: () {
@@ -3201,24 +2970,10 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           ],
                                         ) : Padding(
                                           padding: const EdgeInsets.only(right: 2.5),
-                                          child: Stack(
-                                          alignment: Alignment.center,
-                                          children: [
-                                            Icon(
-                                              Icons.terminal,
-                                              color: appTheme.selectScreenCardTextColor,
-                                            ),
-                                            Positioned(
-                                              bottom: 4,
-                                              right: 1,
-                                              child: SvgPicture.asset(
-                                                "assets/icons/tux.svg",
-                                                height: 18,
-                                                width: 18
-                                              ),
-                                            ),
-                                          ],
-                                        )
+                                          child: Icon(
+                                            Icons.terminal,
+                                            color: appTheme.selectScreenCardTextColor,
+                                          )
                                         )
                                       : isTermux
                                         ? SvgPicture.asset(

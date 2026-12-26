@@ -19,6 +19,7 @@ import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
+import '../../utils/terminal/alpine.dart';
 import '../../utils/themes.dart';
 import '../widgets/small_widgets.dart';
 
@@ -2202,6 +2203,13 @@ int main() {
     return null;
   }
 
+  Future<void> _showAlpineDiskDialog(BuildContext context, AppTheme theme) {
+    return showDialog(
+      context: context,
+      builder: (ctx) => AlpineDiskDialog(theme: theme),
+    );
+  }
+
   @override
   void dispose() {
     apiController.dispose();
@@ -3317,6 +3325,86 @@ int main() {
                         ),
                       ),
                       const SizedBox(height: 35),
+                      settingsDivider,
+                      const SizedBox(height: 20),
+
+                      settingsType("Alpine Linux", appThemeState.appTheme.isDark),
+                      settingsTile(
+                        () => showDialog(context: context, builder:(ctx) => AlertDialog(
+                          backgroundColor: appThemeState.appTheme.editorPageDrawerBg,
+                          titleTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor,
+                            fontSize: 25
+                          ),
+                          contentTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(200),
+                            fontSize: 15
+                          ),
+                          titlePadding: .only(top: 15, bottom: 10),
+                          title: Padding(
+                            padding: const .only(left: 20),
+                            child: Text("Are you sure?"),
+                          ),
+                          content: Text("All installed packages will be removed."),
+                          actions: [
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                padding: .symmetric(horizontal: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: .circular(8)
+                                )
+                              ),
+                              child: Text('Cancel')
+                            ),
+                            Padding(
+                              padding: const .only(left: 5),
+                              child: ElevatedButton(
+                                onPressed: () async {
+                                  await Alpine.install();
+                                  messengerKey.currentState?.showSnackBar(
+                                    SnackBar(content: Text("Reinstalling alpine..."))
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.red.shade700,
+                                  foregroundColor: Colors.white,
+                                  padding: .symmetric(horizontal: 8),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: .circular(8)
+                                  )
+                                ),
+                                child: Text('Reinstall')
+                              ),
+                            )
+                          ],
+                        )),
+                        // ,
+                        "Reinstall",
+                        Icon(Icons.refresh, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'Reinstall the alpine OS in case you messed it up.\nNote: all installed packages will be lost.'
+                      ),
+
+                      settingsTile(
+                        () => _showAlpineDiskDialog(context, appThemeState.appTheme),
+                        "Alpine disk",
+                        Icon(Icons.storage, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'View disk usage and expand the Alpine filesystem.',
+                        trailing: FutureBuilder<DiskUsage>(
+                          future: Alpine.readDiskUsage(),
+                          builder: (context, snap) {
+                            if (!snap.hasData) return const SizedBox.shrink();
+                            final gb = (snap.data!.totalBytes / (1 << 30)).toStringAsFixed(1);
+                            return Text('$gb GB', style: TextStyle(
+                              color: appThemeState.appTheme.selectScreenCardTextColor,
+                            ));
+                          },
+                        ),
+                      ),
+
                       settingsDivider,
                       const SizedBox(height: 20),
                       if (_remoteSettingsPage == null) ...[
@@ -5843,7 +5931,7 @@ int main() {
                                       controller: excludeScrollCtrl,
                                       child: ListView(
                                         controller: excludeScrollCtrl,
-                                        children: languages.where((langs) => langs.lspExecutable != null).map((lang) {
+                                        children: languages.where((langs) => false /* TODO langs.lspExecutable != null */).map((lang) {
                                           final langKey = lang.name.toLowerCase();
                                           final disabledFeatures = List<String>.from(currentFeatureToggle[langKey] ?? []);
                                           final hasDisabledFeatures = disabledFeatures.isNotEmpty;

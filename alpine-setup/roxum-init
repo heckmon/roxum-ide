@@ -1,12 +1,13 @@
 #!/bin/sh
-PATH=/sbin:/usr/sbin:/bin:/usr/bin
-export PATH
 
 echo "roxum-init: start" > /dev/kmsg
 
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys 2>/dev/null
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+resize2fs /dev/ubda >/dev/null 2>&1
+
 mkdir -p /dev/pts /tmp
 mount -t devpts devpts /dev/pts 2>/dev/null
 [ -e /dev/ptmx ] || ln -s pts/ptmx /dev/ptmx
@@ -17,12 +18,25 @@ if ip link show vec0 >/dev/null 2>&1; then
     ip link set vec0 up
     ip addr add 10.0.2.100/24 dev vec0
     ip route add default via 10.0.2.2 dev vec0
-    echo "nameserver 10.0.2.3" > /etc/resolv.conf
+    echo "nameserver 8.8.8.8" > /etc/resolv.conf
     echo "roxum-init: network up" > /dev/kmsg
 else
     echo "roxum-init: no vec0 device" > /dev/kmsg
 fi
 
-resize2fs /dev/ubda >/dev/null 2>&1
+mkdir -p /mnt/roxum/media /mnt/roxum/root
+mount -t hostfs -o /storage/emulated/0/Android/media/com.roxum none /mnt/roxum/media
+mount -t hostfs -o /data/data/com.roxum none /mnt/roxum/root
 
-exec /usr/bin/roxum-agent
+hostname roxum
+
+ESC=$(printf '\033')
+cat > /etc/profile <<EOF
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PAGER=less
+export EDITOR=vi
+export PS1='${ESC}[32m┌──(${ESC}[94;1m\u${ESC}[32m@${ESC}[94;1m\h${ESC}[32m)-[${ESC}[94;1m\w${ESC}[32m]${ESC}[0m
+${ESC}[32m╰─${ESC}[94;1m\$${ESC}[0m '
+EOF
+
+exec /usr/bin/alpine-launcher

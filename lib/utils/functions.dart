@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'saf_write_back.dart';
+import 'terminal/remote_runner.dart';
 import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
@@ -291,7 +292,7 @@ Future<File> setTempFile(String extension) async {
     await target.create(recursive: true);
     await target.writeAsString(
       languages.firstWhere(
-        (lang) => lang.extension.contains(path.extension(target.path).replaceFirst(".", "")),
+        (lang) => lang.extensions.contains(path.extension(target.path).replaceFirst(".", "")),
         orElse: () => languages[0],
       ).helloWorld,
     );
@@ -411,7 +412,7 @@ List<String> _getGitignorePatterns() {
     '*~',
     '.DS_Store',
     '',
-    '# Language Server Protocol (LSP) cache directories',
+    '# LanguageSpec Server Protocol (LSP) cache directories',
     '.ccls-cache/',
     'jdt.ls-java-project',
     '.clangd/',
@@ -1848,15 +1849,53 @@ Future<Map<String, dynamic>> sendRequest({
   }
 }
 
-void runCode(BuildContext context, String command, String rootDir) {
+String toAlpineGuestPath(String androidPath) => androidPath.replaceFirst(
+  '$externalDir/media/com.roxum',
+  '/mnt/roxum/media',
+);
+
+String resolveLangCommand(LanguageSpec spec, String targetFilePath, {String out = '/tmp/roxum-prog'}) {
+  final cmd = spec.command;
+  if (cmd == null || cmd.isEmpty) return '';
+  final name = targetFilePath.split('/').last;
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final dir = targetFilePath.contains('/') ? targetFilePath.substring(0, targetFilePath.lastIndexOf('/')) : '.';
+  return cmd
+    .replaceAll('{file}',  shellQuote(targetFilePath))
+    .replaceAll('{dir}',   shellQuote(dir))
+    .replaceAll('{stem}',  shellQuote(stem))
+    .replaceAll('{class}', shellQuote(stem))
+    .replaceAll('{out}',   out);
+}
+
+String buildAlpineScript(LanguageSpec spec, String androidFilePath) {
+  final guestFile = toAlpineGuestPath(androidFilePath);
+  final cmd = resolveLangCommand(spec, guestFile);
+  if (cmd.isEmpty) return '';
+
+  final checks = spec.binaries.map((b) => 'command -v ${shellQuote(b)} >/dev/null 2>&1').join(' && ');
+  final packages = spec.packages.map(shellQuote).join(' ');
+  final install = spec.installCommand ?? '';
+
+  return '''
+if ! ($checks); then
+  echo "Installing ${spec.name}..." >&2
+  ${packages.isNotEmpty ? 'apk add --no-cache $packages || { echo "Package install failed." >&2; exit 127; }' : ''}
+  $install
+fi
+$cmd
+''';
+}
+
+void runCode(BuildContext context, String command, String rootDir, {String? cwd}) {
   try {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, scondaryAnimation) => SetupTerminal(
-          projectDir: rootDir,
-          args: ["-c", command],
+          projectDir: cwd ?? rootDir,
+          commandToExecuteInAlpine: command,
           isRun: true,
-          //TODO
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -1867,8 +1906,18 @@ void runCode(BuildContext context, String command, String rootDir) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text("Execution failed: ${e.toString()}")),
     );
-    debugPrint(e.toString());
   }
+}
+
+void runLanguageInAlpine(BuildContext context, LanguageSpec spec, String androidFilePath, String rootDir) {
+  final script = buildAlpineScript(spec, androidFilePath);
+  if (script.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${spec.name} is not supported in Alpine.')),
+    );
+    return;
+  }
+  runCode(context, script, rootDir);
 }
 
 void runCodeInServer(
@@ -1947,7 +1996,7 @@ String lspLanguageIdForExtension({
 }
 
 String lspLanguageIdForFile({
-  required Language language,
+  required LanguageSpec language,
   required String filePath,
 }) {
   final ext = path.extension(filePath);
@@ -2265,7 +2314,7 @@ class NativeChannel {
 class ActiveEditor {
   final File file;
   final CodeForgeController controller;
-  final Language languageDetails;
+  final LanguageSpec languageDetails;
   final UndoRedoController undoRedoController;
   final ScrollController hscroll, vscroll;
   bool isActive;

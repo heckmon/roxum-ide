@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <stdio.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -45,12 +46,25 @@ static void close_session(unsigned sid, int notify) {
     epoll_ctl(ep, EPOLL_CTL_DEL, master[sid], NULL);
     close(master[sid]);
     master[sid] = -1;
-    kill(child[sid], SIGKILL);
-    waitpid(child[sid], NULL, 0);
-    if (notify) send_frame(T_CLOSE, sid, NULL, 0);
+
+    int status = 0;
+    waitpid(child[sid], &status, 0);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status)
+    : WIFSIGNALED(status) ? -WTERMSIG(status)
+    : -1;
+
+    if (notify) {
+        unsigned char buf[4] = {
+            (unsigned char)(code >> 24),
+            (unsigned char)(code >> 16),
+            (unsigned char)(code >> 8),
+            (unsigned char)(code),
+        };
+        send_frame(T_CLOSE, sid, buf, 4);
+    }
 }
 
-static void open_session(unsigned sid, uint16_t cols, uint16_t rows) {
+static void open_session(unsigned sid, uint16_t cols, uint16_t rows, const unsigned char *extra, uint16_t extra_len) {
     if (master[sid] >= 0) return;
     int m = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (m < 0 || grantpt(m) < 0 || unlockpt(m) < 0) {
@@ -61,6 +75,7 @@ static void open_session(unsigned sid, uint16_t cols, uint16_t rows) {
     struct winsize ws = { .ws_row = rows, .ws_col = cols };
     ioctl(m, TIOCSWINSZ, &ws);
     char *name = ptsname(m);
+    const char *cmd = NULL;
 
     pid_t pid = fork();
     if (pid < 0) { close(m); send_frame(T_CLOSE, sid, NULL, 0); return; }
@@ -72,12 +87,71 @@ static void open_session(unsigned sid, uint16_t cols, uint16_t rows) {
         ioctl(s, TIOCSCTTY, 0);
         dup2(s, 0); dup2(s, 1); dup2(s, 2);
         if (s > 2) close(s);
+
+        clearenv();
         setenv("TERM", "xterm-256color", 1);
-        setenv("HOME", "/root", 1);
+        setenv("HOME", "/", 1);
         setenv("PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", 1);
-        execl("/bin/sh", "sh", "-l", (char *)NULL);
+
+        if (extra && extra_len > 0) {
+            const char *p   = (const char *)extra;
+            const char *end = p + extra_len;
+
+            size_t cwd_len = strnlen(p, (size_t)(end - p));
+            if (cwd_len > 0) {
+                char *dir = malloc(cwd_len + 1);
+                if (dir) {
+                    memcpy(dir, p, cwd_len);
+                    dir[cwd_len] = 0;
+                    chdir(dir);
+                    free(dir);
+                }
+            }
+            p += cwd_len + 1;
+            if (p >= end) goto spawn;
+
+            while (p < end) {
+                size_t kv_len = strnlen(p, (size_t)(end - p));
+                if (kv_len == 0) {
+                    p += 1;
+                    break;
+                }
+                const char *eq = memchr(p, '=', kv_len);
+                if (eq) {
+                    size_t klen = (size_t)(eq - p);
+                    char *key = malloc(klen + 1);
+                    if (key) {
+                        memcpy(key, p, klen);
+                        key[klen] = 0;
+                        setenv(key, eq + 1, 1);
+                        free(key);
+                    }
+                }
+                p += kv_len + 1;
+            }
+
+            if (p < end) {
+                size_t cmd_len = strnlen(p, (size_t)(end - p));
+                if (cmd_len > 0) {
+                    char *c = malloc(cmd_len + 1);
+                    if (c) {
+                        memcpy(c, p, cmd_len);
+                        c[cmd_len] = 0;
+                        cmd = c;   /* freed by exec, or leaked harmlessly on failure */
+                    }
+                }
+            }
+        }
+
+        spawn:
+        if (cmd) {
+            execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        } else {
+            execl("/bin/sh", "sh", "-l", (char *)NULL);
+        }
         _exit(127);
     }
+
     master[sid] = m;
     child[sid] = pid;
     struct epoll_event e = { .events = EPOLLIN, .data.u32 = sid };
@@ -92,11 +166,10 @@ static void pump_master(unsigned sid) {
     else close_session(sid, 1);
 }
 
-static void handle_frame(unsigned char type, unsigned char sid,
-                         const unsigned char *p, uint16_t len) {
+static void handle_frame(unsigned char type, unsigned char sid, const unsigned char *p, uint16_t len) {
     switch (type) {
     case T_OPEN:
-        if (len >= 4) open_session(sid, (p[0] << 8) | p[1], (p[2] << 8) | p[3]);
+        if (len >= 4) open_session(sid, (p[0] << 8) | p[1], (p[2] << 8) | p[3], p + 4, len - 4);
         break;
     case T_DATA:
         if (master[sid] >= 0) (void)write_all(master[sid], p, len);
@@ -141,13 +214,17 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < MAX_SESS; i++) master[i] = -1;
     struct termios t;
-    if (tcgetattr(0, &t) == 0) {
+    if (tcgetattr(0, &t) != 0) {
+        dprintf(2, "agent: tcgetattr failed errno=%d\n", errno);
+    } else {
         cfmakeraw(&t);
         tcsetattr(0, TCSANOW, &t);
     }
     ep = epoll_create1(0);
     struct epoll_event e = { .events = EPOLLIN, .data.u32 = STDIN_TAG };
     epoll_ctl(ep, EPOLL_CTL_ADD, 0, &e);
+    tcflush(0, TCIFLUSH);
+    send_frame('H', 0, NULL, 0);
 
     for (;;) {
         struct epoll_event evs[16];
