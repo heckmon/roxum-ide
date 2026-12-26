@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/utils/constants.dart';
-import '../../utils/terminal/alpine.dart';
+import '../../utils/alpine/alpine.dart';
 import 'home.dart';
 import '../../utils/functions.dart';
 
@@ -111,6 +111,8 @@ class _StartScreenState extends State<StartScreen> {
     if(!await alpineFile.exists()) {
       await Alpine.install();
     }
+      // TODO - remove
+      // await Alpine.install();
 
     for (final link in symlinks) {
       final dst = link['dst'] as String;

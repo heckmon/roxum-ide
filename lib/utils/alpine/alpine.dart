@@ -7,10 +7,12 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:stream_channel/stream_channel.dart';
 
 import '../constants.dart';
 import '../functions.dart';
-import '../themes.dart';
+
+part 'lsp_session.dart';
 
 const _magic = 0xA5;
 const _tOpen = 0x4F;
@@ -18,6 +20,9 @@ const _tData = 0x44;
 const _tResize = 0x52;
 const _tClose = 0x58;
 const _tPoweroff = 0x50;
+const _tStdioEof = 0x45;
+const _tSpawnExit= 0x51;
+
 const _initialDiskBytes = 5 << 30;
 const _diskWarnRatio = 0.15;
 const _diskWarnBytes = 256 << 20;
@@ -45,11 +50,14 @@ class Alpine {
   static const expandStepBytes = 2 << 30;
   static const minHostFreeBytes = 4 << 30;
   static const _tHello = 0x48;
-  static const _knownFromGuest = {0x44, 0x58, 0x48};
-  static Completer<void>? _ready;
+  static const _tSpawn    = 0x53;
+  static const _tStdio    = 0x49;
+  static const _knownFromGuest = {0x44, 0x58, 0x48, 0x49, 0x45, 0x51};
   static final _sessions = <int, StreamController<Uint8List>>{};
+  static final _lspChannels = <int, AlpineLspSession>{};
   static final _rx = BytesBuilder(copy: false);
   static final _diskLow = StreamController<DiskUsage>.broadcast();
+  static Completer<void>? _ready;
   static Process? _process;
   static Future<Process>? _pending;
   static Timer? _diskTimer;
@@ -277,6 +285,35 @@ class Alpine {
       return;
     }
 
+    if (type == _tStdio) {
+      if (payload.isEmpty) return;
+      final ch = payload[0];
+      final data = Uint8List.sublistView(payload, 1);
+      final s = _lspChannels[ch];
+      if (s != null && !s._in.isClosed) s._in.add(data);
+      return;
+    }
+
+    if (type == _tStdioEof) {
+      if (payload.isEmpty) return;
+      final s = _lspChannels[payload[0]];
+      if (s != null && !s._in.isClosed) s._in.close();
+      return;
+    }
+
+    if (type == _tSpawnExit) {
+      if (payload.length < 5) return;
+      final ch = payload[0];
+      final code = ByteData.sublistView(payload).getInt32(1, Endian.big);
+      final s = _lspChannels.remove(ch);
+      if (s != null) {
+        if (!s._in.isClosed) s._in.close();
+        if (!s._out.isClosed) s._out.close();
+        if (!s._exit.isCompleted) s._exit.complete(code);
+      }
+      return;
+    }
+
     if (type == _tData) {
       final ctrl = _sessions[sid];
       if (ctrl != null && !ctrl.isClosed) ctrl.add(payload);
@@ -286,9 +323,7 @@ class Alpine {
         code = ByteData.sublistView(payload).getInt32(0, Endian.big);
       }
       final completer = _exitCompleters.remove(sid);
-      if (completer != null && !completer.isCompleted) {
-        completer.complete(code);
-      }
+      if (completer != null && !completer.isCompleted) completer.complete(code);
       final ctrl = _sessions.remove(sid);
       ctrl?.close();
     }
@@ -318,10 +353,20 @@ class Alpine {
     ctrl.close();
   }
 
+  static void _closeAllLspChannels() {
+    for (final s in _lspChannels.values.toList()) {
+      if (!s._in.isClosed) s._in.close();
+      if (!s._out.isClosed) s._out.close();
+      if (!s._exit.isCompleted) s._exit.complete(null);
+    }
+    _lspChannels.clear();
+  }
+
   static void _closeAllSessions() {
     for (final sid in _sessions.keys.toList()) {
       _closeSession(sid);
     }
+    _closeAllLspChannels();
   }
 
   static int _freeSid() {
@@ -329,6 +374,13 @@ class Alpine {
       if (!_sessions.containsKey(i)) return i;
     }
     throw StateError('No free Alpine session slots');
+  }
+
+  static int _allocLspChannel() {
+    for (var i = 0; i < 64; i++) {
+      if (!_lspChannels.containsKey(i)) return i;
+    }
+    throw StateError('No free LSP channels');
   }
 
   static Future<void> _checkDisk() async {
@@ -370,140 +422,3 @@ class Alpine {
 }
 
 Uint8List _u16x2(int a, int b) => Uint8List.fromList([a >> 8, a & 0xff, b >> 8, b & 0xff]);
-
-class AlpineDiskDialog extends StatefulWidget {
-  final AppTheme theme;
-  const AlpineDiskDialog({super.key, required this.theme});
-
-  @override
-  State<AlpineDiskDialog> createState() => AlpineDiskDialogState();
-}
-
-class AlpineDiskDialogState extends State<AlpineDiskDialog> {
-  late final Future<_DiskInfo> _info = _load();
-  bool _busy = false;
-
-  Future<_DiskInfo> _load() async {
-    final usage = await Alpine.readDiskUsage();
-    final fileBytes = await Alpine.imageFileBytes();
-    final blocker = await Alpine.expansionBlocker();
-    return _DiskInfo(usage, fileBytes, blocker);
-  }
-
-  Future<void> _expand() async {
-    setState(() => _busy = true);
-    await Alpine.expandDisk(Alpine.expandStepBytes);
-    if (!mounted) return;
-    Navigator.pop(context);
-    messengerKey.currentState?.showSnackBar(const SnackBar(
-      content: Text('Disk expanded. It takes effect the next time Alpine starts.'),
-    ));
-  }
-
-  String _fmt(int bytes) {
-    if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
-    return '${(bytes / (1 << 20)).toStringAsFixed(0)} MB';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.theme;
-    final textColor = t.selectScreenCardTextColor;
-
-    return AlertDialog(
-      backgroundColor: t.editorPageDrawerBg,
-      title: Text('Alpine disk', style: TextStyle(color: textColor)),
-      content: FutureBuilder<_DiskInfo>(
-        future: _info,
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Text('Could not read disk: ${snap.error}',
-                style: TextStyle(color: textColor));
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final info = snap.data!;
-          final total = info.usage.totalBytes;
-          final used = total - info.usage.freeBytes;
-          final pending = info.fileBytes > total;
-          final blocker = info.blocker;
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${_fmt(used)} used of ${_fmt(total)}',
-                  style: TextStyle(color: textColor)),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: used / total),
-              if (pending) ...[
-                const SizedBox(height: 8),
-                Text('Expanded to ${_fmt(info.fileBytes)}. Applies on next start.',
-                    style: TextStyle(color: textColor.withAlpha(200))),
-              ],
-              if (blocker != null) ...[
-                const SizedBox(height: 8),
-                Text(blocker, style: const TextStyle(color: Colors.orange)),
-              ],
-              const SizedBox(height: 8),
-              Text(
-                '''
-Expanding stops all Alpine terminals. Open sessions will close.
-
-Note: The ${_fmt(total)} is the allowed size limit of alpine, not the occupied space. The actual disk usage is ${_fmt(used)}.
-                ''',
-                style: TextStyle(fontSize: 12, color: textColor.withAlpha(160)),
-              ),
-            ],
-          );
-        },
-      ),
-      actions: [
-        ElevatedButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.white,
-            padding: .symmetric(horizontal: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: .circular(8)
-            )
-          ),
-          child: const Text('Close'),
-        ),
-        Padding(
-          padding: const .only(left: 8),
-          child: FutureBuilder<_DiskInfo>(
-            future: _info,
-            builder: (context, snap) {
-              final blocked = !snap.hasData || snap.data!.blocker != null;
-              return ElevatedButton(
-                onPressed: (blocked || _busy) ? null : _expand,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue.shade600,
-                  foregroundColor: Colors.white,
-                  padding: .symmetric(horizontal: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: .circular(8)
-                  )
-                ),
-                child: _busy
-                  ? const SizedBox(
-                    width: 16, height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text('Expand +${Alpine.expandStepBytes >> 30} GB'),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DiskInfo {
-  final DiskUsage usage;
-  final int fileBytes;
-  final String? blocker;
-  _DiskInfo(this.usage, this.fileBytes, this.blocker);
-}

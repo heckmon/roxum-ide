@@ -17,7 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import 'remote_runner.dart';
-import 'alpine.dart';
+import '../alpine/alpine.dart';
 import '../constants.dart';
 import '../functions.dart';
 import '../themes.dart';
@@ -842,7 +842,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
         rows: runtime.rows,
         command: widget.commandToExecuteInAlpine,
         env: {
-          'HOME': widget.projectDir == homeDir ? '/mnt/roxum/root/home' : '/mnt/roxum/media',
+          'HOME': '/mnt/roxum/root/home',
           'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
           'RUSTUP_HOME': '/opt/rust/rustup',
           'CARGO_HOME': '/opt/rust/cargo',

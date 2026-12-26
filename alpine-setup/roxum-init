@@ -24,8 +24,9 @@ else
     echo "roxum-init: no vec0 device" > /dev/kmsg
 fi
 
-mkdir -p /mnt/roxum/media /mnt/roxum/root
+mkdir -p /mnt/roxum/media /mnt/roxum/root /storage/emulated/0/Android/media/com.roxum
 mount -t hostfs -o /storage/emulated/0/Android/media/com.roxum none /mnt/roxum/media
+mount -t hostfs -o /storage/emulated/0/Android/media/com.roxum none /storage/emulated/0/Android/media/com.roxum
 mount -t hostfs -o /data/data/com.roxum none /mnt/roxum/root
 
 hostname roxum

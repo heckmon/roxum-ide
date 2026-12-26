@@ -371,25 +371,24 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       orElse: () => languages[0],
     );
 
-    // TODO
-    // final activeEditorBloc = _activeEditorBloc;
-    // final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
-    // LspConfig? lspConfig;
+    final activeEditorBloc = _activeEditorBloc;
+    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
+    LspConfig? lspConfig;
 
-    // if (codeForgeConfig['enableLSP']) {
-    //   lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
-    //     languageId: _lspLanguageIdForPath(lang, file.path),
-    //     ext: lspServerExtForFilePath(file.path),
-    //     executable: lang.lspExecutable,
-    //     args: lang.args ?? [],
-    //     capabilities: _getLspCapabilities(
-    //       codeForgeConfig,
-    //       lang.name.toLowerCase(),
-    //     ),
-    //   );
-    // }
+    if (codeForgeConfig['enableLSP']) {
+      lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
+        languageId: _lspLanguageIdForPath(lang, file.path),
+        ext: lspServerExtForFilePath(file.path),
+        executable: lang.lspExecutable,
+        args: lang.args,
+        capabilities: _getLspCapabilities(
+          codeForgeConfig,
+          lang.name.toLowerCase(),
+        ),
+      );
+    }
 
-    final newController = CodeForgeController(/* TODO lspConfig: lspConfig */);
+    final newController = CodeForgeController(lspConfig: lspConfig);
     await _applyPendingAgenticDiffForFile(newController, file.path);
 
     return ActiveEditor(
@@ -1649,24 +1648,24 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
             !widget.isProject &&
             !(widget.file != null && isPreviewFilePath(widget.file!.path))
             ? (() async {
-                // final initialPath =
-                //     widget.file?.path ??
-                //     '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
-                // final languageId = _lspLanguageIdForPath(
-                //   widget.languageDetails!,
-                //   initialPath,
-                // );
-                // TODO
-                // return _activeEditorBloc.getOrStartSharedLspConfig(
-                //   languageId: languageId,
-                //   ext: lspServerExtForFilePath(initialPath),
-                //   executable: widget.languageDetails!.lspExecutable,
-                //   args: widget.languageDetails!.args ?? [],
-                //   capabilities: _getLspCapabilities(
-                //     uiBloc.state.codeForgeConfig,
-                //     widget.languageDetails!.name.toLowerCase(),
-                //   ),
-                // );
+                final initialPath =
+                    widget.file?.path ??
+                    '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
+                final languageId = _lspLanguageIdForPath(
+                  widget.languageDetails!,
+                  initialPath,
+                );
+                
+                return _activeEditorBloc.getOrStartSharedLspConfig(
+                  languageId: languageId,
+                  ext: lspServerExtForFilePath(initialPath),
+                  executable: widget.languageDetails!.lspExecutable,
+                  args: widget.languageDetails!.args,
+                  capabilities: _getLspCapabilities(
+                    uiBloc.state.codeForgeConfig,
+                    widget.languageDetails!.name.toLowerCase(),
+                  ),
+                );
               })()
             : Future.value(null),
       ]),
@@ -1742,7 +1741,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           );
         }
 
-        final target = !widget.isProject ? snapshot.data![0] : null;
+        final target = !widget.isProject ? snapshot.data![0] as File : null;
         final lspConfig = !widget.isProject
           ? snapshot.data!.length > 2
             ? snapshot.data![2] as LspConfig?
@@ -2701,15 +2700,15 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                       }
                                       if (ext == '.md') {
                                         Navigator.of(context).push(PageRouteBuilder(
-                                          pageBuilder: (_, __, ___) => MdView(data: filePath.readAsStringSync(), appTheme: appTheme),
-                                          transitionsBuilder: (_, a, __, child) => SizeTransition(sizeFactor: a, child: child),
+                                          pageBuilder: (_, _, _) => MdView(data: filePath.readAsStringSync(), appTheme: appTheme),
+                                          transitionsBuilder: (_, a, _, child) => SizeTransition(sizeFactor: a, child: child),
                                         ));
                                         return;
                                       }
                                       if (ext == '.html') {
                                         Navigator.of(context).push(PageRouteBuilder(
-                                          pageBuilder: (_, __, ___) => WebViewScreen(htmlFile: filePath),
-                                          transitionsBuilder: (_, a, __, child) => SizeTransition(sizeFactor: a, child: child),
+                                          pageBuilder: (_, _, _) => WebViewScreen(htmlFile: filePath),
+                                          transitionsBuilder: (_, a, _, child) => SizeTransition(sizeFactor: a, child: child),
                                         ));
                                         return;
                                       }
