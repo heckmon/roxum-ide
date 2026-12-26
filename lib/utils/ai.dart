@@ -988,6 +988,19 @@ class TrustedRouter extends OpenAiCompatible {
   TrustedRouter({required this.apiKey, this.model = defaultModel});
 }
 
+/// Infer (https://infer.flow7.org): OpenAI-compatible API. Model ids name a
+/// model and a route, `infer/<model>:<route>`, like
+/// `infer/claude-sonnet-5-5:low-cost`; see https://infer.flow7.org/models
+class Infer extends OpenAiCompatible {
+  static const String defaultModel = "infer/claude-sonnet-5-5:low-cost";
+
+  @override
+  String get baseUrl => "https://infer.flow7.org/v1";
+  @override
+  final String apiKey, model;
+  Infer({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;

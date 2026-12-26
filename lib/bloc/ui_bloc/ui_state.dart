@@ -164,6 +164,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       return MartLLM(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : MartLLM.defaultModel);
     case 'TrustedRouter':
       return TrustedRouter(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : TrustedRouter.defaultModel);
+    case 'Infer':
+      return Infer(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Infer.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;
