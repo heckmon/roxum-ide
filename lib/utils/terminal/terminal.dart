@@ -844,6 +844,8 @@ class _SetupTerminalState extends State<SetupTerminal> {
         env: {
           'HOME': widget.projectDir == homeDir ? '/mnt/roxum/root/home' : '/mnt/roxum/media',
           'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+          'RUSTUP_HOME': '/opt/rust/rustup',
+          'CARGO_HOME': '/opt/rust/cargo',
         },
         cwd: ((){
           String cwd = widget.projectDir;

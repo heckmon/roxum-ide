@@ -433,9 +433,29 @@ final langrust = LanguageSpec(
   details: 'Focused on performance, safety, and concurrency.',
   language: builtinAllLanguages['rust'],
   helloWorld: 'fn main(){\n println!("Hello, World!");\n}',
-  packages: ['rust'],
-  binaries: ['rustc'],
-  command: 'rustc {file} -o {out} && {out}',
+  packages: ['gcc', 'musl-dev'],
+  binaries: ['rustc', 'cargo'],
+  installCommand: r'''
+if [ ! -x /opt/rust/cargo/bin/rustc ]; then
+  echo "Installing Rust via rustup..." >&2
+  export CARGO_HOME=/opt/rust/cargo
+  export RUSTUP_HOME=/opt/rust/rustup
+  mkdir -p /opt/rust
+
+  wget -q -O /tmp/rustup-init \
+    "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-musl/rustup-init" \
+    || { echo "Rustup download failed." >&2; exit 127; }
+
+  chmod +x /tmp/rustup-init
+  /tmp/rustup-init -y --default-toolchain stable --profile minimal --no-modify-path \
+    || { echo "Rustup install failed." >&2; exit 127; }
+  rm -f /tmp/rustup-init
+
+  ln -sf /opt/rust/cargo/bin/rustc /usr/local/bin/rustc
+  ln -sf /opt/rust/cargo/bin/cargo /usr/local/bin/cargo
+fi
+''',
+  command: 'rustc {file} -o /tmp/prog && /tmp/prog',
 );
 final langgo = LanguageSpec(
   name: 'Go',

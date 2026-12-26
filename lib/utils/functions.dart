@@ -1884,6 +1884,7 @@ if ! ($checks); then
   ${packages.isNotEmpty ? 'apk add --no-cache $packages || { echo "Package install failed." >&2; exit 127; }' : ''}
   $install
 fi
+echo "Running..." >&2
 $cmd
 ''';
 }

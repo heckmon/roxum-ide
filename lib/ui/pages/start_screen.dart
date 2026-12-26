@@ -107,7 +107,7 @@ class _StartScreenState extends State<StartScreen> {
     final totalLinks = symlinks.length;
     int completedLinks = 0;
 
-    final alpineFile = File("$alpineRoot  /alpine.ext4");
+    final alpineFile = File("$alpineRoot/alpine.ext4");
     if(!await alpineFile.exists()) {
       await Alpine.install();
     }
