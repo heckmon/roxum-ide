@@ -106,17 +106,20 @@ dynamic settingsTile(
       ),
     ),
     subtitle: subTitle != null
-        ? Text(
-            subTitle,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isDark ? FontWeight.w400 : FontWeight.w500,
-              color: isDark
-                ? Colors.grey[400]
-                : const Color.fromARGB(255, 93, 93, 93),
-            ),
-          )
-        : null,
+      ? Padding(
+        padding: const EdgeInsets.only(top: 1),
+        child: Text(
+          subTitle,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: isDark ? FontWeight.w400 : FontWeight.w500,
+            color: isDark
+              ? Colors.grey
+              : const Color.fromARGB(255, 93, 93, 93),
+          ),
+        ),
+      )
+    : null,
   );
 }
 

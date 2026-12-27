@@ -973,6 +973,45 @@ class MartLLM extends OpenAiCompatible {
   MartLLM({required this.apiKey, this.model = defaultModel});
 }
 
+/// TrustedRouter (https://trustedrouter.com?utm_source=roxum-ide): OpenAI-compatible LLM router.
+/// Model ids are `vendor/model`, like `deepseek/deepseek-v4-flash`, see
+/// https://api.trustedrouter.com/v1/models
+class TrustedRouter extends OpenAiCompatible {
+  static const String defaultModel = "deepseek/deepseek-v4-flash";
+
+  @override
+  String get baseUrl => "https://api.trustedrouter.com/v1";
+  @override
+  Map<String, String> get headers => {...super.headers, "X-Title": "Roxum IDE"};
+  @override
+  final String apiKey, model;
+  TrustedRouter({required this.apiKey, this.model = defaultModel});
+}
+
+/// Infer (https://infer.flow7.org): OpenAI-compatible API. Model ids name a
+/// model and a route, `infer/<model>:<route>`, like
+/// `infer/claude-sonnet-5-5:low-cost`; see https://infer.flow7.org/models
+class Infer extends OpenAiCompatible {
+  static const String defaultModel = "infer/claude-sonnet-5-5:low-cost";
+
+  @override
+  String get baseUrl => "https://infer.flow7.org/v1";
+  @override
+  final String apiKey, model;
+  Infer({required this.apiKey, this.model = defaultModel});
+}
+
+class GmiCloud extends OpenAiCompatible {
+  static const String providerName = "GMI Cloud";
+  static const String defaultModel = "deepseek-ai/DeepSeek-V4.1-Flash";
+
+  @override
+  String get baseUrl => "https://api.gmi-serving.com/v1";
+  @override
+  final String apiKey, model;
+  GmiCloud({required this.apiKey, this.model = defaultModel});
+}
+
 /// bf16.ai (https://bf16.ai): OpenAI-compatible API with 11 endpoints
 /// (4 `bf16/auto*` smart routers and 7 concrete 1M-context / 131K-output
 /// models). Model ids follow `vendor/model`, like

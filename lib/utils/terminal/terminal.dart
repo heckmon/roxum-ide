@@ -17,7 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import 'remote_runner.dart';
-import 'alpine.dart';
+import '../alpine/alpine.dart';
 import '../constants.dart';
 import '../functions.dart';
 import '../themes.dart';
@@ -313,7 +313,7 @@ class SetupTerminal extends StatefulWidget {
   final bool useScaffold, showKeyboardMenu, readOnly;
   final bool isRun, fromHome, nativeBash;
   final int? sshId, termuxId;
-  final String? commandToExecuteInSSH, remoteDir;
+  final String? commandToExecuteInSSH, remoteDir, commandToExecuteInAlpine;
 
   const SetupTerminal({
     super.key,
@@ -328,6 +328,7 @@ class SetupTerminal extends StatefulWidget {
     this.sshId,
     this.termuxId,
     this.commandToExecuteInSSH,
+    this.commandToExecuteInAlpine,
     this.remoteDir
   });
 
@@ -498,13 +499,14 @@ class _SetupTerminalState extends State<SetupTerminal> {
         uml.write(data);
       }
 
-      rt.controller.onResize = (cols, rows) {
-        rt.cols = cols;
-        rt.rows = rows;
-        rt.pty?.resize(rows, cols);
-        rt.sshSession?.resizeTerminal(cols, rows, 0, 0);
-        rt.umlSession?.resize(cols, rows);
-      };
+    };
+    
+    rt.controller.onResize = (cols, rows) {
+      rt.cols = cols;
+      rt.rows = rows;
+      rt.pty?.resize(rows, cols);
+      rt.sshSession?.resizeTerminal(cols, rows, 0, 0);
+      rt.umlSession?.resize(cols, rows);
     };
   }
 
@@ -835,7 +837,27 @@ class _SetupTerminalState extends State<SetupTerminal> {
 
     AlpineSession? session;
     try {
-      session = await Alpine.openSession(cols: runtime.cols, rows: runtime.rows);
+      session = await Alpine.openSession(
+        cols: runtime.cols,
+        rows: runtime.rows,
+        command: widget.commandToExecuteInAlpine,
+        env: {
+          'HOME': '/mnt/roxum/root/home',
+          'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+          'RUSTUP_HOME': '/opt/rust/rustup',
+          'CARGO_HOME': '/opt/rust/cargo',
+        },
+        cwd: ((){
+          String cwd = widget.projectDir;
+          final extern = "$externalDir/media/com.roxum";
+          if (cwd.contains(extern)) {
+            cwd = cwd.replaceFirst(extern, '/mnt/roxum/media');
+          } else if(cwd.contains(appDir)) {
+            cwd = cwd.replaceFirst(appDir, '/mnt/roxum/root');
+          }
+          return cwd;
+        })()
+      );
     } catch (e) {
       write('\n[Failed to start Alpine: $e]\n');
       _sessionBloc.add(UpdateTerminalSessionStatus(
@@ -843,6 +865,9 @@ class _SetupTerminalState extends State<SetupTerminal> {
       ));
       return;
     }
+
+    debugPrint('[Alpine] attach session=${session.id} runtime=${runtime.sessionId} '
+    'active=${_sessionBloc.state.activeSessionId}');
 
     if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) {
       session.close();
@@ -860,7 +885,9 @@ class _SetupTerminalState extends State<SetupTerminal> {
       onDone: () {
         if (runtime.isDisposed || !registry.containsKey(runtime.sessionId)) return;
         runtime.umlSession = null;
-        write('\n\n[Alpine session closed]\n');
+        session!.exitCode.then((code) {
+          write('\n\n[Program finished with exit code ${code ?? '?'}]\n');
+        });
         _sessionBloc.add(UpdateTerminalSessionStatus(
           id: runtime.sessionId, isRunning: false,
         ));
@@ -913,25 +940,27 @@ class _SetupTerminalState extends State<SetupTerminal> {
     final random = Random();
     final logoColor = colors[random.nextInt(colors.length)];
     final accentColor = colors[random.nextInt(colors.length)];
+    final art = asciiArts[random.nextInt(5)];
 
     return '''
-$logoColor$bold
- /\$\$\$\$\$\$\$   /\$\$\$\$\$\$  /\$\$   /\$\$ /\$\$   /\$\$ /\$\$      /\$\$
-| \$\$__  \$\$ /\$\$__  \$\$| \$\$  / \$\$| \$\$  | \$\$| \$\$\$    /\$\$\$
-| \$\$  \\ \$\$| \$\$  \\ \$\$|  \$\$/ \$\$/| \$\$  | \$\$| \$\$\$\$  /\$\$\$\$
-| \$\$\$\$\$\$\$/| \$\$  | \$\$ \\  \$\$\$\$/ | \$\$  | \$\$| \$\$ \$\$/\$\$ \$\$
-| \$\$__  \$\$| \$\$  | \$\$  >\$\$  \$\$ | \$\$  | \$\$| \$\$  \$\$\$| \$\$
-| \$\$  \\ \$\$| \$\$  | \$\$ /\$\$/\\  \$\$| \$\$  | \$\$| \$\$  \$  | \$\$
-| \$\$  | \$\$|  \$\$\$\$\$\$/| \$\$  \\ \$\$|  \$\$\$\$\$\$/| \$\$ \\/  | \$\$
-|__/  |__/ \\______/ |__/  |__/ \\______/ |__/     |__/$reset
+$logoColor$bold$art$reset
 
-$gray  ──────────────────────────────────────────────────────$reset
+$gray  ──────────────────────────────────────────────────$reset
 
   $accentColor◆$reset $white Alpine Linux 3.20$reset
   $accentColor◆$reset $white Roxum v3.0.0$reset
   $accentColor◆$reset $white Docs$reset $accentColor https://github.com/heckmon/roxum-ide$reset
 
-$gray  ──────────────────────────────────────────────────────$reset
+$gray  ──────────────────────────────────────────────────$reset
+
+  ╻──────────────────────────────────────────────────╻
+  ┃💡 Tip: $accentColor/mnt/roxum/media$reset in alpine is             ┃
+  ┃ $accentColor/storage/emulated/0/Android/media/com.roxum$reset      ┃
+  ┃ in real device.                                  ┃
+  ┃                                                  ┃
+  ┃💡 Tip: $accentColor/mnt/roxum/root$reset in alpine is              ┃
+  ┃  $accentColor/data/data/com.roxum$reset in real device.            ┃
+  ╹──────────────────────────────────────────────────╹
 
 $accentColor Build something remarkable.$reset
 

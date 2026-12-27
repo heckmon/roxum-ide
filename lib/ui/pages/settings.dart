@@ -15,10 +15,13 @@ import 'package:roxum/ui/widgets/flutter_switch.dart';
 import 'package:roxum/ui/widgets/gguf_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../utils/ai.dart' show GmiCloud;
+import '../../utils/alpine/disk_usage.dart';
 import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
+import '../../utils/alpine/alpine.dart';
 import '../../utils/themes.dart';
 import '../widgets/small_widgets.dart';
 
@@ -138,6 +141,9 @@ int main() {
     "FireWorks",
     "Hopscotch",
     "MartLLM",
+    "TrustedRouter",
+    "Infer",
+    GmiCloud.providerName,
     "bf16.ai",
     "Custom",
     "LocalLlama"
@@ -988,6 +994,18 @@ int main() {
     modelIdController.clear();
   }
 
+  void _updateGmiFields(String? previous, String? next) {
+    final wasGmi = previous == GmiCloud.providerName;
+    final isGmi = next == GmiCloud.providerName;
+    if (wasGmi == isGmi) return;
+    if (previous != null) apiController.clear();
+    if (isGmi && modelNameController.text.trim().isEmpty) {
+      modelNameController.text = GmiCloud.defaultModel;
+    } else if (wasGmi && modelNameController.text == GmiCloud.defaultModel) {
+      modelNameController.clear();
+    }
+  }
+
   Future<void> _showModelDialog({
     required BuildContext context,
     required AIState aiState,
@@ -1011,6 +1029,7 @@ int main() {
         : '';
     apiController.text = isEditing ? (existingConfig['apiKey']?.toString() ?? '') : '';
     modelIdController.text = isEditing ? editingModelId : '';
+    _updateGmiFields(null, provider);
 
     final customUrlController = TextEditingController(
       text: isEditing ? (existingConfig['url']?.toString() ?? '') : '',
@@ -1103,6 +1122,7 @@ int main() {
                               ),
                               onChanged: (val) {
                                 setDialogState(() {
+                                  _updateGmiFields(provider, val);
                                   provider = val;
                                 });
                               },
@@ -1174,7 +1194,7 @@ int main() {
                                 if (isCustomProvider) {
                                   return null;
                                 }
-                                return value == null || value.isEmpty
+                                return value == null || value.trim().isEmpty
                                     ? 'Enter a valid API key'
                                     : null;
                               },
@@ -2200,6 +2220,13 @@ int main() {
       ));
     }
     return null;
+  }
+
+  Future<void> _showAlpineDiskDialog(BuildContext context, AppTheme theme) {
+    return showDialog(
+      context: context,
+      builder: (ctx) => AlpineDiskDialog(theme: theme),
+    );
   }
 
   @override
@@ -3317,6 +3344,86 @@ int main() {
                         ),
                       ),
                       const SizedBox(height: 35),
+                      settingsDivider,
+                      const SizedBox(height: 20),
+
+                      settingsType("Alpine Linux", appThemeState.appTheme.isDark),
+                      settingsTile(
+                        () => showDialog(context: context, builder:(ctx) => AlertDialog(
+                          backgroundColor: appThemeState.appTheme.editorPageDrawerBg,
+                          titleTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor,
+                            fontSize: 25
+                          ),
+                          contentTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(200),
+                            fontSize: 15
+                          ),
+                          titlePadding: .only(top: 15, bottom: 10),
+                          title: Padding(
+                            padding: const .only(left: 20),
+                            child: Text("Are you sure?"),
+                          ),
+                          content: Text("All installed packages will be removed."),
+                          actions: [
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                padding: .symmetric(horizontal: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: .circular(8)
+                                )
+                              ),
+                              child: Text('Cancel')
+                            ),
+                            Padding(
+                              padding: const .only(left: 5),
+                              child: ElevatedButton(
+                                onPressed: () async {
+                                  await Alpine.install();
+                                  messengerKey.currentState?.showSnackBar(
+                                    SnackBar(content: Text("Reinstalling alpine..."))
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.red.shade700,
+                                  foregroundColor: Colors.white,
+                                  padding: .symmetric(horizontal: 8),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: .circular(8)
+                                  )
+                                ),
+                                child: Text('Reinstall')
+                              ),
+                            )
+                          ],
+                        )),
+                        // ,
+                        "Reinstall",
+                        Icon(Icons.refresh, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'Reinstall the alpine OS in case you messed it up.\nNote: all installed packages will be lost.'
+                      ),
+
+                      settingsTile(
+                        () => _showAlpineDiskDialog(context, appThemeState.appTheme),
+                        "Alpine disk",
+                        Icon(Icons.storage, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'View disk usage and expand the Alpine filesystem.',
+                        trailing: FutureBuilder<DiskUsage>(
+                          future: Alpine.readDiskUsage(),
+                          builder: (context, snap) {
+                            if (!snap.hasData) return const SizedBox.shrink();
+                            final gb = (snap.data!.totalBytes / (1 << 30)).toStringAsFixed(1);
+                            return Text('$gb GB', style: TextStyle(
+                              color: appThemeState.appTheme.selectScreenCardTextColor,
+                            ));
+                          },
+                        ),
+                      ),
+
                       settingsDivider,
                       const SizedBox(height: 20),
                       if (_remoteSettingsPage == null) ...[
@@ -4982,6 +5089,7 @@ int main() {
                                 height: 45,
                                 child: ElevatedButton(
                                   onPressed: (){
+                                    _clearModelDialogControllers();
                                     String? provider;
                                     String customHttpMethod = 'POST';
                                     String customToolCallingMethod = 'openAiCompatible';
@@ -5068,6 +5176,7 @@ int main() {
                                                             ),
                                                             onChanged: (val){
                                                               setDialogState(() {
+                                                                _updateGmiFields(provider, val);
                                                                 provider = val;
                                                               });
                                                             },
@@ -5095,8 +5204,9 @@ int main() {
                                                               if (isCustomProvider) {
                                                                 return null;
                                                               }
-                                                              return value == null || value.isEmpty ? "Enter a valid API key" : null;
-                                                            }
+                                                              return value == null || value.trim().isEmpty ? "Enter a valid API key" : null;
+                                                            },
+                                                            true,
                                                           ),
                                                           if (isCustomProvider) ...[
                                                             const SizedBox(height: 15),
@@ -5276,10 +5386,11 @@ int main() {
                                                               };
                                                               final newConfig = Map<String, dynamic>.from(aiState.config)..addAll(aiConfig);
                                                               await prefs.setString('aiConfig', jsonEncode(newConfig));
+                                                              final currentModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
+                                                              currentModelSelected['chat'] = modelId;
+                                                              await prefs.setString('modelSelected', jsonEncode(currentModelSelected));
                                                               if (context.mounted) {
                                                                 context.read<AIBloc>().add(AIConfigEvent(newConfig));
-                                                                final currentModelSelected = Map<String, dynamic>.from(newConfig);
-                                                                currentModelSelected['chat'] = modelId;
                                                                 context.read<AIBloc>().add(ModelSelectEvent(currentModelSelected));
                                                                 ScaffoldMessenger.of(context).showSnackBar(
                                                                   SnackBar(content: Text("Successfully created model $modelName"))

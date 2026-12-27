@@ -4,10 +4,15 @@ import 'dart:io';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:stream_channel/stream_channel.dart';
 
 import '../constants.dart';
 import '../functions.dart';
+
+part 'lsp_session.dart';
 
 const _magic = 0xA5;
 const _tOpen = 0x4F;
@@ -15,7 +20,10 @@ const _tData = 0x44;
 const _tResize = 0x52;
 const _tClose = 0x58;
 const _tPoweroff = 0x50;
-const _initialDiskBytes = 1 << 30;
+const _tStdioEof = 0x45;
+const _tSpawnExit= 0x51;
+
+const _initialDiskBytes = 5 << 30;
 const _diskWarnRatio = 0.15;
 const _diskWarnBytes = 256 << 20;
 
@@ -26,9 +34,11 @@ class DiskUsage {
 }
 
 class AlpineSession {
-  AlpineSession._(this.id, this.output);
   final int id;
   final Stream<Uint8List> output;
+  final Future<int?> exitCode;
+
+  AlpineSession._(this.id, this.output, this.exitCode);
 
   void write(Uint8List data) => Alpine._send(_tData, id, data);
   void resize(int cols, int rows) => Alpine._send(_tResize, id, _u16x2(cols, rows));
@@ -36,9 +46,18 @@ class AlpineSession {
 }
 
 class Alpine {
+  static const maxDiskBytes = 16 << 30;
+  static const expandStepBytes = 2 << 30;
+  static const minHostFreeBytes = 4 << 30;
+  static const _tHello = 0x48;
+  static const _tSpawn    = 0x53;
+  static const _tStdio    = 0x49;
+  static const _knownFromGuest = {0x44, 0x58, 0x48, 0x49, 0x45, 0x51};
   static final _sessions = <int, StreamController<Uint8List>>{};
+  static final _lspChannels = <int, AlpineLspSession>{};
   static final _rx = BytesBuilder(copy: false);
   static final _diskLow = StreamController<DiskUsage>.broadcast();
+  static Completer<void>? _ready;
   static Process? _process;
   static Future<Process>? _pending;
   static Timer? _diskTimer;
@@ -52,16 +71,62 @@ class Alpine {
     return _pending ??= _start().whenComplete(() => _pending = null);
   }
 
+  static Future<void> install() async {
+    final alpineFile = File("$alpineRoot/alpine.ext4");
+    await alpineFile.create(recursive: true);
+    final fileSystem = await rootBundle.load('assets/alpine/alpine.ext4.zip');
+    final bytes = fileSystem.buffer.asUint8List(
+      fileSystem.offsetInBytes,
+      fileSystem.lengthInBytes,
+    );
+    final outFile = File("$alpineRoot/alpine.ext4");
+    final archive = ZipDecoder().decodeBytes(bytes);
+    await outFile.writeAsBytes(archive.first.content);
+  }
+
+  static final _exitCompleters = <int, Completer<int?>>{};
+
   static Future<AlpineSession> openSession({
     int cols = 80,
     int rows = 24,
+    Map<String, String>? env,
+    String? cwd,
+    String? command,
   }) async {
     await ensureStarted();
+    final ready = _ready;
+    if (ready != null) {
+      await ready.future.timeout(
+        const Duration(seconds: 90),
+        onTimeout: () => throw StateError('Alpine did not start within 90 seconds'),
+      );
+    }
     final sid = _freeSid();
     final ctrl = StreamController<Uint8List>();
+    final completer = Completer<int?>();
     _sessions[sid] = ctrl;
-    _send(_tOpen, sid, _u16x2(cols, rows));
-    return AlpineSession._(sid, ctrl.stream);
+    _exitCompleters[sid] = completer;
+
+    final payload = BytesBuilder();
+    payload.add(_u16x2(cols, rows));
+    if (env != null || cwd != null) {
+      payload.add(utf8.encode(cwd ?? ''));
+      payload.addByte(0);
+      if (env != null) {
+        for (final e in env.entries) {
+          payload.add(utf8.encode('${e.key}=${e.value}'));
+          payload.addByte(0);
+        }
+      }
+      payload.addByte(0);
+      if (command != null) {
+        payload.add(utf8.encode(command));
+        payload.addByte(0);
+      }
+    }
+
+    _send(_tOpen, sid, payload.toBytes());
+    return AlpineSession._(sid, ctrl.stream, completer.future);
   }
 
   static Future<void> shutdown({
@@ -114,6 +179,10 @@ class Alpine {
       await _extendImage(_initialDiskBytes - size);
     }
 
+    _rx.takeBytes();
+    _ready = Completer<void>();
+    _ready!.future.ignore();
+
     final process = await Process.start(
       umnetPath,
       [
@@ -144,11 +213,17 @@ class Alpine {
       onError: (e) => debugPrint('[UML] stdout error: $e'),
     );
     process.stderr
-        .transform(utf8.decoder)
-        .listen((d) => debugPrint('[UML ERROR] $d'));
+      .transform(utf8.decoder)
+      .listen((d) => debugPrint('[UML ERROR] $d'));
 
     process.exitCode.then((code) {
       debugPrint('[UML] Exited with code $code');
+      _rx.takeBytes();
+      final r = _ready;
+      _ready = null;
+      if (r != null && !r.isCompleted) {
+        r.completeError(StateError('Alpine exited during boot'));
+      }
       if (identical(_process, process)) _process = null;
       _closeAllSessions();
       _diskTimer?.cancel();
@@ -163,12 +238,30 @@ class Alpine {
     return process;
   }
 
+  static Future<int> imageFileBytes() async => File('$alpineRoot/alpine.ext4').length();
+
+  static Future<int> hostFreeBytes() async {
+    final r = await Process.run('df', ['-k', appDir]);
+    final cols = (r.stdout as String).trim().split('\n').last.split(RegExp(r'\s+'));
+    return int.parse(cols[3]) * 1024;
+  }
+
+  static Future<String?> expansionBlocker() async {
+    if (await imageFileBytes() >= maxDiskBytes) {
+      return 'The disk is already at the ${maxDiskBytes >> 30} GB limit.';
+    }
+    if (await hostFreeBytes() < minHostFreeBytes) {
+      return 'Less than ${minHostFreeBytes >> 30} GB is free on the device.';
+    }
+    return null;
+  }
+
   static void _onStdout(List<int> chunk) {
     _rx.add(chunk);
     final b = _rx.takeBytes();
     var off = 0;
     while (b.length - off >= 5) {
-      if (b[off] != _magic) {
+      if (b[off] != _magic || !_knownFromGuest.contains(b[off + 1])) {
         off++;
         continue;
       }
@@ -186,13 +279,56 @@ class Alpine {
   }
 
   static void _dispatch(int type, int sid, Uint8List payload) {
-    final ctrl = _sessions[sid];
-    if (ctrl == null) return;
+    if (type == _tHello) {
+      final r = _ready;
+      if (r != null && !r.isCompleted) r.complete();
+      return;
+    }
+
+    if (type == _tStdio) {
+      if (payload.isEmpty) return;
+      final ch = payload[0];
+      final data = Uint8List.sublistView(payload, 1);
+      final s = _lspChannels[ch];
+      if (s != null && !s._in.isClosed) s._in.add(data);
+      return;
+    }
+
+    if (type == _tStdioEof) {
+      if (payload.isEmpty) return;
+      final s = _lspChannels[payload[0]];
+      if (s != null) {
+        if (!s._in.isClosed) s._in.close();
+        if (!s._jsonIn.isClosed) s._jsonIn.close();
+      }
+      return;
+    }
+
+    if (type == _tSpawnExit) {
+      if (payload.length < 5) return;
+      final ch = payload[0];
+      final code = ByteData.sublistView(payload).getInt32(1, Endian.big);
+      final s = _lspChannels.remove(ch);
+      if (s != null) {
+        if (!s._in.isClosed) s._in.close();
+        if (!s._out.isClosed) s._out.close();
+        if (!s._exit.isCompleted) s._exit.complete(code);
+      }
+      return;
+    }
+
     if (type == _tData) {
-      if (!ctrl.isClosed) ctrl.add(payload);
+      final ctrl = _sessions[sid];
+      if (ctrl != null && !ctrl.isClosed) ctrl.add(payload);
     } else if (type == _tClose) {
-      _sessions.remove(sid);
-      ctrl.close();
+      int? code;
+      if (payload.length >= 4) {
+        code = ByteData.sublistView(payload).getInt32(0, Endian.big);
+      }
+      final completer = _exitCompleters.remove(sid);
+      if (completer != null && !completer.isCompleted) completer.complete(code);
+      final ctrl = _sessions.remove(sid);
+      ctrl?.close();
     }
   }
 
@@ -220,10 +356,20 @@ class Alpine {
     ctrl.close();
   }
 
+  static void _closeAllLspChannels() {
+    for (final s in _lspChannels.values.toList()) {
+      if (!s._in.isClosed) s._in.close();
+      if (!s._out.isClosed) s._out.close();
+      if (!s._exit.isCompleted) s._exit.complete(null);
+    }
+    _lspChannels.clear();
+  }
+
   static void _closeAllSessions() {
     for (final sid in _sessions.keys.toList()) {
       _closeSession(sid);
     }
+    _closeAllLspChannels();
   }
 
   static int _freeSid() {
@@ -231,6 +377,13 @@ class Alpine {
       if (!_sessions.containsKey(i)) return i;
     }
     throw StateError('No free Alpine session slots');
+  }
+
+  static int _allocLspChannel() {
+    for (var i = 0; i < 64; i++) {
+      if (!_lspChannels.containsKey(i)) return i;
+    }
+    throw StateError('No free LSP channels');
   }
 
   static Future<void> _checkDisk() async {
@@ -271,5 +424,4 @@ class Alpine {
   }
 }
 
-Uint8List _u16x2(int a, int b) =>
-    Uint8List.fromList([a >> 8, a & 0xff, b >> 8, b & 0xff]);
+Uint8List _u16x2(int a, int b) => Uint8List.fromList([a >> 8, a & 0xff, b >> 8, b & 0xff]);

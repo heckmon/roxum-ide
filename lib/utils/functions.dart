@@ -18,7 +18,9 @@ import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
+import 'alpine/alpine.dart';
 import 'saf_write_back.dart';
+import 'terminal/remote_runner.dart';
 import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
@@ -291,7 +293,7 @@ Future<File> setTempFile(String extension) async {
     await target.create(recursive: true);
     await target.writeAsString(
       languages.firstWhere(
-        (lang) => lang.extension.contains(path.extension(target.path).replaceFirst(".", "")),
+        (lang) => lang.extensions.contains(path.extension(target.path).replaceFirst(".", "")),
         orElse: () => languages[0],
       ).helloWorld,
     );
@@ -411,7 +413,7 @@ List<String> _getGitignorePatterns() {
     '*~',
     '.DS_Store',
     '',
-    '# Language Server Protocol (LSP) cache directories',
+    '# LanguageSpec Server Protocol (LSP) cache directories',
     '.ccls-cache/',
     'jdt.ls-java-project',
     '.clangd/',
@@ -1848,15 +1850,54 @@ Future<Map<String, dynamic>> sendRequest({
   }
 }
 
-void runCode(BuildContext context, String command, String rootDir) {
+String toAlpineGuestPath(String androidPath) => androidPath.replaceFirst(
+  '$externalDir/media/com.roxum',
+  '/mnt/roxum/media',
+);
+
+String resolveLangCommand(LanguageSpec spec, String targetFilePath, {String out = '/tmp/roxum-prog'}) {
+  final cmd = spec.command;
+  if (cmd == null || cmd.isEmpty) return '';
+  final name = targetFilePath.split('/').last;
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final dir = targetFilePath.contains('/') ? targetFilePath.substring(0, targetFilePath.lastIndexOf('/')) : '.';
+  return cmd
+    .replaceAll('{file}',  shellQuote(targetFilePath))
+    .replaceAll('{dir}',   shellQuote(dir))
+    .replaceAll('{stem}',  shellQuote(stem))
+    .replaceAll('{class}', shellQuote(stem))
+    .replaceAll('{out}',   out);
+}
+
+String buildAlpineScript(LanguageSpec spec, String androidFilePath) {
+  final guestFile = toAlpineGuestPath(androidFilePath);
+  final cmd = resolveLangCommand(spec, guestFile);
+  if (cmd.isEmpty) return '';
+
+  final checks = spec.binaries.map((b) => 'command -v ${shellQuote(b)} >/dev/null 2>&1').join(' && ');
+  final packages = spec.packages.map(shellQuote).join(' ');
+  final install = spec.installCommand ?? '';
+
+  return '''
+if ! ($checks); then
+  echo "Installing ${spec.name}..." >&2
+  ${packages.isNotEmpty ? 'apk add --no-cache $packages || { echo "Package install failed." >&2; exit 127; }' : ''}
+  $install
+fi
+echo "Running..." >&2
+$cmd
+''';
+}
+
+void runCode(BuildContext context, String command, String rootDir, {String? cwd}) {
   try {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, scondaryAnimation) => SetupTerminal(
-          projectDir: rootDir,
-          args: ["-c", command],
+          projectDir: cwd ?? rootDir,
+          commandToExecuteInAlpine: command,
           isRun: true,
-          //TODO
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -1867,8 +1908,18 @@ void runCode(BuildContext context, String command, String rootDir) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text("Execution failed: ${e.toString()}")),
     );
-    debugPrint(e.toString());
   }
+}
+
+void runLanguageInAlpine(BuildContext context, LanguageSpec spec, String androidFilePath, String rootDir) {
+  final script = buildAlpineScript(spec, androidFilePath);
+  if (script.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${spec.name} is not supported in Alpine.')),
+    );
+    return;
+  }
+  runCode(context, script, rootDir);
 }
 
 void runCodeInServer(
@@ -1903,6 +1954,7 @@ void runCodeInServer(
   }
 }
 
+//TODO
 String lspLanguageIdForExtension({
   required String ext,
   required String fallbackLanguageName,
@@ -1947,7 +1999,7 @@ String lspLanguageIdForExtension({
 }
 
 String lspLanguageIdForFile({
-  required Language language,
+  required LanguageSpec language,
   required String filePath,
 }) {
   final ext = path.extension(filePath);
@@ -1978,67 +2030,7 @@ bool isLspServerAvailable({
   required String? executable,
   required List<String> args,
 }) {
-  if (executable == null || executable.isEmpty) return false;
-  final executableExists = File(executable).existsSync();
-  if (!executableExists) return false;
-  final normalizedExt = ext.toLowerCase();
-
-  // if (normalizedExt == 'dart') {
-  //   return File('$runtimesDir/dart/bin/dartaotruntime').existsSync() &&
-  //     File('$runtimesDir/dart/bin/snapshots/analysis_server_aot.dart.snapshot')
-  //       .existsSync();
-  // }
-
-  // if (normalizedExt == 'js' || normalizedExt == 'ts') {
-  //   return File(
-  //     '$runtimesDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs',
-  //   ).existsSync();
-  // }
-
-  if (normalizedExt == 'c' ||
-      normalizedExt == 'cpp' ||
-      normalizedExt == 'cc' ||
-      normalizedExt == 'c++') {
-    return true;
-  }
-
-  // TODO
-  // if (['py', 'sh', 'bash', 'zsh'].contains(normalizedExt)) {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.contains(normalizedExt),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-  //     serverFile = matched.first.serverFile.first;
-  //   }
-  // } else if (normalizedExt == 'html') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'html'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-  //     serverFile = matched.first.serverFile[0];
-  //   }
-  // } else if (normalizedExt == 'css') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'css'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-  //     serverFile = matched.first.serverFile[1];
-  //   }
-  // } else if (normalizedExt == 'json') {
-  //   final matched = extensions.where(
-  //     (item) => item.fileExtension.any((ex) => ex == 'json'),
-  //   );
-  //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-  //     serverFile = matched.first.serverFile[2];
-  //   }
-  // }
-
-  // if (serverFile != null && serverFile.isNotEmpty) {
-  //   final resolved = _resolveLspServerPath(serverFile);
-  //   return File(resolved).existsSync();
-  // }
-
-  return true;
+  return executable != null && executable.isNotEmpty;
 }
 
 Future<LspConfig?> startLspServer({
@@ -2049,152 +2041,35 @@ Future<LspConfig?> startLspServer({
   required String langId,
   Map<String, String>? environment,
   LspClientCapabilities? capabilities,
+  void Function(AlpineLspSession session)? onSessionCreated,
 }) async {
-  if (executable == null) return null;
+  if (executable == null || executable.isEmpty) return null;
   try {
-    final String sharedPath = await NativeChannel.getLibraryPath();
-    final String normalizedExt = ext.toLowerCase();
-    // final String dartRuntimeExecutable = '$dartRuntimeDir/bin/dart';
-    // final String dartAotRuntimeExecutable = '$dartRuntimeDir/bin/dartaotruntime';
-    // final String dartAnalysisServerSnapshot = '$dartRuntimeDir/bin/snapshots/analysis_server_aot.dart.snapshot';
-    // final String resolvedExecutable = normalizedExt == 'dart'
-    //   ? dartAotRuntimeExecutable
-    //   : executable;
-    List<String> resolveServerArgs(String ext, List<String> args) {
-      // TODO
-      // final normalizedExt = ext.toLowerCase();
+    final script = 'exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}';
+    final lspSession = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', script],
+      cwd: workspacePath,
+      env: {
+        'HOME': '/mnt/roxum/root/home',
+        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:'
+            '/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
+        ...?environment,
+      },
+    );
 
-      // if (['sh', 'bash', 'zsh'].contains(normalizedExt)) {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.contains(normalizedExt),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      //     return [matched.first.serverFile.first, ...args];
-      //   }
-      // }
+    onSessionCreated?.call(lspSession);
 
-      // if (normalizedExt == 'html') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'html'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      //     return [matched.first.serverFile[0], ...args];
-      //   }
-      // }
-
-      // if (normalizedExt == 'css') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'css'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-      //     return [matched.first.serverFile[1], ...args];
-      //   }
-      // }
-
-      // if (normalizedExt == 'json') {
-      //   final matched = extensions.where(
-      //     (item) => item.fileExtension.any((ex) => ex == 'json'),
-      //   );
-      //   if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-      //     return [matched.first.serverFile[2], ...args];
-      //   }
-      // }
-
-      return args;
-    }
-
-    final resolvedArgs = (() {
-      if (normalizedExt == 'ts' || normalizedExt == 'js') {
-        // return [
-        //   "$runtimeDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs",
-        //   ...args,
-        // ];
-      } else if (normalizedExt == 'py' || normalizedExt == 'pyi') {
-        return ["server"];
-      } else if (normalizedExt == 'c' ||
-          normalizedExt == 'cpp' ||
-          normalizedExt == 'cc' ||
-          normalizedExt == 'c++' ||
-          normalizedExt == 'h' ||
-          normalizedExt == 'hpp' ||
-          normalizedExt == 'hh' ||
-          normalizedExt == 'hxx') {
-        return [
-          // '--init={"cache":{"directory":"$tempDir/.ccls-cache"}, "clang":{"extraArgs":["-isystem","$runtimeDir/clang/sysroot/usr/include/c++/v1","-isystem","$runtimeDir/clang/sysroot/usr/include","-isystem","$runtimeDir/clang/lib/clang/21/include"],"resourceDir":"$runtimeDir/clang/lib/clang/21"}}',
-        ];
-      } else if (normalizedExt == 'dart') {
-        return [
-          // dartAnalysisServerSnapshot,
-          // "--protocol=lsp",
-          // "--dart-sdk=$dartRuntimeDir",
-        ];
-      }
-      return resolveServerArgs(ext, args);
-    })();
-
-    final resolvedEnvironment = {
-      // ...environment ?? {},
-      // 'PATH': '$binDir:$runtimeDir/dart/bin:/bin:/usr/bin:${Platform.environment['PATH'] ?? ''}',
-      // 'ROXUM_SHARED_PATH': sharedPath,
-      // 'LD_LIBRARY_PATH': '${normalizedExt == 'dart' ? '$sharedPath:$libDir' : '$libDir:$runtimeDir/clang:$runtimeDir/node/lib:$sharedPath'}:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
-      // if (normalizedExt == 'dart') 'DART_ROOT': dartRuntimeDir,
-      // 'JAVA_HOME': '$runtimeDir/java-21-openjdk',
-    };
-
-    // if (normalizedExt == 'dart') {
-    //   try {
-    //     final config = await LspStdioConfig.start(
-    //       executable: resolvedExecutable,
-    //       capabilities: capabilities ?? const LspClientCapabilities(),
-    //       args: resolvedArgs,
-    //       environment: resolvedEnvironment,
-    //       workspacePath: workspacePath,
-    //       languageId: langId.toLowerCase(),
-    //     );
-    //     debugPrint('Dart LSP started with AOT runtime executable: $resolvedExecutable');
-    //     return config;
-    //   } catch (primaryError) {
-    //     debugPrint(
-    //       'Primary Dart LSP startup failed with $resolvedExecutable: $primaryError',
-    //     );
-    //     final fallbackExecutable = dartRuntimeExecutable;
-    //     final fallbackConfig = await LspStdioConfig.start(
-    //       executable: fallbackExecutable,
-    //       capabilities: capabilities ?? const LspClientCapabilities(),
-    //       args: [
-    //         'language-server',
-    //         '--protocol=lsp',
-    //         '--sdk=$dartRuntimeDir',
-    //       ],
-    //       environment: resolvedEnvironment,
-    //       workspacePath: workspacePath,
-    //       languageId: langId.toLowerCase(),
-    //     );
-    //     debugPrint('Dart LSP started with fallback executable: $fallbackExecutable');
-    //     return fallbackConfig;
-    //   }
-    // }
-
-    // final initializationOptions = normalizedExt == 'zig'
-    //   ? {
-    //       'zig_exe_path': '$binDir/zig',
-    //     }
-    //   : <String, dynamic>{};
-
-    // final config = await LspStdioConfig.start(
-    //   executable: resolvedExecutable,
-    //   capabilities: capabilities ?? const LspClientCapabilities(),
-    //   args: resolvedArgs,
-    //   environment: resolvedEnvironment,
-    //   workspacePath: workspacePath,
-    //   languageId: langId.toLowerCase(),
-    //   initializationOptions: initializationOptions
-    // );
-    // return config;
+    return LspStreamConfig(
+      channel: lspSession.jsonChannel,
+      workspacePath: workspacePath,
+      languageId: langId.toLowerCase(),
+      capabilities: capabilities ?? LspClientCapabilities(),
+      responseTimeout: const Duration(seconds: 60),
+    );
   } catch (e) {
-    debugPrint('LSP Initialization failed: $e');
+    debugPrint('LSP startup failed for $langId: $e');
+    return null;
   }
-  return null;
 }
 
 class NativeChannel {
@@ -2265,7 +2140,7 @@ class NativeChannel {
 class ActiveEditor {
   final File file;
   final CodeForgeController controller;
-  final Language languageDetails;
+  final LanguageSpec languageDetails;
   final UndoRedoController undoRedoController;
   final ScrollController hscroll, vscroll;
   bool isActive;

@@ -1869,6 +1869,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case AimlApi():
       case Hopscotch():
       case MartLLM():
+      case TrustedRouter():
+      case Infer():
+      case GmiCloud():
       case Bf16():
       case CustomModel():
         for (final line in chunk.split('\n')) {
@@ -1942,6 +1945,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case AimlApi():
       case Hopscotch():
       case MartLLM():
+      case TrustedRouter():
+      case Infer():
+      case GmiCloud():
       case Bf16():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
@@ -2637,7 +2643,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
             builder: (context, appThemeState) {
               return BlocBuilder<AIBloc, AIState>(
                 builder: (context, aiState) {
-                  final Models? chatModel = aiState.chatModel;
+                  final Models? chatModel = aiState.chatModelFor(aiChatUIState.selectedModelId);
                   final bool externalModelConfigured = !(aiState.config.isEmpty || aiState.modelSelected.isEmpty);
 
                   return BlocBuilder<ChatSessionBloc, ChatSessionState>(
@@ -2727,7 +2733,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       textColor, 
                                                       isDark,
                                                       copilotSignedIn,
-                                                      aiChatUIState.selectedModelId,
+                                                      aiChatUIState.selectedModelId ?? aiState.modelSelected['chat'],
                                                     ),
                                                     Row(
                                                       children: [
@@ -2991,8 +2997,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       ? fileExtension.substring(1)
                                                       : fileExtension;
                                                     final previewLanguage = languages.singleWhere(
-                                                      (item) => extensionWithoutDot.isNotEmpty &&
-                                                          item.extension.contains(extensionWithoutDot),
+                                                      (item) {
+                                                        return extensionWithoutDot.isNotEmpty && item.extensions.contains(extensionWithoutDot);
+                                                      },
                                                       orElse: () => languages.first,
                                                     );
                                                     final config = isDark

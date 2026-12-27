@@ -21,7 +21,7 @@ class ConfigState {
 }
 
 class MenuSearchState {
-  final List<Language> searchedLangs;
+  final List<LanguageSpec> searchedLangs;
   const MenuSearchState(this.searchedLangs);
 }
 
@@ -162,6 +162,15 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       return Hopscotch(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Hopscotch.defaultModel);
     case 'MartLLM':
       return MartLLM(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : MartLLM.defaultModel);
+    case 'TrustedRouter':
+      return TrustedRouter(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : TrustedRouter.defaultModel);
+    case 'Infer':
+      return Infer(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Infer.defaultModel);
+    case GmiCloud.providerName:
+      return GmiCloud(
+        apiKey: apiKey.trim(),
+        model: modelName.trim().isEmpty ? GmiCloud.defaultModel : modelName.trim(),
+      );
     case 'bf16.ai':
       return Bf16(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Bf16.defaultModel);
     case 'LocalLlama':
@@ -264,6 +273,14 @@ class AIState {
         }
         return _modelFromConfig(config[modelSelected['chat']] as Map<String, dynamic>);
       })();
+
+  Models? chatModelFor(String? selectedId) {
+    if (selectedId == null || selectedId.isEmpty || selectedId == modelSelected['chat']) {
+      return chatModel;
+    }
+    final selected = config[selectedId];
+    return selected is Map<String, dynamic> ? _modelFromConfig(selected) : null;
+  }
 
   AIState copyWith({
     Map<String, dynamic>? config,

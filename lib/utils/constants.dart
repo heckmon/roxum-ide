@@ -6,6 +6,7 @@ const homeDir = "$appDir/home";
 const certDir = "$appDir/files/certs";
 const extServerDir = "$appDir/extension_server";
 const alpineRoot = "$appDir/files/alpine";
+const ggufPath = "$appDir/files/gguf";
 
 const externalDir = "/storage/emulated/0/Android";
 const projectDir = "$externalDir/media/com.roxum/Projects";
