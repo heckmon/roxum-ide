@@ -166,6 +166,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       return TrustedRouter(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : TrustedRouter.defaultModel);
     case 'Infer':
       return Infer(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Infer.defaultModel);
+    case 'Flatkey':
+      return Flatkey(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Flatkey.defaultModel);
     case GmiCloud.providerName:
       return GmiCloud(
         apiKey: apiKey.trim(),

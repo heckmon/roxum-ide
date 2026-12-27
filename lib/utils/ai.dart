@@ -1012,6 +1012,41 @@ class GmiCloud extends OpenAiCompatible {
   GmiCloud({required this.apiKey, this.model = defaultModel});
 }
 
+/// Flatkey (https://flatkey.ai): OpenAI-compatible API for DeepSeek, Kimi, Qwen,
+/// GLM, Gemini and other models with one prepaid key. Model ids are plain names,
+/// like `deepseek-v4-1-flash-1214`, see https://flatkey.ai/models
+class Flatkey extends OpenAiCompatible {
+  static const String defaultModel = "deepseek-v4-1-flash-1214";
+
+  @override
+  String get baseUrl => "https://router.flatkey.ai/v1";
+  @override
+  final String apiKey, model;
+  Flatkey({required this.apiKey, this.model = defaultModel});
+
+  /// DeepSeek models refuse a request with tools (400) when an earlier assistant
+  /// message has no `reasoning_content`. An empty one is accepted.
+  @override
+  Map<String, dynamic> buildToolCallingRequest({
+    required List<Map<String, dynamic>> messages,
+    required List<Map<String, dynamic>> tools,
+    bool stream = false,
+  }) {
+    final isDeepSeek = model.startsWith('deepseek');
+    return super.buildToolCallingRequest(
+      messages: [
+        for (final message in messages)
+          if (isDeepSeek && message['role'] == 'assistant')
+            {'reasoning_content': '', ...message}
+          else
+            message,
+      ],
+      tools: tools,
+      stream: stream,
+    );
+  }
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;

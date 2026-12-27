@@ -144,6 +144,7 @@ int main() {
     "TrustedRouter",
     "Infer",
     GmiCloud.providerName,
+    "Flatkey",
     "Custom",
     "LocalLlama"
   ];
