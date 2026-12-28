@@ -171,6 +171,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
         apiKey: apiKey.trim(),
         model: modelName.trim().isEmpty ? GmiCloud.defaultModel : modelName.trim(),
       );
+    case 'bf16.ai':
+      return Bf16(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Bf16.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;
