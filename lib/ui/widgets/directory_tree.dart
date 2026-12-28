@@ -24,6 +24,7 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
   final FileStyle? fileStyle;
   final EditingFieldStyle? editingFieldStyle;
   final void Function(File)? onFileTap;
+  final List<PopupMenuEntry<dynamic>> Function(File file)? extraFileMenuItems;
   final List<Widget>? folderActions;
   final List<Widget>? fileActions;
   final Widget Function(String fileName)? fileIconBuilder;
@@ -50,6 +51,7 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
     this.enableGitFeatures = false,
     this.fileIconBuilder,
     this.activeEditorState,
+    this.extraFileMenuItems
   });
 
   @override
@@ -435,6 +437,8 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
             ),
             onTap: () => _showDeleteFileConfirmation(context, file),
           ),
+
+        ...?widget.extraFileMenuItems?.call(file),
       ],
     );
   }
@@ -744,15 +748,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
 
     final (color, letter) = _getFileColor(file, repoState, highlightedPath);
     final isHighlighted = highlightedPath != null && path.normalize(file.path) == path.normalize(highlightedPath);
-    final key = GlobalKey();
-    return InkWell(
-      key: key,
+    return GestureDetector(
       onTap: () => widget.onFileTap?.call(file),
-      onLongPress: () {
-        final renderBox = key.currentContext?.findRenderObject() as RenderBox?;
-        final position = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
-        _showFileContextMenu(context, file, position);
-      },
+      onLongPressStart: (details) => _showFileContextMenu(context, file, details.globalPosition),
       child: Container(
         height: _guideRowHeight,
         decoration: BoxDecoration(

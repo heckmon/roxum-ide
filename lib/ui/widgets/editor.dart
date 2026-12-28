@@ -353,13 +353,14 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   late final UndoRedoController undoRedoController;
   late final File file;
   late final String ext;
-  late LanguageSpec language;
   final GlobalKey<_CodeEditorState> _editorKey = GlobalKey();
   final cursor = ValueNotifier<({int line, int col})>((line: 0, col: 0));
   final isGeneratingCompletion = ValueNotifier<bool>(false);
   PendingEditFile? _pendingEdits;
   bool _isApplyingPendingAction = false;
   Timer? _pendingRefreshTimer;
+  LanguageSpec? _languageOverride;
+  LanguageSpec get language => _languageOverride ?? widget.editor.languageDetails;
 
   String _lspLanguageIdForPath(LanguageSpec lang, String filePath) {
     return lspLanguageIdForFile(language: lang, filePath: filePath);
@@ -431,7 +432,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     }
 
     setState(() {
-      language = selectedLanguage;
+      _languageOverride = selectedLanguage;
       controller.lspConfig = nextLspConfig;
     });
 
@@ -447,7 +448,6 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     appTheme = widget.appTheme;
     controller = editor.controller;
     undoRedoController = editor.undoRedoController;
-    language = editor.languageDetails;
     file = editor.file;
     ext = path.extension(file.path);
     _reloadPendingEdits();
@@ -469,6 +469,21 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     if (oldWidget.editor.file.path != widget.editor.file.path) {
       _reloadPendingEdits();
     }
+  }
+
+  List<LanguageSpec> get _languageOptions {
+    final seen = <String>{};
+    return [
+      for (final l in languages)
+        if (seen.add(l.name)) l,
+    ];
+  }
+
+  LanguageSpec _resolveLanguage(List<LanguageSpec> options) {
+    return options.firstWhere(
+      (l) => l.name == language.name,
+      orElse: () => options.first,
+    );
   }
 
   Future<void> _reloadPendingEdits({bool silent = false}) async {
@@ -1045,45 +1060,50 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                 padding: const EdgeInsets.only(right: 5),
                 child: SizedBox(
                   width: _languageDropdownWidth(context),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<LanguageSpec>(
-                      dropdownColor: appTheme.editorPageDrawerBg,
-                      isDense: true,
-                      isExpanded: true,
-                      value: language,
-                      iconSize: 16,
-                      style: TextStyle(
-                        color: appTheme.selectScreenCardTextColor,
-                        fontSize: 11,
-                      ),
-                      items: languages.map((lang) {
-                        return DropdownMenuItem<LanguageSpec>(
-                          value: lang,
-                          child: Row(
-                            spacing: 3,
-                            children: [
-                              SizedBox(
-                                height:14,
-                                width: 14,
-                                child: SvgPicture(fileToIcon("file.${lang.extensions[0]}")),
-                              ),
-                              Text(
-                                lang.name,
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: appTheme.selectScreenCardTextColor,
+                  child: Builder(
+                    builder: (context) {
+                      final options = _languageOptions;
+                      final selected = _resolveLanguage(options);
+                      return DropdownButtonHideUnderline(
+                        child: DropdownButton<LanguageSpec>(
+                          dropdownColor: appTheme.editorPageDrawerBg,
+                          isDense: true,
+                          isExpanded: true,
+                          value: selected,
+                          iconSize: 16,
+                          style: TextStyle(
+                            color: appTheme.selectScreenCardTextColor,
+                            fontSize: 11,
+                          ),
+                          items: [
+                            for (final lang in options)
+                              DropdownMenuItem<LanguageSpec>(
+                                value: lang,
+                                child: Row(
+                                  spacing: 3,
+                                  children: [
+                                    SizedBox(
+                                      height: 14,
+                                      width: 14,
+                                      child: SvgPicture(fileToIcon("file.${lang.extensions[0]}")),
+                                    ),
+                                    Text(
+                                      lang.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (value) {
-                        if (value == null) return;
-                        _overrideLanguage(value);
-                      },
-                    ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            _overrideLanguage(value);
+                          },
+                        ),
+                      );
+                    }
                   ),
                 ),
               ),

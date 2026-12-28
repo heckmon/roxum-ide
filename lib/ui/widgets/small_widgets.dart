@@ -1,7 +1,46 @@
+import 'dart:io';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../bloc/ui_bloc/ui_bloc.dart';
+import '../../utils/extension_manager.dart';
 import '../../utils/themes.dart';
+
+Widget extensionDrawerButton(
+  BuildContext context,
+  SidebarPanel panel, {
+  required int index,
+  required bool selected,
+  required AppTheme appTheme,
+}) {
+  final color = selected
+    ? appTheme.editorPageToolSelectedColor
+    : appTheme.editorPageToolColor;
+
+  final Widget icon = panel.iconPath != null
+    ? SvgPicture.file(
+      File(panel.iconPath!),
+      height: 28,
+      width: 28,
+      placeholderBuilder: (_) => Icon(Icons.extension_outlined, size: 30, color: color),
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+    )
+    : Icon(Icons.extension_outlined, size: 30, color: color);
+
+  return Tooltip(
+    message: panel.title,
+    child: drawerButtons(
+      () => context.read<StackCubit>().updateIndex(index),
+      icon,
+      bgColor: selected
+        ? appTheme.editorPageToolSelectedBgColor
+        : Colors.transparent,
+    ),
+  );
+}
 
 Widget drawerButtons(
   VoidCallback onPressed,

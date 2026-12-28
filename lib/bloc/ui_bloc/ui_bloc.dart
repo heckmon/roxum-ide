@@ -153,6 +153,56 @@ class ExtensionCubit extends Cubit<ExtensionManagerState> {
   new(super.state);
 }
 
+class EditorSessionBloc extends Bloc<EditorSessionEvent, EditorSessionState> {
+  static const _storageKey = 'editorSessions';
+  static const _debounce = Duration(milliseconds: 400);
+  Timer? _timer;
+
+  EditorSessionBloc() : super(const EditorSessionState()) {
+    on<SessionLoad>(_onLoad);
+    on<SessionSnapshotChanged>(_onSnapshot);
+    on<SessionFlush>((event, emit) => _persist());
+  }
+
+  Future<void> _onLoad(SessionLoad e, Emitter<EditorSessionState> emit) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    final decoded =
+        raw == null ? <String, dynamic>{} : jsonDecode(raw) as Map<String, dynamic>;
+    final sessions = decoded.map(
+      (root, list) => MapEntry(
+        root,
+        (list as List)
+          .map((j) => TabDescriptor.fromJson(j as Map<String, dynamic>))
+          .toList(),
+      ),
+    );
+    emit(state.copyWith(loaded: true, sessions: sessions));
+  }
+
+  void _onSnapshot(SessionSnapshotChanged e, Emitter<EditorSessionState> emit) {
+    emit(state.copyWith(sessions: {...state.sessions, e.rootDir: e.tabs}));
+    _timer?.cancel();
+    _timer = Timer(_debounce, _persist);
+  }
+
+  Future<void> _persist() async {
+    _timer?.cancel();
+    if (!state.loaded) return;
+    final prefs = await SharedPreferences.getInstance();
+    final data = state.sessions.map(
+      (root, tabs) => MapEntry(root, tabs.map((t) => t.toJson()).toList()),
+    );
+    await prefs.setString(_storageKey, jsonEncode(data));
+  }
+
+  @override
+  Future<void> close() async {
+    await _persist();
+    return super.close();
+  }
+}
+
 class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final String rootDir;
   final ExtensionManager extManager;
@@ -163,7 +213,45 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final Map<String, LspConfig?> _lspConfigs = _globalLspConfigs;
   final Set<CodeForgeController> _watched = {};
   final Map<CodeForgeController, VoidCallback> _listenerMap = {};
+  final EditorSessionBloc sessionBloc;
+  final bool persistSession;
+  bool _sessionReady = false;
   Map<String, LspConfig?> get sharedLspConfigs => _lspConfigs;
+
+  new(
+    this.rootDir,
+    this.config,
+    this.extManager,
+    this.sessionBloc,
+    {this.persistSession = false}
+    ) : super(ActiveEditorState([])){
+    extManager.currentProjectRoot = rootDir;
+    extManager.closeEditorHandler = (id) async => add(CloseEditorById(id));
+    extManager.openFileHandler = (path) async => add(OpenFileByPath(path));
+    extManager.webviewOpenHandler = (viewType, filePath, title, iconPath) async {
+      if (!path.isWithin(rootDir, filePath)) return;
+      add(OpenWebviewTab(
+        viewType: viewType,
+        filePath: filePath,
+        title: title,
+        iconPath: iconPath,
+      ));
+    };
+
+    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
+    on<CloseEditorById>(_onCloseFile);
+    on<OpenFileByPath>(_onOpenFile);
+    on<OpenWebviewTab>(_onOpenWebview);
+    on<OpenRecentActiveEditor>(_onRestore);
+    on<CloseActiveEditor>((event, emit) async {
+      if (persistSession && _sessionReady) sessionBloc.add(SessionFlush());
+      final prefs = await SharedPreferences.getInstance();
+      final projState = state.activeEditors.map((editor) => editor.toJsonMap()).toList();
+      final data = jsonDecode(prefs.getString("projects") ?? "{}") as Map<String, dynamic>;
+      data[rootDir] = projState;
+      await prefs.setString("projects", jsonEncode(data));
+    });
+  }
 
   ActiveEditor? get currentEditor {
     final editors = state.activeEditors;
@@ -235,6 +323,15 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     extManager.activeEditors = editors;
     _watchEditors(editors);
     extManager.publishEditorState();
+
+    if (persistSession && _sessionReady) {
+      sessionBloc.add(SessionSnapshotChanged(
+        rootDir,
+        [
+          for (final e in editors) if (e.customTitle?.contains('(Working Tree)') != true) _descriptorFor(e),
+        ],
+      ));
+    }
   }
 
   @override
@@ -271,86 +368,106 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     return super.close();
   }
 
-  new(this.rootDir, this.config, this.extManager) : super(ActiveEditorState([])){
-    extManager.currentProjectRoot = rootDir;
-    extManager.closeEditorHandler = (id) async => add(CloseEditorById(id));
-    extManager.openFileHandler = (path) async => add(OpenFileByPath(path));
+  TabDescriptor _descriptorFor(ActiveEditor e) {
+    final isWebview = e.kind == EditorKind.webview;
+    return TabDescriptor(
+      kind: isWebview ? EditorKind.webview : EditorKind.text,
+      filePath: e.file.path,
+      viewType: e.viewType,
+      title: e.customTitle,
+      iconPath: e.iconPath,
+      languageName: e.languageDetails.name,
+      isActive: e.isActive,
+      unsavedText: (isWebview || e.controller.readOnly) ? null : e.controller.text,
+      hscroll: e.hscroll.hasClients ? e.hscroll.offset : 0,
+      vscroll: e.vscroll.hasClients ? e.vscroll.offset : 0,
+    );
+  }
 
-    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
-    on<CloseEditorById>(_onCloseFile);
-    on<OpenFileByPath>(_onOpenFile);
 
-    on<OpenRecentActiveEditor>((event, emit) async {
-      final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString("projects");
-      final Map<String, dynamic> recentEditors = jsonDecode(stored ?? "{}");
-      final list = (recentEditors[rootDir] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>) ?? [];
-      final editors = <ActiveEditor>[];
-      for (final editorJson in list) {
-        final lang = languages.singleWhere((lang) => lang.name == editorJson["lang"]);
-        final filePath = editorJson["file"]?.toString() ?? '';
-        final isPreviewFile = filePath.isNotEmpty && isPreviewFilePath(filePath);
-        LspConfig? lspConfig;
-        if (!isPreviewFile) {
-          final languageId = lspLanguageIdForFile(
-            language: lang,
-            filePath: filePath,
-          );
-          final key = buildLspCacheKey(
-            workspacePath: rootDir,
-            languageId: languageId,
-          );
-          if (config['enableLSP'] && _lspConfigs[key] == null) {
-            _lspConfigs[key] = await getOrStartSharedLspConfig(
-              languageId: languageId,
-              ext: lspServerExtForFilePath(filePath),
-              executable: lang.lspExecutable,
-              args: lang.args,
-            );
-          }
-          lspConfig = _lspConfigs[key];
-        }
-        final controller = CodeForgeController(lspConfig: lspConfig)
-          ..text = isPreviewFile ? '' : editorJson["text"];
-        if (isPreviewFile) {
-          controller.readOnly = true;
-        }
+  void _onOpenWebview(OpenWebviewTab e, Emitter<ActiveEditorState> emit) {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    for (final editor in current) {
+      editor.isActive = false;
+    }
+    final i = current.indexWhere((x) =>
+        x.kind == EditorKind.webview &&
+        x.viewType == e.viewType &&
+        x.file.path == e.filePath);
 
-        if (!isPreviewFile) {
-          final canonicalPath = File(editorJson["file"]).absolute.path;
-          final pendingEdit = await PendingEditFile.getForFile(canonicalPath);
-          if (pendingEdit != null && pendingEdit.editHunks.isNotEmpty) {
-            pendingEdit.applyDecorations(controller);
-          }
-        }
+    if (i >= 0) {
+      current[i].isActive = true;
+    } else {
+      current.add(ActiveEditor.webview(
+        viewType: e.viewType,
+        file: File(e.filePath),
+        customTitle: e.title,
+        iconPath: e.iconPath,
+      ));
+    }
+    emit(ActiveEditorState(current));
+  }
 
-        final editor = ActiveEditor(
-          file: File(editorJson["file"]),
-          controller: controller,
-          languageDetails: lang,
-          undoRedoController: UndoRedoController(),
-          findController: isPreviewFile ? null : FindController(controller),
-          hscroll: ScrollController(initialScrollOffset: editorJson["hscroll"] ?? 0.0),
-          vscroll: ScrollController(initialScrollOffset: editorJson["vscroll"] ?? 0.0),
-          isActive: editorJson["isActive"],
-          customTitle: editorJson["customTitle"]
-        );
-        editors.add(editor);
+  Future<void> _onRestore(OpenRecentActiveEditor event, Emitter<ActiveEditorState> emit) async {
+    if (!sessionBloc.state.loaded) {
+      await sessionBloc.stream.firstWhere((s) => s.loaded);
+    }
+
+    final editors = <ActiveEditor>[];
+    for (final tab in sessionBloc.state.tabsFor(rootDir)) {
+      if (tab.kind == EditorKind.webview) {
+        editors.add(ActiveEditor.webview(
+          viewType: tab.viewType!,
+          file: File(tab.filePath),
+          customTitle: tab.title,
+          iconPath: tab.iconPath,
+          isActive: tab.isActive,
+        ));
+        continue;
       }
-      emit(ActiveEditorState(editors));
-    });
 
-    on<CloseActiveEditor>((event, emit) async {
-      final prefs = await SharedPreferences.getInstance();
-      final projState = state.activeEditors.map((editor) => editor.toJsonMap()).toList();
-      final newData = {
-        rootDir: projState
-      };
-      final alreadyStored = prefs.getString("projects");
-      final data = jsonDecode(alreadyStored ?? "{}") as Map<String, dynamic>;
-      data.addAll(newData);
-      prefs.setString("projects", jsonEncode(data));
-    });
+      final lang = languages.firstWhere(
+        (l) => l.name == tab.languageName,
+        orElse: () => languages[0],
+      );
+      final isPreviewFile = isPreviewFilePath(tab.filePath);
+
+      LspConfig? lspConfig;
+      if (!isPreviewFile && config['enableLSP'] == true) {
+        lspConfig = await getOrStartSharedLspConfig(
+          languageId: lspLanguageIdForFile(language: lang, filePath: tab.filePath),
+          ext: lspServerExtForFilePath(tab.filePath),
+          executable: lang.lspExecutable,
+          args: lang.args,
+        );
+      }
+
+      final controller = CodeForgeController(lspConfig: lspConfig)
+        ..text = isPreviewFile ? '' : (tab.unsavedText ?? '');
+      if (isPreviewFile) controller.readOnly = true;
+
+      if (!isPreviewFile) {
+        final pendingEdit = await PendingEditFile.getForFile(File(tab.filePath).absolute.path);
+        if (pendingEdit != null && pendingEdit.editHunks.isNotEmpty) {
+          pendingEdit.applyDecorations(controller);
+        }
+      }
+
+      editors.add(ActiveEditor(
+        file: File(tab.filePath),
+        controller: controller,
+        languageDetails: lang,
+        undoRedoController: UndoRedoController(),
+        findController: isPreviewFile ? null : FindController(controller),
+        hscroll: ScrollController(initialScrollOffset: tab.hscroll),
+        vscroll: ScrollController(initialScrollOffset: tab.vscroll),
+        isActive: tab.isActive,
+        customTitle: tab.title,
+      ));
+    }
+
+    _sessionReady = true;
+    emit(ActiveEditorState(editors));
   }
 
   void _onCloseFile(CloseEditorById event, Emitter<ActiveEditorState> emit) {
@@ -359,6 +476,9 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     if (closing.isEmpty) return;
 
     for (final e in closing) {
+      if (e.kind == EditorKind.webview) {
+        extManager.closeWebview(e.webviewKey);
+      }
       final listener = _listenerMap.remove(e.controller);
       if (listener != null) e.controller.removeListener(listener);
       _watched.remove(e.controller);
@@ -377,7 +497,7 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
       e.isActive = false;
     }
 
-    final i = current.indexWhere((e) => e.file.path == event.filePath);
+    final i = current.indexWhere((e) => e.kind == EditorKind.text && e.file.path == event.filePath);
     if (i >= 0) {
       current[i].isActive = true;
       emit(ActiveEditorState(current));

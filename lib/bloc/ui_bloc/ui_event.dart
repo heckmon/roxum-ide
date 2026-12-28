@@ -66,7 +66,9 @@ class FileTreeEvent extends UiEvent{
   FileTreeEvent({required this.folderStates});
 }
 
-class EditorEvent {}
+sealed class EditorEvent {
+  const new();
+}
 
 class ActiveEditorEvent extends EditorEvent{
   final List<ActiveEditor> activeEditors;
@@ -321,9 +323,48 @@ class LocalLlamaLoadModel extends LocalLlamaEvent {
 }
 
 class LocalLlamaUnloadModel extends LocalLlamaEvent {}
-
 class LocalLlamaStopGeneration extends LocalLlamaEvent {}
-
 class LocalLlamaDetectGpu extends LocalLlamaEvent {}
-
 class LocalLlamaGenerationDone extends LocalLlamaEvent {}
+
+abstract class EditorSessionEvent {}
+
+class SessionLoad extends EditorSessionEvent {}
+
+class SessionSnapshotChanged extends EditorSessionEvent {
+  final String rootDir;
+  final List<TabDescriptor> tabs;
+  SessionSnapshotChanged(this.rootDir, this.tabs);
+}
+
+class SessionFlush extends EditorSessionEvent {}
+
+class EditorSessionState {
+  final bool loaded;
+  final Map<String, List<TabDescriptor>> sessions;
+
+  const EditorSessionState({this.loaded = false, this.sessions = const {}});
+
+  List<TabDescriptor> tabsFor(String rootDir) => sessions[rootDir] ?? const [];
+
+  EditorSessionState copyWith({
+    bool? loaded,
+    Map<String, List<TabDescriptor>>? sessions,
+  }) => EditorSessionState(
+    loaded: loaded ?? this.loaded,
+    sessions: sessions ?? this.sessions,
+  );
+}
+
+class OpenWebviewTab extends EditorEvent {
+  final String viewType;
+  final String filePath;
+  final String? title;
+  final String? iconPath;
+  const OpenWebviewTab({
+    required this.viewType,
+    required this.filePath,
+    this.title,
+    this.iconPath,
+  });
+}

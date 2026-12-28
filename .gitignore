@@ -54,3 +54,4 @@ app.apks
 app-debug.apks
 .prebuilt/
 output.apks
+assets/extension/test

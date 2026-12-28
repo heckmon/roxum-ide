@@ -21,13 +21,23 @@ class ExtensionManager {
   static const registeryJson = "https://raw.githubusercontent.com/heckmon/roxum-extensions/refs/heads/main/extensions.json";
   final GlobalKey<ScaffoldMessengerState> messengerKey;
   final Map<String, int> extensionSubscriptions = {};
+  final Map<String, String> _viewerHtml = {};
+  final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
+  String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
   bool applyingEdit = false;
   List<ActiveEditor>? activeEditors;
   String? currentProjectRoot;
+  List<FileContextAction> fileActions = const [];
+
+  Future<void> Function(String viewType, String filePath, String? title, String? iconPath)? webviewOpenHandler;
 
   final Completer<void> _ready = Completer<void>();
+  final Map<String, String> _viewerIcons = {};
+  final Map<String, Completer<dynamic>> _pendingCommands = {};
+  final Map<String, StreamController<dynamic>> _webviewStreams = {};
+  int _commandSeq = 0;
   BuildContext? _context;
   String? _lastActiveId;
   Set<String> _lastOpenIds = {};
@@ -58,6 +68,7 @@ class ExtensionManager {
   }
 
   Future<void> start() async {
+    _loadContributions();
     if(_process != null) {
       messengerKey.currentState?.showSnackBar(
         SnackBar(
@@ -133,6 +144,11 @@ class ExtensionManager {
     return _writeChain;
   }
 
+  List<FileContextAction> actionsFor(File file) {
+    final ext = path.extension(file.path).toLowerCase();
+    return fileActions.where((a) => a.extensions.contains(ext)).toList();
+  }
+  
   List<Map<String, dynamic>> editorSnapshot() {
     final editors = activeEditors ?? const [];
     return [
@@ -145,6 +161,20 @@ class ExtensionManager {
           'lineCount': e.controller.lineCount,
         }
     ];
+  }
+
+  Future<dynamic> executeCommand(String command, List<dynamic> args) {
+    final id = 'c${++_commandSeq}';
+    final completer = Completer<dynamic>();
+    _pendingCommands[id] = completer;
+    send({'type': 'command', 'id': id, 'command': command, 'args': args});
+    return completer.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        _pendingCommands.remove(id);
+        throw TimeoutException('Command timed out: $command');
+      },
+    );
   }
 
   void setProject(String? root) {
@@ -252,6 +282,16 @@ class ExtensionManager {
       case 'request':
         _handleRequest(message);
         break;
+      
+      case 'commandResponse':
+        final completer = _pendingCommands.remove(message['id'].toString());
+        if (completer == null) break;
+        if (message['error'] != null) {
+          completer.completeError(StateError(message['error'].toString()));
+        } else {
+          completer.complete(message['result']);
+        }
+        break;
 
       default:
         debugPrint('[Roxum] unknown message: $line');
@@ -271,13 +311,14 @@ class ExtensionManager {
 
     try {
       final result = await _dispatch(method, params, caller);
-
+      debugPrint('[Roxum] ← response $id ok');
       await send({
         'type': 'response',
         'id': id,
         'result': result,
       });
     } catch (error) {
+      debugPrint('[Roxum] ← response $id error: $error');
       await send({
         'type': 'response',
         'id': id,
@@ -305,7 +346,6 @@ class ExtensionManager {
     final bg = appTheme?.editorPageDrawerBg ?? Color.fromARGB(255, 49, 49, 49);
     final fg = appTheme?.selectScreenCardTextColor ?? Colors.grey;
 
-    //TODO: Enhance it, add loading and persistance to extension API.
     messenger.showSnackBar(
       SnackBar(
         persist: isPersisting,
@@ -361,6 +401,79 @@ class ExtensionManager {
     );
   }
 
+  void _loadContributions() {
+    _viewerHtml.clear();
+    _viewerIcons.clear();
+    final panels = <SidebarPanel>[];
+
+    final root = Directory(extensionDir);
+    if (!root.existsSync()) {
+      sidebarPanels.value = const [];
+      return;
+    }
+
+    final actions = <FileContextAction>[];
+    for (final dir in root.listSync().whereType<Directory>()) {
+      final pkg = File(path.join(dir.path, 'package.json'));
+      if (!pkg.existsSync()) continue;
+
+      final json = jsonDecode(pkg.readAsStringSync()) as Map<String, dynamic>;
+      final publisher = json['publisher'] as String? ?? 'unknown';
+      final name = json['name'] as String? ?? '';
+      final extensionId = '$publisher.$name';
+      final displayName = json['displayName'] as String? ?? name;
+      final contributes = json['roxum']?['contributes'] as Map<String, dynamic>? ?? {};
+
+      for (final viewer in (contributes['viewers'] as List? ?? const []).whereType<Map>()) {
+        final viewType = viewer['viewType'] as String;
+        final icon = _safeAsset(dir.path, viewer['icon'] as String?);
+        if (icon != null) _viewerIcons[viewType] = icon;
+        final html = _safeAsset(dir.path, viewer['html'] as String?);
+        if (html != null) _viewerHtml[viewType] = html;
+      }
+
+      for (final entry in (contributes['fileContextMenu'] as List? ?? const []).whereType<Map>()) {
+        actions.add(FileContextAction(
+          extensionId: '$publisher.$name',
+          extensionName: displayName,
+          title: entry['title'] as String,
+          command: entry['command'] as String,
+          iconPath: _safeAsset(dir.path, entry['icon'] as String?),
+          extensions: ((entry['when'] as Map?)?['extensions'] as List? ?? const []).cast<String>(),
+        ));
+      }
+
+      for (final entry in (contributes['sidebarPanels'] as List? ?? const []).whereType<Map>()) {
+        final id = entry['id'] as String?;
+        final htmlPath = _safeAsset(dir.path, entry['html'] as String?);
+        if (id == null || htmlPath == null) {
+          debugPrint('[Roxum] $extensionId: sidebar panel needs id and html');
+          continue;
+        }
+        if (panels.any((p) => p.id == id) || _viewerHtml.containsKey(id)) {
+          debugPrint('[Roxum] $extensionId: duplicate panel id $id, skipped');
+          continue;
+        }
+
+        debugPrint('[Roxum] $extensionId: sidebar panel $id -> $htmlPath');
+        panels.add(SidebarPanel(
+          id: id,
+          title: entry['title'] as String? ?? id,
+          iconPath: _existingAsset(dir.path, entry['icon'] as String?),
+          htmlPath: htmlPath,
+          extensionId: extensionId,
+        ));
+      }
+    }
+    fileActions = actions;
+    sidebarPanels.value = List.unmodifiable(panels);
+  }
+
+  String? _existingAsset(String baseDir, String? rel) {
+    final abs = _safeAsset(baseDir, rel);
+    return abs != null && File(abs).existsSync() ? abs : null;
+  }
+
   Future<dynamic> _dispatch(String method, Map<String, dynamic> params, Map<String, dynamic>? caller) async {
     final dot = method.indexOf('.');
     if (dot < 0) throw UnsupportedError('Malformed method: $method');
@@ -381,8 +494,71 @@ class ExtensionManager {
         return _dispatchEnv(name, params);
       case 'lsp':
         return _dispatchLsp(name, params, caller);
+      case 'webview':
+        return _dispatchWebview(name, params);
       default:
         throw UnsupportedError('Unknown Roxum API: $method');
+    }
+  }
+
+  Stream<dynamic> webviewOutbound(String key) => _webviewStreams.putIfAbsent(key, () => StreamController.broadcast()).stream;
+
+  void webviewMessageFromPane(String key, String message) {
+    unawaited(emitEvent('webview.message', {'key': key, 'message': message}));
+  }
+
+  String? _safeAsset(String baseDir, String? rel) {
+    if (rel == null || rel.isEmpty) return null;
+    final abs = path.normalize(path.join(baseDir, rel));
+    return path.isWithin(baseDir, abs) ? abs : null;
+  }
+
+  String _inlineAssets(String html, String baseDir) {
+    final styleTag = RegExp(
+      r'<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>',
+      caseSensitive: false,
+    );
+    final scriptTag = RegExp(
+      r'<script\b[^>]*\bsrc="([^"]+)"[^>]*>\s*</script>',
+      caseSensitive: false,
+    );
+
+    html = html.replaceAllMapped(styleTag, (m) {
+      final file = _safeAsset(baseDir, m.group(1));
+      if (file == null) return '';
+      return '<style>${File(file).readAsStringSync()}</style>';
+    });
+
+    html = html.replaceAllMapped(scriptTag, (m) {
+      final file = _safeAsset(baseDir, m.group(1));
+      if (file == null) return '';
+      final source = File(file).readAsStringSync().replaceAll('</script', r'<\/script');
+      return '<script>$source</script>';
+    });
+
+    return html;
+  }
+  String _injectCsp(String html) {
+    const meta = '<meta http-equiv="Content-Security-Policy" content="'
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;"
+      '">';
+    return html.contains('<head>')
+      ? html.replaceFirst('<head>', '<head>$meta')
+      : '$meta$html';
+  }
+
+  void closeWebview(String key) {
+    _webviewStreams.remove(key)?.close();
+    unawaited(emitEvent('webview.disposed', {'key': key}));
+  }
+
+  Future<dynamic> _dispatchWebview(String name, Map<String, dynamic> p) async {
+    switch (name) {
+      case 'post':
+        _webviewStreams[p['key']]?.add(p['message']);
+        return null;
+      default:
+        throw UnsupportedError('Unknown webview method: $name');
     }
   }
 
@@ -397,7 +573,7 @@ class ExtensionManager {
     switch (name) {
       case 'register':
         final fileExtensions = (p['fileExtensions'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
-        final args = (p['args']    as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+        final args = (p['args'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
         final String? command = p['command'];
         final String? install = p['install'];
         final String? uninstall = p['uninstall'];
@@ -556,6 +732,18 @@ class ExtensionManager {
 
   Future<dynamic> _dispatchWorkspace(String name, Map<String, dynamic> p) async{
     switch (name) {
+      case 'readTextFile':
+        final filePath = p['path'] as String;
+        final root = currentProjectRoot;
+        if (root == null || !path.isWithin(root, filePath)) {
+          throw StateError('Path is outside the workspace: $filePath');
+        }
+        final file = File(filePath);
+        if (await file.length() > 20 * 1024 * 1024) {
+          throw StateError('File is too large to preview (over 20 MB)');
+        }
+        return file.readAsString();
+
       case 'openTextDocument':
         await openFileHandler?.call(p['path'] as String);
         return null;
@@ -622,6 +810,8 @@ class ExtensionManager {
             }
           }
           return items;
+      default:
+        throw UnsupportedError('Unknown workspace method: $name');
     }
   }
 
@@ -662,6 +852,15 @@ class ExtensionManager {
           isLoading: true,
           isPersisting: true,
           progress: p['progress']
+        );
+        return null;
+
+      case 'openWebview':
+        await webviewOpenHandler?.call(
+          p['viewType'] as String,
+          p['filePath'] as String,
+          p['title'] as String?,
+          _viewerIcons[p['viewType'] as String],
         );
         return null;
       default:
@@ -754,6 +953,11 @@ class ExtensionManager {
 
   bool hasSubscribers(String event) => (extensionSubscriptions[event] ?? 0) > 0;
 
+  Future<String> loadBundledHtml(String htmlPath) async {
+    final html = await File(htmlPath).readAsString();
+    return _injectCsp(_inlineAssets(html, path.dirname(htmlPath)));
+  }
+
   Future<void> emitEvent(String event, dynamic data) async {
     if (!hasSubscribers(event)) return;
     if (!_isReady) return;
@@ -788,7 +992,39 @@ class ExtensionManager {
     _isReady = false;
     _process = null;
   }
+}
 
+class SidebarPanel {
+  final String id;
+  final String title;
+  final String? iconPath;
+  final String htmlPath;
+  final String extensionId;
+  const SidebarPanel({
+    required this.id,
+    required this.title,
+    required this.iconPath,
+    required this.htmlPath,
+    required this.extensionId,
+  });
+}
+
+class FileContextAction {
+  final String extensionId;
+  final String extensionName;
+  final String title;
+  final String command;
+  final String? iconPath;
+  final List<String> extensions;
+
+  const FileContextAction({
+    required this.extensionId,
+    required this.extensionName,
+    required this.title,
+    required this.command,
+    this.iconPath,
+    required this.extensions,
+  });
 }
 
 class Extension {

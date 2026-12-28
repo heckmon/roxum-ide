@@ -256,8 +256,24 @@ function rpcRequest(method, params = {}, caller) {
   }
 }
 
+function requestSync(method, params = {}, caller) {
+  if (!initialized || shuttingDown) {
+    throw new Error("Roxum is not available");
+  }
+  const id = String(++nextRequestId);
+  writeMessage({
+    type: "request",
+    id,
+    method,
+    params,
+    caller: { id: caller.id, path: caller.path },
+  });
+  return waitForResponse(id);
+}
+
 globalThis.__roxumRpc = {
   request: rpcRequest,
+  requestSync,
 };
 
 const logger = {

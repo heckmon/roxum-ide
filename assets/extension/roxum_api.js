@@ -37,6 +37,10 @@ function activeEditor() {
   return handleFor(state.editors.find((e) => e.isActive));
 }
 
+function requestSync(method, params = {}) {
+  return globalThis.__roxumRpc.requestSync(method, params, globalThis.caller);
+}
+
 export const window = {
   showLoadingMessage(message, progress) {
     return request("window.showLoadingMessage", {
@@ -62,6 +66,40 @@ export const window = {
     return request("window.showErrorMessage", {
       message: String(message, persisting),
     });
+  },
+
+  openWebview(viewType, filePath, title) {
+    return request("window.openWebview", { viewType, filePath, title });
+  },
+
+  openWebviewSync(viewType, filePath, title) {
+    return requestSync("window.openWebview", { viewType, filePath, title });
+  },
+
+  postWebviewMessage(viewType, filePath, message) {
+    return request("webview.post", {
+      key: `${viewType}::${filePath}`,
+      message: String(message),
+    });
+  },
+
+  postWebviewMessageSync(viewType, filePath, message) {
+    return requestSync("webview.post", {
+      key: `${viewType}::${filePath}`,
+      message: String(message),
+    });
+  },
+
+  onDidReceiveWebviewMessage(viewType, callback) {
+    return subscribe("webview.message", ({ key, message }) => {
+      if (key.startsWith(`${viewType}::`)) {
+        callback(key.slice(viewType.length + 2), message);
+      }
+    });
+  },
+
+  registerWebviewProvider(viewType, resolve) {
+    return commands.registerCommand(`__webview.resolve:${viewType}`, resolve);
   },
 };
 
@@ -152,10 +190,17 @@ export const workspace = {
     return state.workspaceFolders;
   },
 
+  readTextFile(path) {
+    return request("workspace.readTextFile", { path });
+  },
+
+  readTextFileSync(path) {
+    return requestSync("workspace.readTextFile", { path });
+  },
+
   onDidChangeWorkspaceFolders(callback) {
     return subscribe("workspace.onDidChangeWorkspaceFolders", callback);
   },
-
 
   openTextDocument(path) {
     return request("workspace.openTextDocument", {

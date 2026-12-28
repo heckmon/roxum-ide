@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
@@ -166,10 +167,27 @@ class _StartScreenState extends State<StartScreen> {
 
     //----------------text-ext-----------------
     // TODO
-    final testJs = await rootBundle.load('assets/extension/test/extension.js');
-    final testManifest = await rootBundle.load('assets/extension/test/package.json');
-    (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());
-    (await File('$extensionDir/test_ext/package.json').create(recursive: true)).writeAsBytesSync(testManifest.buffer.asUint8List());
+    final fileSystem = await rootBundle.load('assets/extension/test/csv_viewer.zip');
+    final bytes = fileSystem.buffer.asUint8List(
+      fileSystem.offsetInBytes,
+      fileSystem.lengthInBytes,
+    );
+    final archive = ZipDecoder().decodeBytes(bytes);
+
+    for (final entry in archive) {
+      if (entry.isFile) {
+        final fileBytes = entry.content;
+        File('$extensionDir/${entry.name}')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(fileBytes);
+      
+      }
+    }
+
+    // final testJs = await rootBundle.load('assets/extension/test/extension.js');
+    // final testManifest = await rootBundle.load('assets/extension/test/package.json');
+    // (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());
+    // (await File('$extensionDir/test_ext/package.json').create(recursive: true)).writeAsBytesSync(testManifest.buffer.asUint8List());
 
     //--------------------------------------------
 

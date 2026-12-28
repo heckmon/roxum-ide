@@ -27,6 +27,7 @@ import '../../utils/constants.dart';
 import '../../utils/languages.dart';
 import '../../utils/functions.dart';
 import '../../utils/themes.dart';
+import '../widgets/extension_webview.dart';
 import '../widgets/small_widgets.dart';
 import 'mdview.dart';
 import 'webview.dart';
@@ -55,6 +56,8 @@ class EditorPage extends StatefulWidget {
   State<EditorPage> createState() => _EditorPageState();
 }
 
+const int _builtInPanelCount = 6;
+
 class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, WidgetsBindingObserver {
   final createFileKey = GlobalKey<FormState>();
   final trasnformationController = TransformationController();
@@ -67,6 +70,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   late final TextEditingController replaceWordController, apiUrlController;
   late final TabController apiTabController, paramTabController;
   late final ActiveEditorBloc _activeEditorBloc;
+  late final EditorSessionBloc _sessionBloc;
   late final DiagnosticsTickBloc _diagnosticsTickBloc;
   late final List<SSHInfo> sshServerList;
   late final SSHPrivateKey? termuxInfo;
@@ -87,10 +91,13 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
     WidgetsBinding.instance.addObserver(this);
     final uiBloc = context.read<ConfigCubit>();
+    _sessionBloc = EditorSessionBloc()..add(SessionLoad());
     _activeEditorBloc = ActiveEditorBloc(
       widget.rootDir,
       uiBloc.state.codeForgeConfig,
-      context.read<ExtensionCubit>().state.extManager
+      context.read<ExtensionCubit>().state.extManager,
+      _sessionBloc,
+      persistSession: widget.isProject,
     );
     _diagnosticsTickBloc = DiagnosticsTickBloc();
     mruOrder = [0];
@@ -347,9 +354,11 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   }
 
   Widget _buildTabIconForEditor(ActiveEditor editor, AppTheme appTheme) {
+    if (editor.kind == EditorKind.webview && editor.iconPath != null) {
+      return SvgPicture.file(File(editor.iconPath!), height: 16, width: 16);
+    }
     return SvgPicture(fileToIcon(path.basename(editor.file.path)), height: 16, width: 16);
   }
-
   Future<ActiveEditor> _buildEditorForFile(File file) async {
     if (isPreviewFilePath(file.path)) {
       final previewController = CodeForgeController()..readOnly = true;
@@ -411,8 +420,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     String searchQuery = '',
   }) async {
     final canonicalPath = file.absolute.path;
-    final existingIndex = currentState.indexWhere(
-      (editor) => File(editor.file.path).absolute.path == canonicalPath,
+    final existingIndex = currentState.indexWhere((editor) =>
+      editor.kind == EditorKind.text &&
+      File(editor.file.path).absolute.path == canonicalPath,
     );
 
     if (existingIndex >= 0) {
@@ -551,6 +561,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     _vitePreviewProcess?.kill(ProcessSignal.sigterm);
     _vitePreviewProcess = null;
     _activeEditorBloc.close();
+    _sessionBloc.close();
     super.dispose();
   }
 
@@ -584,6 +595,45 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
     _diagnosticListeners.clear();
     _lastErrorCountByController.clear();
+  }
+
+  List<PopupMenuEntry<dynamic>> _extensionFileItems(File file) {
+    final ext = context.read<ExtensionCubit>().state.extManager;
+    final appTheme = context.read<AppThemeCubit>().state.appTheme;
+
+    return ext.actionsFor(file).map<PopupMenuEntry<dynamic>>((action) {
+      return PopupMenuItem<dynamic>(
+        onTap: () => Future.delayed(Duration.zero, () async {
+          try {
+            await ext.executeCommand(action.command, [
+              {'path': file.path, 'name': path.basename(file.path)},
+            ]);
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('${action.extensionName}: $e')),
+              );
+            }
+          }
+        }),
+        child: Row(
+          children: [
+            if (action.iconPath != null)
+              SvgPicture.file(File(action.iconPath!), width: 20, height: 20)
+            else
+              const Icon(Icons.extension, size: 20),
+            const SizedBox(width: 10),
+            Text(
+              '${action.extensionName}: ${action.title}',
+              style: TextStyle(
+                color: appTheme.selectScreenCardTextColor,
+                fontSize: 16,
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
   }
 
   void _updateTabController(int tabCount) {
@@ -1338,7 +1388,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       );
     }
 
-    if (isPreviewFilePath(activeEditor.file.path)) {
+    if (activeEditor.kind == EditorKind.webview || isPreviewFilePath(activeEditor.file.path)) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1900,492 +1950,522 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                     drawer: BlocBuilder<StackCubit, StackState>(
                       buildWhen: (previous, current) => current != previous,
                       builder: (context, state) {
-                        return Drawer(
-                          width: 350,
-                          backgroundColor: appTheme.editorPageDrawerBg,
-                          child: Row(
-                            children: [
-                              Container(
-                                color: appTheme.editorPageToolbarBg,
-                                child: Column(
-                                  children: [
-                                    const SizedBox(height: 25),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(0),
-                                      Icons.file_copy_outlined,
-                                      color: state.stackIndex == 0
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 0
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(1),
-                                      Icons.search,
-                                      color: state.stackIndex == 1
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 1
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(2),
-                                      BlocBuilder<DiagnosticsTickBloc, int>(
-                                        builder: (context, _) {
-                                          final openErrorCount = _openEditorsErrorCount(editorState.activeEditors);
-                                          return Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                                            child: _buildBadgedIcon(
-                                              icon: Icon(
-                                                Icons.rule_rounded,
-                                                size: 31,
-                                                color: state.stackIndex == 2
-                                                  ? appTheme.editorPageToolSelectedColor
-                                                  : appTheme.editorPageToolColor,
-                                              ),
-                                              count: openErrorCount,
-                                              appTheme: appTheme,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      bgColor: state.stackIndex == 2
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(3),
-                                      FontAwesomeIcons.codeBranch,
-                                      color: state.stackIndex == 3
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 3
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(4),
-                                      SvgPicture.asset(
-                                        'assets/icons/rest-api-icon.svg',
-                                        height: 34,
-                                        width: 34,
-                                        colorFilter: ColorFilter.mode(
-                                          state.stackIndex == 4
+                        final extManager = context.read<ExtensionCubit>().state.extManager;
+                        return ValueListenableBuilder(
+                          valueListenable: extManager.sidebarPanels,
+                          builder: (_, panels, _) {
+                            return Drawer(
+                              width: 350,
+                              backgroundColor: appTheme.editorPageDrawerBg,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 56,
+                                    color: appTheme.editorPageToolbarBg,
+                                    child: ListView(
+                                      children: [
+                                        const SizedBox(height: 25),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(0),
+                                          Icons.file_copy_outlined,
+                                          color: state.stackIndex == 0
                                             ? appTheme.editorPageToolSelectedColor
                                             : appTheme.editorPageToolColor,
-                                          BlendMode.srcIn,
+                                          bgColor: state.stackIndex == 0
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
                                         ),
-                                      ),
-                                      bgColor: state.stackIndex == 4
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackCubit>().updateIndex(5),
-                                      SvgPicture.asset(
-                                        'assets/icons/ai.svg',
-                                        height: 34,
-                                        width: 34,
-                                      ),
-                                      bgColor: state.stackIndex == 5
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5.5,
-                                        vertical: 5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                child: IndexedStack(
-                                  index: state.stackIndex,
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.topCenter,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: 20,
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(1),
+                                          Icons.search,
+                                          color: state.stackIndex == 1
+                                            ? appTheme.editorPageToolSelectedColor
+                                            : appTheme.editorPageToolColor,
+                                          bgColor: state.stackIndex == 1
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
                                         ),
-                                        child: ListView(
-                                          children: [
-                                            if (editorState.activeEditors.isNotEmpty)
-                                              Padding(
-                                                padding: const EdgeInsets.only(bottom: 10),
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      'OPEN EDITORS',
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(2),
+                                          BlocBuilder<DiagnosticsTickBloc, int>(
+                                            builder: (context, _) {
+                                              final openErrorCount = _openEditorsErrorCount(editorState.activeEditors);
+                                              return Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 3),
+                                                child: _buildBadgedIcon(
+                                                  icon: Icon(
+                                                    Icons.rule_rounded,
+                                                    size: 31,
+                                                    color: state.stackIndex == 2
+                                                      ? appTheme.editorPageToolSelectedColor
+                                                      : appTheme.editorPageToolColor,
+                                                  ),
+                                                  count: openErrorCount,
+                                                  appTheme: appTheme,
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                          bgColor: state.stackIndex == 2
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(3),
+                                          FontAwesomeIcons.codeBranch,
+                                          color: state.stackIndex == 3
+                                            ? appTheme.editorPageToolSelectedColor
+                                            : appTheme.editorPageToolColor,
+                                          bgColor: state.stackIndex == 3
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(4),
+                                          SvgPicture.asset(
+                                            'assets/icons/rest-api-icon.svg',
+                                            height: 34,
+                                            width: 34,
+                                            colorFilter: ColorFilter.mode(
+                                              state.stackIndex == 4
+                                                ? appTheme.editorPageToolSelectedColor
+                                                : appTheme.editorPageToolColor,
+                                              BlendMode.srcIn,
+                                            ),
+                                          ),
+                                          bgColor: state.stackIndex == 4
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(5),
+                                          SvgPicture.asset(
+                                            'assets/icons/ai.svg',
+                                            height: 34,
+                                            width: 34,
+                                          ),
+                                          bgColor: state.stackIndex == 5
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5.5,
+                                            vertical: 5,
+                                          ),
+                                        ),
+                            
+                                        for (final (i, panel) in panels.indexed)
+                                          extensionDrawerButton(
+                                            context,
+                                            panel,
+                                            index: _builtInPanelCount + i,
+                                            selected: state.stackIndex == _builtInPanelCount + i,
+                                            appTheme: appTheme,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: IndexedStack(
+                                      index: state.stackIndex,
+                                      children: [
+                                        Align(
+                                          alignment: Alignment.topCenter,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 20,
+                                            ),
+                                            child: ListView(
+                                              children: [
+                                                if (editorState.activeEditors.isNotEmpty)
+                                                  Padding(
+                                                    padding: const EdgeInsets.only(bottom: 10),
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Text(
+                                                          'OPEN EDITORS',
+                                                          style: TextStyle(
+                                                            fontWeight:
+                                                              appTheme.isDark
+                                                              ? FontWeight.w300
+                                                              : FontWeight.w500,
+                                                            color: appTheme.selectScreenCardTextColor,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 6),
+                                                        ...List.generate(
+                                                          editorState.activeEditors.length,
+                                                          (index) {
+                                                            final editor = editorState.activeEditors[index];
+                                                            return InkWell(
+                                                              onTap: () {
+                                                                final List<ActiveEditor>
+                                                                currentState = List.from(editorState.activeEditors);
+                                                                for (int i = 0; i <currentState.length; i++) {
+                                                                  currentState[i].isActive = i == index;
+                                                                }
+                                                                context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
+                                                                if (tabController != null && tabController!.length > index) {
+                                                                  tabController!.animateTo(index);
+                                                                }
+                                                              },
+                                                              child: Padding(
+                                                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                                                child: Text(
+                                                                  _displayFileName(editor),
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                  style: TextStyle(
+                                                                    color: appTheme.selectScreenCardTextColor,
+                                                                    fontWeight: editor.isActive
+                                                                      ? FontWeight.w600
+                                                                      : FontWeight.w400,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            );
+                                                          },
+                                                        ),
+                                                        const SizedBox(height: 14),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                Align(
+                                                  alignment: Alignment.centerLeft,
+                                                  child: Padding(
+                                                    padding: const EdgeInsets.only(
+                                                      bottom: 15,
+                                                    ),
+                                                    child: Text(
+                                                      "EXPLORER",
                                                       style: TextStyle(
-                                                        fontWeight:
-                                                          appTheme.isDark
-                                                          ? FontWeight.w300
-                                                          : FontWeight.w500,
-                                                        color: appTheme.selectScreenCardTextColor,
+                                                        fontWeight: appTheme.isDark
+                                                            ? FontWeight.w300
+                                                            : FontWeight.w500,
+                                                        color: appTheme
+                                                            .selectScreenCardTextColor,
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 6),
-                                                    ...List.generate(
-                                                      editorState.activeEditors.length,
-                                                      (index) {
-                                                        final editor = editorState.activeEditors[index];
-                                                        return InkWell(
-                                                          onTap: () {
-                                                            final List<ActiveEditor>
-                                                            currentState = List.from(editorState.activeEditors);
-                                                            for (int i = 0; i <currentState.length; i++) {
-                                                              currentState[i].isActive = i == index;
-                                                            }
-                                                            context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
-                                                            if (tabController != null && tabController!.length > index) {
-                                                              tabController!.animateTo(index);
-                                                            }
-                                                          },
-                                                          child: Padding(
-                                                            padding: const EdgeInsets.symmetric(vertical: 2),
-                                                            child: Text(
-                                                              _displayFileName(editor),
-                                                              maxLines: 1,
-                                                              overflow: TextOverflow.ellipsis,
-                                                              style: TextStyle(
-                                                                color: appTheme.selectScreenCardTextColor,
-                                                                fontWeight: editor.isActive
-                                                                  ? FontWeight.w600
-                                                                  : FontWeight.w400,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        );
-                                                      },
-                                                    ),
-                                                    const SizedBox(height: 14),
-                                                  ],
-                                                ),
-                                              ),
-                                            Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 15,
-                                                ),
-                                                child: Text(
-                                                  "EXPLORER",
-                                                  style: TextStyle(
-                                                    fontWeight: appTheme.isDark
-                                                        ? FontWeight.w300
-                                                        : FontWeight.w500,
-                                                    color: appTheme
-                                                        .selectScreenCardTextColor,
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                            DirectoryTreeViewerCustom(
-                                              appTheme: appTheme,
-                                              activeEditorState: editorState,
-                                              isUnfoldedFirst: false,
-                                              rootPath: widget.rootDir,
-                                              enableCreateFileOption: true,
-                                              enableDeleteFileOption: true,
-                                              enableDeleteFolderOption: true,
-                                              enableCreateFolderOption: true,
-                                              enableRenameFileOption: true,
-                                              enableRenameFolderOption: true,
-                                              enableGitFeatures: true,
-                                              editingFieldStyle: EditingFieldStyle(
-                                                textFieldWidth: MediaQuery.of(
-                                                  context,
-                                                ).size.width,
-                                                textStyle: const TextStyle(
-                                                  color: Colors.grey,
-                                                ),
-                                                cursorColor: Colors.grey,
-                                                cursorHeight: 19,
-                                                verticalTextAlign: TextAlignVertical.top,
-                                                textfieldDecoration: const InputDecoration(
-                                                  isDense: true,
-                                                  contentPadding: EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 1.0),
-                                                  focusedBorder:
-                                                    OutlineInputBorder(
-                                                      borderRadius: BorderRadius.all(Radius.circular(2)),
-                                                      borderSide: BorderSide(color: Colors.grey),
-                                                    ),
-                                                  border: OutlineInputBorder(
-                                                    borderRadius:
-                                                      BorderRadius.all(
-                                                        Radius.circular(2),
-                                                      ),
-                                                    borderSide: BorderSide(
+                                                DirectoryTreeViewerCustom(
+                                                  appTheme: appTheme,
+                                                  activeEditorState: editorState,
+                                                  isUnfoldedFirst: false,
+                                                  rootPath: widget.rootDir,
+                                                  enableCreateFileOption: true,
+                                                  enableDeleteFileOption: true,
+                                                  enableDeleteFolderOption: true,
+                                                  enableCreateFolderOption: true,
+                                                  enableRenameFileOption: true,
+                                                  enableRenameFolderOption: true,
+                                                  enableGitFeatures: true,
+                                                  extraFileMenuItems: (file) => _extensionFileItems(file),
+                                                  editingFieldStyle: EditingFieldStyle(
+                                                    textFieldWidth: MediaQuery.of(
+                                                      context,
+                                                    ).size.width,
+                                                    textStyle: const TextStyle(
                                                       color: Colors.grey,
                                                     ),
+                                                    cursorColor: Colors.grey,
+                                                    cursorHeight: 19,
+                                                    verticalTextAlign: TextAlignVertical.top,
+                                                    textfieldDecoration: const InputDecoration(
+                                                      isDense: true,
+                                                      contentPadding: EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 1.0),
+                                                      focusedBorder:
+                                                        OutlineInputBorder(
+                                                          borderRadius: BorderRadius.all(Radius.circular(2)),
+                                                          borderSide: BorderSide(color: Colors.grey),
+                                                        ),
+                                                      border: OutlineInputBorder(
+                                                        borderRadius:
+                                                          BorderRadius.all(
+                                                            Radius.circular(2),
+                                                          ),
+                                                        borderSide: BorderSide(
+                                                          color: Colors.grey,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    folderIcon: const Icon(
+                                                      Icons.folder,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    fileIcon: const Icon(
+                                                      Icons.edit_document,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    doneIcon: const Icon(
+                                                      Icons.check,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    cancelIcon: const Icon(
+                                                      Icons.close,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
                                                   ),
-                                                ),
-                                                folderIcon: const Icon(
-                                                  Icons.folder,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                fileIcon: const Icon(
-                                                  Icons.edit_document,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                doneIcon: const Icon(
-                                                  Icons.check,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                cancelIcon: const Icon(
-                                                  Icons.close,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                              ),
-                                              fileIconBuilder: (fileName) {
-                                                return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
-                                              },
-                                              folderStyle: FolderStyle(
-                                                iconForCreateFolder: Icon(
-                                                  Icons.create_new_folder,
-                                                  color: appTheme.isDark
-                                                    ? Colors.grey
-                                                    : const Color(0xff2b2b2b),
-                                                ),
-                                                iconForCreateFile: FaIcon(
-                                                  FontAwesomeIcons.fileCirclePlus,
-                                                  size: 20,
-                                                  color: appTheme.isDark
-                                                    ? Colors.grey
-                                                    : const Color(0xff2b2b2b),
-                                                ),
-                                                rootFolderClosedIcon:
-                                                  const Icon(
-                                                    Icons.chevron_right_sharp,
-                                                    color: Colors.grey,
+                                                  fileIconBuilder: (fileName) {
+                                                    return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
+                                                  },
+                                                  folderStyle: FolderStyle(
+                                                    iconForCreateFolder: Icon(
+                                                      Icons.create_new_folder,
+                                                      color: appTheme.isDark
+                                                        ? Colors.grey
+                                                        : const Color(0xff2b2b2b),
+                                                    ),
+                                                    iconForCreateFile: FaIcon(
+                                                      FontAwesomeIcons.fileCirclePlus,
+                                                      size: 20,
+                                                      color: appTheme.isDark
+                                                        ? Colors.grey
+                                                        : const Color(0xff2b2b2b),
+                                                    ),
+                                                    rootFolderClosedIcon:
+                                                      const Icon(
+                                                        Icons.chevron_right_sharp,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    rootFolderOpenedIcon: const Icon(
+                                                      Icons.keyboard_arrow_down_sharp,
+                                                      color: Colors.grey,
+                                                    ),
+                                                    folderNameStyle: TextStyle(
+                                                      color: appTheme.selectScreenCardTextColor,
+                                                      fontSize: 15.5,
+                                                      fontWeight: appTheme.isDark
+                                                        ? FontWeight.w400
+                                                        : FontWeight.w500,
+                                                    ),
                                                   ),
-                                                rootFolderOpenedIcon: const Icon(
-                                                  Icons.keyboard_arrow_down_sharp,
-                                                  color: Colors.grey,
+                                                  fileStyle: FileStyle(
+                                                    iconForDeleteFile: Icon(
+                                                      Icons.delete,
+                                                      size: 25,
+                                                      color: Colors.red[300],
+                                                    ),
+                                                    fileNameStyle: TextStyle(
+                                                      color: appTheme.selectScreenCardTextColor,
+                                                      fontSize: 15.5,
+                                                      fontWeight: appTheme.isDark
+                                                        ? FontWeight.w400
+                                                        : FontWeight.w400,
+                                                      height: 2,
+                                                    ),
+                                                  ),
+                                                  onFileTap: (f) async {
+                                                    final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                                    await _openFileInTabs(
+                                                      actionContext: context,
+                                                      currentState: currentState,
+                                                      file: f,
+                                                    );
+                                                  },
                                                 ),
-                                                folderNameStyle: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 15.5,
-                                                  fontWeight: appTheme.isDark
-                                                    ? FontWeight.w400
-                                                    : FontWeight.w500,
-                                                ),
-                                              ),
-                                              fileStyle: FileStyle(
-                                                iconForDeleteFile: Icon(
-                                                  Icons.delete,
-                                                  size: 25,
-                                                  color: Colors.red[300],
-                                                ),
-                                                fileNameStyle: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 15.5,
-                                                  fontWeight: appTheme.isDark
-                                                    ? FontWeight.w400
-                                                    : FontWeight.w400,
-                                                  height: 2,
-                                                ),
-                                              ),
-                                              onFileTap: (f) async {
-                                                final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                                await _openFileInTabs(
-                                                  actionContext: context,
-                                                  currentState: currentState,
-                                                  file: f,
-                                                );
-                                              },
+                                              ],
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                    FindWordWidget(
-                                      appTheme: appTheme,
-                                      findWordController: findWordController,
-                                      editorState: editorState,
-                                      replaceWordController: replaceWordController,
-                                      tabController: tabController,
-                                      workspacePath: widget.rootDir,
-                                      onFileOpen: (file, lineNumber, searchQuery) async {
-                                        final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                        await _openFileInTabs(
-                                          actionContext: context,
-                                          currentState: currentState,
-                                          file: file,
-                                          lineNumber: lineNumber,
-                                          searchQuery: searchQuery,
-                                        );
-                                      },
-                                    ),
-                                    BlocBuilder<DiagnosticsTickBloc, int>(
-                                      builder: (context, _) {
-                                        return _buildDiagnosticsPane(
-                                          appTheme,
-                                          editorState,
-                                        );
-                                      },
-                                    ),
-                                    SourceControl(
-                                      appTheme: appTheme,
-                                      workSpace: widget.rootDir,
-                                      isRepoThere: isRepoThere,
-                                      activeEditorsBloc:
-                                        BlocProvider.of<ActiveEditorBloc>(
-                                          context,
-                                          listen: false,
+                                        FindWordWidget(
+                                          appTheme: appTheme,
+                                          findWordController: findWordController,
+                                          editorState: editorState,
+                                          replaceWordController: replaceWordController,
+                                          tabController: tabController,
+                                          workspacePath: widget.rootDir,
+                                          onFileOpen: (file, lineNumber, searchQuery) async {
+                                            final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                            await _openFileInTabs(
+                                              actionContext: context,
+                                              currentState: currentState,
+                                              file: file,
+                                              lineNumber: lineNumber,
+                                              searchQuery: searchQuery,
+                                            );
+                                          },
                                         ),
-                                      onOpenDiffView:(fileName, workspacePath, bloc) async {
-                                        try {
-                                          final diffResult = await getGitDiff(fileName, workspacePath);
-                                          final file = File(path.join(workspacePath,fileName),
-                                          );
-                                          if (!await file.exists()) return;
-
-                                          final lang = languages.firstWhere(
-                                            (language) =>
-                                              language.extensions.contains(
-                                                path.extension(file.path).replaceFirst(".", ""),
-                                              ),
-                                            orElse: () => languages[0],
-                                          );
-
-                                          final tempFile = File(
-                                            "$tempDir/(Working Tree)${path.basename(fileName)}",
-                                          );
-                                          if (!(await tempFile.exists())) {
-                                            await tempFile.create(
-                                              recursive: true,
+                                        BlocBuilder<DiagnosticsTickBloc, int>(
+                                          builder: (context, _) {
+                                            return _buildDiagnosticsPane(
+                                              appTheme,
+                                              editorState,
                                             );
-                                          }
-                                          await tempFile.writeAsString(
-                                            diffResult.diffText,
-                                          );
-
-                                          final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                          final canonicalDiffPath = tempFile.absolute.path;
-                                          final existingIndex = currentState
-                                              .indexWhere((editor) => File(editor.file.path).absolute.path == canonicalDiffPath);
-
-                                          if (existingIndex >= 0) {
-                                            for (int i = 0; i < currentState.length; i++) {
-                                              currentState[i].isActive = i == existingIndex;
-                                            }
-
-                                            final existingEditor = currentState[existingIndex];
-                                            existingEditor.controller.readOnly = true;
-                                            existingEditor.controller.setGitDiffDecorations(
-                                              addedRanges:diffResult.addedRanges,
-                                              removedRanges: diffResult.removedRanges,
-                                              addedColor: const Color.fromARGB(255, 0, 255, 8),
-                                              removedColor: const Color.fromARGB(255, 255, 0, 0),
-                                              modifiedColor: const Color(0xFF2196F3),
-                                            );
-                                            existingEditor.controller.text = diffResult.diffText;
-
-                                            if (context.mounted) {
-                                              bloc.add(ActiveEditorEvent(currentState));
-                                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                                if (
-                                                  tabController != null &&
-                                                  existingIndex >= 0 &&
-                                                  existingIndex < tabController!.length
-                                                ) {
-                                                  tabController!.animateTo(existingIndex);
-                                                }
-                                                existingEditor.controller.notifyListeners();
-                                              });
-                                            }
-                                            return;
-                                          }
-
-                                          final newController = CodeForgeController();
-                                          newController.readOnly = true;
-
-                                          newController.setGitDiffDecorations(
-                                            addedRanges: diffResult.addedRanges,
-                                            removedRanges: diffResult.removedRanges,
-                                            addedColor: const Color.fromARGB(255, 0, 255, 8),
-                                            removedColor:const Color.fromARGB( 255, 255, 0, 0),
-                                            modifiedColor: const Color(0xFF2196F3),
-                                          );
-
-                                          final newEditor = ActiveEditor(
-                                            controller: newController,
-                                            undoRedoController: UndoRedoController(),
-                                            file: tempFile,
-                                            isActive: true,
-                                            languageDetails: lang,
-                                            findController: FindController(newController),
-                                            customTitle: '${path.basename(fileName)}(Working Tree)',
-                                            hscroll: ScrollController(),
-                                            vscroll: ScrollController(),
-                                          );
-
-                                          for (final editor in currentState) {
-                                            editor.isActive = false;
-                                          }
-                                          currentState.add(newEditor);
-
-                                          if (context.mounted) {
-                                            mruOrder.insert(0, currentState.length - 1);
-                                            bloc.add(ActiveEditorEvent(currentState),
-                                            );
-                                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                                              newEditor.controller.notifyListeners();
-                                              final newIndex = currentState.length - 1;
-                                              if (tabController != null && newIndex >= 0) {
-                                                tabController!.animateTo(newIndex);
-                                              }
-                                            });
-                                          }
-                                        } catch (e) {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(
+                                          },
+                                        ),
+                                        SourceControl(
+                                          appTheme: appTheme,
+                                          workSpace: widget.rootDir,
+                                          isRepoThere: isRepoThere,
+                                          activeEditorsBloc:
+                                            BlocProvider.of<ActiveEditorBloc>(
                                               context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'Failed to open diff view: $e',
-                                                ),
-                                                backgroundColor: Colors.red,
-                                              ),
-                                            );
-                                          }
-                                        }
-                                      },
+                                              listen: false,
+                                            ),
+                                          onOpenDiffView:(fileName, workspacePath, bloc) async {
+                                            try {
+                                              final diffResult = await getGitDiff(fileName, workspacePath);
+                                              final file = File(path.join(workspacePath,fileName),
+                                              );
+                                              if (!await file.exists()) return;
+                            
+                                              final lang = languages.firstWhere(
+                                                (language) =>
+                                                  language.extensions.contains(
+                                                    path.extension(file.path).replaceFirst(".", ""),
+                                                  ),
+                                                orElse: () => languages[0],
+                                              );
+                            
+                                              final tempFile = File(
+                                                "$tempDir/(Working Tree)${path.basename(fileName)}",
+                                              );
+                                              if (!(await tempFile.exists())) {
+                                                await tempFile.create(
+                                                  recursive: true,
+                                                );
+                                              }
+                                              await tempFile.writeAsString(
+                                                diffResult.diffText,
+                                              );
+                            
+                                              final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                              final canonicalDiffPath = tempFile.absolute.path;
+                                              final existingIndex = currentState
+                                                  .indexWhere((editor) => File(editor.file.path).absolute.path == canonicalDiffPath);
+                            
+                                              if (existingIndex >= 0) {
+                                                for (int i = 0; i < currentState.length; i++) {
+                                                  currentState[i].isActive = i == existingIndex;
+                                                }
+                            
+                                                final existingEditor = currentState[existingIndex];
+                                                existingEditor.controller.readOnly = true;
+                                                existingEditor.controller.setGitDiffDecorations(
+                                                  addedRanges:diffResult.addedRanges,
+                                                  removedRanges: diffResult.removedRanges,
+                                                  addedColor: const Color.fromARGB(255, 0, 255, 8),
+                                                  removedColor: const Color.fromARGB(255, 255, 0, 0),
+                                                  modifiedColor: const Color(0xFF2196F3),
+                                                );
+                                                existingEditor.controller.text = diffResult.diffText;
+                            
+                                                if (context.mounted) {
+                                                  bloc.add(ActiveEditorEvent(currentState));
+                                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                    if (
+                                                      tabController != null &&
+                                                      existingIndex >= 0 &&
+                                                      existingIndex < tabController!.length
+                                                    ) {
+                                                      tabController!.animateTo(existingIndex);
+                                                    }
+                                                    existingEditor.controller.notifyListeners();
+                                                  });
+                                                }
+                                                return;
+                                              }
+                            
+                                              final newController = CodeForgeController();
+                                              newController.readOnly = true;
+                            
+                                              newController.setGitDiffDecorations(
+                                                addedRanges: diffResult.addedRanges,
+                                                removedRanges: diffResult.removedRanges,
+                                                addedColor: const Color.fromARGB(255, 0, 255, 8),
+                                                removedColor:const Color.fromARGB( 255, 255, 0, 0),
+                                                modifiedColor: const Color(0xFF2196F3),
+                                              );
+                            
+                                              final newEditor = ActiveEditor(
+                                                controller: newController,
+                                                undoRedoController: UndoRedoController(),
+                                                file: tempFile,
+                                                isActive: true,
+                                                languageDetails: lang,
+                                                findController: FindController(newController),
+                                                customTitle: '${path.basename(fileName)}(Working Tree)',
+                                                hscroll: ScrollController(),
+                                                vscroll: ScrollController(),
+                                              );
+                            
+                                              for (final editor in currentState) {
+                                                editor.isActive = false;
+                                              }
+                                              currentState.add(newEditor);
+                            
+                                              if (context.mounted) {
+                                                mruOrder.insert(0, currentState.length - 1);
+                                                bloc.add(ActiveEditorEvent(currentState),
+                                                );
+                                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                  newEditor.controller.notifyListeners();
+                                                  final newIndex = currentState.length - 1;
+                                                  if (tabController != null && newIndex >= 0) {
+                                                    tabController!.animateTo(newIndex);
+                                                  }
+                                                });
+                                              }
+                                            } catch (e) {
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'Failed to open diff view: $e',
+                                                    ),
+                                                    backgroundColor: Colors.red,
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          },
+                                        ),
+                                        APITesting(
+                                          params: params,
+                                          headers: headers,
+                                          apiUrlController: apiUrlController,
+                                          appTheme: appTheme,
+                                          paramTabController: paramTabController,
+                                          apiTabController: apiTabController,
+                                        ),
+                                        AIChat(
+                                          filePath:
+                                            editorState.activeEditors.isNotEmpty
+                                            ? editorState
+                                                .activeEditors[(tabController != null
+                                                  ? tabController!.index
+                                                  : editorState.activeEditors.indexWhere((item) => item.isActive == true))]
+                                                .file.path
+                                            : '',
+                                          workspacePath: widget.rootDir,
+                                        ),
+                                        
+                                        for (final (i, panel) in panels.indexed)
+                                          LazyPanel(
+                                            key: ValueKey('panel:${panel.id}'),
+                                            active: state.stackIndex == _builtInPanelCount + i,
+                                            child: ExtensionWebView(
+                                              viewType: panel.id,
+                                              instanceId: '',
+                                              htmlPath: panel.htmlPath,
+                                              appTheme: appTheme,
+                                              extManager: extManager,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                    APITesting(
-                                      params: params,
-                                      headers: headers,
-                                      apiUrlController: apiUrlController,
-                                      appTheme: appTheme,
-                                      paramTabController: paramTabController,
-                                      apiTabController: apiTabController,
-                                    ),
-                                    AIChat(
-                                      filePath:
-                                        editorState.activeEditors.isNotEmpty
-                                        ? editorState
-                                            .activeEditors[(tabController != null
-                                              ? tabController!.index
-                                              : editorState.activeEditors.indexWhere((item) => item.isActive == true))]
-                                            .file.path
-                                        : '',
-                                      workspacePath: widget.rootDir,
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            );
+                          }
                         );
                       },
                     ),
@@ -2522,6 +2602,11 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                         }
 
                                         try {
+                                          if (currentState[index].kind == EditorKind.webview) {
+                                            context.read<ExtensionCubit>().state.extManager.closeWebview(
+                                              currentState[index].webviewKey
+                                            );
+                                          }
                                           await currentState[index].dispose();
                                         } catch (e) {
                                           debugPrint('Error disposing editor: $e');
@@ -2780,7 +2865,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                     orElse: () => languages.first,
                                                   );
 
-                                                  if (lang.command == null) {
+                                                  if (lang.command == null || activeEditorForRun.kind == .webview) {
                                                     return const SizedBox.shrink();
                                                   }
 
@@ -2795,18 +2880,18 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                                   child: Container(
                                                     decoration: BoxDecoration(
                                                       border: runtimeState.isTermux
-                                                          ? BoxBorder.all(
-                                                              color: appTheme.selectScreenCardTextColor,
-                                                            )
-                                                          : null,
+                                                        ? BoxBorder.all(
+                                                            color: appTheme.selectScreenCardTextColor,
+                                                          )
+                                                        : null,
                                                     ),
                                                     child: runtimeState.isTermux
-                                                        ? SvgPicture.asset(
-                                                            'assets/icons/Termux.svg',
-                                                            height: 11,
-                                                            width: 11,
-                                                          )
-                                                        : const Icon(Icons.cloud, size: 12.5),
+                                                      ? SvgPicture.asset(
+                                                          'assets/icons/Termux.svg',
+                                                          height: 11,
+                                                          width: 11,
+                                                        )
+                                                      : const Icon(Icons.cloud, size: 12.5),
                                                   ),
                                                 ),
                                               ],
@@ -3126,11 +3211,25 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                   ? TabBarView(
                       controller: tabController,
                       children: editorState.activeEditors.map((editor) {
+                        if (editor.kind == EditorKind.webview) {
+                          final ext = context.read<ExtensionCubit>().state.extManager;
+                          return ExtensionWebView(
+                            key: ObjectKey(editor),
+                            viewType: editor.viewType!,
+                            instanceId: editor.file.path,
+                            htmlPath: ext.viewerHtmlPath(editor.viewType!),
+                            appTheme: appTheme,
+                            extManager: ext,
+                          );
+                        }
                         if (isPreviewFilePath(editor.file.path)) {
-                          return _buildPreviewPane(editor, appTheme);
+                          return KeyedSubtree(
+                            key: ObjectKey(editor),
+                            child: _buildPreviewPane(editor, appTheme),
+                          );
                         }
                         return EditorArea(
-                          key: ValueKey(editor.file.path),
+                          key: ObjectKey(editor),
                           editor: editor,
                           appTheme: appTheme,
                           workspacePath: widget.rootDir,

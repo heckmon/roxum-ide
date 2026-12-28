@@ -2136,15 +2136,77 @@ class NativeChannel {
   }
 }
 
+enum EditorKind {
+  text,
+  webview
+}
+
+class TabDescriptor {
+  final EditorKind kind;
+  final String filePath;
+  final String? viewType;
+  final String? title;
+  final String? iconPath;
+  final String languageName;
+  final bool isActive;
+  final String? unsavedText;
+  final double hscroll;
+  final double vscroll;
+
+  const TabDescriptor({
+    required this.kind,
+    required this.filePath,
+    this.viewType,
+    this.title,
+    this.iconPath,
+    required this.languageName,
+    required this.isActive,
+    this.unsavedText,
+    this.hscroll = 0,
+    this.vscroll = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    'filePath': filePath,
+    'viewType': viewType,
+    'title': title,
+    'iconPath': iconPath,
+    'languageName': languageName,
+    'isActive': isActive,
+    'unsavedText': unsavedText,
+    'hscroll': hscroll,
+    'vscroll': vscroll,
+  };
+
+  factory TabDescriptor.fromJson(Map<String, dynamic> j) => TabDescriptor(
+    kind: EditorKind.values.byName(j['kind'] as String),
+    filePath: j['filePath'] as String,
+    viewType: j['viewType'] as String?,
+    title: j['title'] as String?,
+    iconPath: j['iconPath'] as String?,
+    languageName: j['languageName'] as String? ?? '',
+    isActive: j['isActive'] as bool? ?? false,
+    unsavedText: j['unsavedText'] as String?,
+    hscroll: (j['hscroll'] as num?)?.toDouble() ?? 0,
+    vscroll: (j['vscroll'] as num?)?.toDouble() ?? 0,
+  );
+}
+
 class ActiveEditor {
   final File file;
   final CodeForgeController controller;
   final LanguageSpec languageDetails;
   final UndoRedoController undoRedoController;
   final ScrollController hscroll, vscroll;
+  final EditorKind kind;
+  final String? viewType;
+  final String? iconPath;
   bool isActive;
   FindController? findController;
   String? customTitle;
+
+  String get webviewKey => '${viewType ?? ''}::${file.path}';
 
   ActiveEditor({
     required this.file,
@@ -2156,7 +2218,32 @@ class ActiveEditor {
     required this.isActive,
     this.findController,
     this.customTitle,
+    this.kind = .text,
+    this.viewType,
+    this.iconPath,
   });
+
+  factory ActiveEditor.webview({
+    required String viewType,
+    required File file,
+    String? customTitle,
+    String? iconPath,
+    bool isActive = true,
+  }) {
+    return ActiveEditor(
+      kind: EditorKind.webview,
+      viewType: viewType,
+      iconPath: iconPath,
+      file: file,
+      controller: CodeForgeController()..readOnly = true,
+      undoRedoController: UndoRedoController(),
+      languageDetails: languages[0],
+      isActive: isActive,
+      customTitle: customTitle,
+      hscroll: ScrollController(),
+      vscroll: ScrollController(),
+    );
+  }
 
   Map<String, dynamic> toJsonMap() {
     final json = {
