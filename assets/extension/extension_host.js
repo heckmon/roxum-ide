@@ -1,20 +1,32 @@
-import * as std from "qjs:std";
-import * as os from "qjs:os";
 import * as roxum from "./roxum_api.js";
 import { EventManager, ExtensionContext } from "./event.js";
 
+const EXTENSIONS_DIR = "/storage/emulated/0/Android/data/com.roxum/files/extensions";
+
 const eventManager = new EventManager();
-const receivedResponses = new Map();
 const extensions = new Map();
 const registeredCommands = new Map();
+const pendingRequests = new Map();
 
-const EXTENSIONS_DIR = "/storage/emulated/0/Android/data/com.roxum/files/extensions";
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const stdinReader = tjs.stdin.getReader();
+const stdoutWriter = tjs.stdout.getWriter();
+const stderrWriter = tjs.stderr.getWriter();
+
+let stdoutQueue = Promise.resolve();
+let stderrQueue = Promise.resolve();
+let stdinBuffer = "";
+let stdinDone = false;
 
 let initialized = false;
 let shuttingDown = false;
-let nextRequestId = 0;
 let shutdownRequested = false;
 let shutdownStarted = false;
+let nextRequestId = 0;
+
+let currentCaller = null;
 
 globalThis.__roxumEvents = eventManager;
 globalThis.roxum = roxum;
@@ -27,52 +39,131 @@ eventManager.on("workspace.foldersChanged", (snap) => {
   roxum.__setWorkspaceFolders(snap.folders);
 });
 
+Object.defineProperty(globalThis, "caller", {
+  get: () => currentCaller,
+  configurable: true,
+});
+
 function join(...parts) {
   return parts.join("/").replace(/\/+/g, "/");
 }
 
-function resolve(path) {
-  if (path.startsWith("/")) {
-    return path;
+async function readText(path) {
+  const errors = [];
+
+  if (typeof tjs.readTextFile === "function") {
+    try {
+      return await tjs.readTextFile(path);
+    } catch (e) {
+      errors.push("readTextFile: " + String(e));
+    }
   }
 
-  return join(os.getcwd(), path);
+  if (typeof tjs.readFile === "function") {
+    try {
+      const bytes = await tjs.readFile(path);
+      return decoder.decode(bytes);
+    } catch (e) {
+      errors.push("readFile: " + String(e));
+    }
+  }
+
+  throw new Error(errors.join(" | ") || "no file read API available");
+}
+
+function withCaller(caller, fn) {
+  const previous = currentCaller;
+  currentCaller = caller;
+  try {
+    return fn();
+  } finally {
+    currentCaller = previous;
+  }
 }
 
 function writeMessage(message) {
-  std.out.puts(JSON.stringify(message) + "\n");
-  std.out.flush();
+  const line = encoder.encode(JSON.stringify(message) + "\n");
+  stdoutQueue = stdoutQueue.then(() => stdoutWriter.write(line));
+  return stdoutQueue;
 }
 
-function readMessage() {
-  while (true) {
-    const line = std.in.getline();
+function writeLog(text) {
+  const line = encoder.encode(text + "\n");
+  stderrQueue = stderrQueue.then(() => stderrWriter.write(line));
+  return stderrQueue;
+}
 
-    if (line === null) {
-      return null;
+async function readLine() {
+  while (true) {
+    const nl = stdinBuffer.indexOf("\n");
+    if (nl !== -1) {
+      const line = stdinBuffer.slice(0, nl);
+      stdinBuffer = stdinBuffer.slice(nl + 1);
+      if (line.trim()) return line;
+      continue;
     }
 
-    if (!line.trim()) {
+    if (stdinDone) return null;
+
+    const { value, done } = await stdinReader.read();
+    if (done) {
+      stdinDone = true;
+      continue;
+    }
+
+    stdinBuffer += typeof value === "string"
+      ? value
+      : decoder.decode(value, { stream: true });
+  }
+}
+
+async function readLoop() {
+  while (!shuttingDown && !shutdownRequested) {
+    const line = await readLine();
+
+    if (line === null) {
+      logger.log("Flutter disconnected");
+      break;
+    }
+
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch (error) {
+      logger.error("Invalid JSON received:", String(error));
       continue;
     }
 
     try {
-      return JSON.parse(line);
+      dispatchMessage(message);
     } catch (error) {
-      logger.error("Invalid JSON received:", String(error));
+      logger.error("Dispatch failed:", String(error));
     }
   }
+
+  logger.log("Message loop stopped");
 }
 
 function dispatchMessage(message) {
   switch (message.type) {
     case "response": {
-      receivedResponses.set(String(message.id), message);
+      const key = String(message.id);
+      const pending = pendingRequests.get(key);
+      if (!pending) break;
+      pendingRequests.delete(key);
+
+      if (message.error) {
+        pending.reject(new Error(String(message.error)));
+      } else {
+        pending.resolve(message.result);
+      }
       break;
     }
 
     case "event": {
-      eventManager.emit(message.event, message.data);
+      Promise.resolve(eventManager.emit(message.event, message.data)).catch(
+        (error) => logger.error(`Listener failed for ${message.event}:`, String(error))
+      );
       break;
     }
 
@@ -87,12 +178,34 @@ function dispatchMessage(message) {
     }
 
     default:
-      logger.warn(
-        "Unknown message type:",
-        message.type
-      );
+      logger.warn("Unknown message type:", message.type);
   }
 }
+
+function rpcRequest(method, params = {}, caller = currentCaller) {
+  if (!initialized || shuttingDown) {
+    return Promise.reject(new Error("Roxum is not available"));
+  }
+
+  const id = String(++nextRequestId);
+
+  return new Promise((resolve, reject) => {
+    pendingRequests.set(id, { resolve, reject });
+
+    writeMessage({
+      type: "request",
+      id,
+      method,
+      params,
+      caller: caller ? { id: caller.id, path: caller.path } : null,
+    }).catch((error) => {
+      pendingRequests.delete(id);
+      reject(error);
+    });
+  });
+}
+
+globalThis.__roxumRpc = { request: rpcRequest };
 
 const commandManager = {
   register(command, callback) {
@@ -105,7 +218,6 @@ const commandManager = {
     }
 
     registeredCommands.set(command, callback);
-
     logger.log(`Registered command: ${command}`);
 
     return {
@@ -126,209 +238,79 @@ function handleCommand(message) {
   const command = message.command;
   const args = Array.isArray(message.args) ? message.args : [];
 
-  try {
-    const callback = registeredCommands.get(command);
+  const respond = (payload) =>
+    writeMessage({ type: "commandResponse", id, ...payload });
 
+  let callback;
+  try {
+    callback = registeredCommands.get(command);
     if (!callback) {
       throw new Error(`Unknown command: ${command}`);
     }
-
-    const result = callback(...args);
-
-    if (result && typeof result.then === "function") {
-      result.then(
-        (value) => {
-          writeMessage({
-            type: "commandResponse",
-            id,
-            result: value ?? null,
-          });
-        },
-        (error) => {
-          writeMessage({
-            type: "commandResponse",
-            id,
-            error: String(error),
-          });
-        }
-      );
-
-      return;
-    }
-
-    writeMessage({
-      type: "commandResponse",
-      id,
-      result: result ?? null,
-    });
   } catch (error) {
-    writeMessage({
-      type: "commandResponse",
-      id,
-      error: String(error),
-    });
-  }
-}
-
-
-function messageLoop() {
-  logger.log("Entering message loop");
-
-  while (!shuttingDown && !shutdownRequested) {
-    const message = readMessage();
-
-    if (message === null) {
-      logger.log("Flutter disconnected");
-      break;
-    }
-
-    dispatchMessage(message);
+    respond({ error: String(error) });
+    return;
   }
 
-  logger.log("Message loop stopped");
-}
-
-function waitForResponse(id) {
-  const key = String(id);
-
-  if (receivedResponses.has(key)) {
-    const response = receivedResponses.get(key);
-    receivedResponses.delete(key);
-
-    if (response.error) {
-      throw new Error(String(response.error));
-    }
-
-    return response.result;
-  }
-
-  while (!shuttingDown) {
-    const message = readMessage();
-
-    if (message === null) {
-      throw new Error("Roxum host disconnected");
-    }
-
-    if (message.type === "response") {
-      const responseId = String(message.id);
-
-      if (responseId === key) {
-        if (message.error) {
-          throw new Error(String(message.error));
-        }
-
-        return message.result;
-      }
-
-      receivedResponses.set(responseId, message);
-      continue;
-    }
-
-    dispatchMessage(message);
-  }
-
-  throw new Error("Roxum runtime is shutting down");
-}
-
-function rpcRequest(method, params = {}, caller) {
-  if (!initialized || shuttingDown) {
-    return Promise.reject(
-      new Error("Roxum is not available")
-    );
-  }
-
-  const id = String(++nextRequestId);
-
+  let result;
   try {
-    writeMessage({
-      type: "request",
-      id,
-      method,
-      params,
-      caller: { id: caller.id, path: caller.path },
-    });
-
-    const result = waitForResponse(id);
-
-    return Promise.resolve(result);
+    result = withCaller(currentCaller, () => callback(...args));
   } catch (error) {
-    return Promise.reject(error);
+    respond({ error: String(error) });
+    return;
   }
+
+  if (result && typeof result.then === "function") {
+    result.then(
+      (value) => respond({ result: value ?? null }),
+      (error) => respond({ error: String(error) })
+    );
+    return;
+  }
+
+  respond({ result: result ?? null });
 }
 
-function requestSync(method, params = {}, caller) {
-  if (!initialized || shuttingDown) {
-    throw new Error("Roxum is not available");
-  }
-  const id = String(++nextRequestId);
-  writeMessage({
-    type: "request",
-    id,
-    method,
-    params,
-    caller: { id: caller.id, path: caller.path },
-  });
-  return waitForResponse(id);
+function fmt(args) {
+  return args
+    .map((a) => (typeof a === "string" ? a : safeStringify(a)))
+    .join(" ");
 }
 
-globalThis.__roxumRpc = {
-  request: rpcRequest,
-  requestSync,
-};
+function safeStringify(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
 
 const logger = {
-  log(...args) {
-    std.err.puts("[Roxum] " + args.join(" ") + "\n");
-    std.err.flush();
-  },
-
-  error(...args) {
-    std.err.puts("[Roxum ERROR] " + args.join(" ") + "\n");
-    std.err.flush();
-  },
-
-  warn(...args) {
-    std.err.puts("[Roxum WARN] " + args.join(" ") + "\n");
-    std.err.flush();
-  },
-
-  info(...args) {
-    std.err.puts("[Roxum] " + args.join(" ") + "\n");
-    std.err.flush();
-  },
+  log: (...args) => void writeLog("[Roxum] " + fmt(args)),
+  info: (...args) => void writeLog("[Roxum] " + fmt(args)),
+  warn: (...args) => void writeLog("[Roxum WARN] " + fmt(args)),
+  error: (...args) => void writeLog("[Roxum ERROR] " + fmt(args)),
 };
 
 globalThis.console = logger;
 
-async function loadExtension(id, extensionPath, main) {
-  const absolutePath = resolve(join(extensionPath, main));
-  const module = await import(absolutePath);
-  await activateExtension(id, module, absolutePath);
-  writeMessage({ type: "load", path: absolutePath });
+async function importModule(absolutePath) {
+  try {
+    return await import(absolutePath);
+  } catch (firstError) {
+    try {
+      return await import("file://" + absolutePath);
+    } catch {
+      throw firstError;
+    }
+  }
 }
 
-async function unloadExtension(id) {
-  const instance = extensions.get(id);
-
-  if (!instance) {
-    return;
-  }
-
-  logger.log(`Unloading: ${id}`);
-
-  try {
-    await instance.module.deactivate?.();
-  } catch (error) {
-    logger.error(
-      `Deactivation failed: ${id}`,
-      String(error)
-    );
-  }
-
-  instance.context.dispose();
-  extensions.delete(id);
-
-  logger.log(`Unloaded: ${id}`);
+async function loadExtension(id, extensionPath, main) {
+  const absolutePath = join(extensionPath, main);
+  const module = await importModule(absolutePath);
+  await activateExtension(id, module, absolutePath);
+  writeMessage({ type: "load", path: absolutePath });
 }
 
 async function activateExtension(id, module, path) {
@@ -337,14 +319,13 @@ async function activateExtension(id, module, path) {
   }
 
   const context = new ExtensionContext(id);
-
   const instance = { id, module, context, state: "activating" };
   extensions.set(id, instance);
+
   const caller = { id, path };
-  globalThis.caller = caller;
 
   try {
-    await module.activate?.(context);
+    await withCallerAsync(caller, () => module.activate?.(context));
     instance.state = "active";
     logger.log(`Activated: ${id}`);
   } catch (error) {
@@ -355,11 +336,87 @@ async function activateExtension(id, module, path) {
   }
 }
 
-async function shutdown() {
-  if (shutdownStarted || shuttingDown) {
-    return;
+async function withCallerAsync(caller, fn) {
+  const previous = currentCaller;
+  currentCaller = caller;
+  try {
+    return await fn();
+  } finally {
+    currentCaller = previous;
+  }
+}
+
+async function unloadExtension(id) {
+  const instance = extensions.get(id);
+  if (!instance) return;
+
+  logger.log(`Unloading: ${id}`);
+
+  try {
+    await withCallerAsync({ id, path: "" }, () => instance.module.deactivate?.());
+  } catch (error) {
+    logger.error(`Deactivation failed: ${id}`, String(error));
   }
 
+  instance.context.dispose();
+  extensions.delete(id);
+  logger.log(`Unloaded: ${id}`);
+}
+
+async function listDirectory(dir) {
+  let iterable = tjs.readDir(dir);
+  if (iterable && typeof iterable.then === "function") {
+    iterable = await iterable;
+  }
+
+  const names = [];
+  for await (const entry of iterable) {
+    names.push(entry.name);
+  }
+  return names;
+}
+
+async function discoverExtensions() {
+  const found = [];
+
+  let names;
+  try {
+    names = await listDirectory(EXTENSIONS_DIR);
+  } catch (error) {
+    logger.error(`Cannot read ${EXTENSIONS_DIR}: ${String(error)}`);
+    return found;
+  }
+
+  for (const name of names) {
+    if (name === "." || name === "..") continue;
+
+    const extensionPath = join(EXTENSIONS_DIR, name);
+
+    let manifest;
+    try {
+      manifest = JSON.parse(await readText(join(extensionPath, "package.json")));
+    } catch (error) {
+      logger.error(`Cannot read ${name}/package.json: ${String(error)}`);
+      continue;
+    }
+
+    if (!manifest.name || !manifest.main) {
+      logger.log(`Skipping invalid extension: ${name}`);
+      continue;
+    }
+
+    found.push({
+      id: `${manifest.publisher ?? "unknown"}.${manifest.name}`,
+      path: extensionPath,
+      main: manifest.main,
+    });
+  }
+
+  return found;
+}
+
+async function shutdown() {
+  if (shutdownStarted) return;
   shutdownStarted = true;
 
   logger.log("Shutting down extension runtime...");
@@ -370,117 +427,57 @@ async function shutdown() {
 
   eventManager.dispose();
   registeredCommands.clear();
-  receivedResponses.clear();
+  pendingRequests.clear();
 
   shuttingDown = true;
-
   logger.log("Extension runtime stopped");
 }
 
-async function discoverExtensions() {
-  const found = [];
-
-  const [entries, err] = os.readdir(EXTENSIONS_DIR);
-  if (err !== 0) {
-    logger.error(`Cannot read ${EXTENSIONS_DIR}: errno ${err}`);
-    return found;
-  }
-
-  for (const entry of entries) {
-    if (entry === "." || entry === "..") continue;
-
-    const extensionPath = join(EXTENSIONS_DIR, entry);
-    const source = std.loadFile(join(extensionPath, "package.json"));
-
-    if (source === null) {
-      logger.log(`Skipping ${entry}: no package.json`);
-      continue;
-    }
-
-    try {
-      const manifest = JSON.parse(source);
-
-      if (!manifest.name || !manifest.main) {
-        logger.log(`Skipping invalid extension: ${entry}`);
-        continue;
-      }
-
-      found.push({
-        id: `${manifest.publisher ?? "unknown"}.${manifest.name}`,
-        path: extensionPath,
-        main: manifest.main,
-      });
-    } catch (error) {
-      logger.error(`Bad package.json in ${entry}: ${error}`);
-    }
-  }
-
-  return found;
-}
-
 async function start() {
-  logger.log("Starting QuickJS extension runtime...");
+  logger.log("Starting txiki extension runtime...");
 
-  const initialization = readMessage();
+  const firstLine = await readLine();
+  const initialization = firstLine ? JSON.parse(firstLine) : null;
 
   if (!initialization || initialization.type !== "initialize") {
     throw new Error("Invalid initialization message");
   }
 
   if (initialization.protocolVersion !== 1) {
-    throw new Error(
-      `Unsupported protocol version: ${initialization.protocolVersion}`
-    );
+    throw new Error(`Unsupported protocol version: ${initialization.protocolVersion}`);
   }
 
   roxum.__setEditors(initialization.editors ?? []);
   roxum.__setWorkspaceFolders(initialization.workspaceFolders ?? []);
   initialized = true;
 
-  writeMessage({
-    type: "initialized",
-    protocolVersion: 1,
-  });
+  const loop = readLoop();
 
+  await writeMessage({ type: "initialized", protocolVersion: 1 });
   logger.log("Connected to Flutter through stdio");
 
-  const installedExtensions = await discoverExtensions();
+  const installed = await discoverExtensions();
 
-  for (const extension of installedExtensions) {
+  for (const extension of installed) {
     try {
-      await loadExtension(
-        extension.id,
-        extension.path,
-        extension.main
-      );
+      await loadExtension(extension.id, extension.path, extension.main);
     } catch (error) {
-      logger.error(
-        `Could not load ${extension.id}:`,
-        String(error)
-      );
+      logger.error(`Could not load ${extension.id}:`, String(error));
     }
   }
 
-  writeMessage({
-    type: "ready",
-    activeExtensions: extensions.size,
-  });
+  await writeMessage({ type: "ready", activeExtensions: extensions.size });
+  logger.log(`Runtime ready. ${extensions.size} extension(s) active.`);
 
-  logger.log(
-    `Runtime ready. ${extensions.size} extension(s) active.`
-  );
-
-  messageLoop();
+  await loop;
   await shutdown();
 }
 
-start().catch((error) => {
+start().catch(async (error) => {
   logger.error("Fatal runtime error:", String(error));
-
-  writeMessage({
-    type: "fatal",
-    error: String(error),
-  });
-
-  std.exit(1);
+  try {
+    await writeMessage({ type: "fatal", error: String(error) });
+  } finally {
+    tjs.exit(1);
+  }
 });

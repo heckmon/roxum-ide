@@ -97,7 +97,7 @@ class _StartScreenState extends State<StartScreen> {
       {'src': '$sharedPath/libncursesw.so', 'dst': '$libDir/libncursesw.so.6'},
       {'src': '$sharedPath/libcrypto.so', 'dst': '$libDir/libcrypto.so.3'},
       {'src': '$sharedPath/libz.so', 'dst': '$libDir/libz.so.1'},
-      {'src': '$sharedPath/libqjs.so', 'dst': '$binDir/qjs'},
+      {'src': '$sharedPath/libtjs.so', 'dst': '$binDir/tjs'},
       {'src': '$sharedPath/libgit.so', 'dst': '$binDir/git'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-https'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-http'},
@@ -184,10 +184,10 @@ class _StartScreenState extends State<StartScreen> {
       }
     }
 
-    // final testJs = await rootBundle.load('assets/extension/test/extension.js');
-    // final testManifest = await rootBundle.load('assets/extension/test/package.json');
-    // (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());
-    // (await File('$extensionDir/test_ext/package.json').create(recursive: true)).writeAsBytesSync(testManifest.buffer.asUint8List());
+    final testJs = await rootBundle.load('assets/extension/test/test/extension.js');
+    final testManifest = await rootBundle.load('assets/extension/test/test/package.json');
+    (await File('$extensionDir/test_ext/extension.js').create(recursive: true)).writeAsBytesSync(testJs.buffer.asUint8List());
+    (await File('$extensionDir/test_ext/package.json').create(recursive: true)).writeAsBytesSync(testManifest.buffer.asUint8List());
 
     //--------------------------------------------
 

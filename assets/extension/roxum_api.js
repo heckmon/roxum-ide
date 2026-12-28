@@ -9,15 +9,15 @@ function request(method, params = {}) {
     throw new Error("Roxum runtime is not initialized");
   }
 
-  const caller = globalThis.caller;
-
-  return globalThis.__roxumRpc.request(method, params, caller);
+  return globalThis.__roxumRpc.request(method, params, globalThis.caller);
 }
 
 function subscribe(event, callback) {
   const disposable = globalThis.__roxumEvents.on(event, callback);
   let disposed = false;
-  request("events.subscribe", { event }).catch(() => {});
+  request("events.subscribe", { event }).catch((e) =>
+    console.log("subscribe failed:", event, String(e))
+  );
 
   return {
     dispose() {
@@ -37,10 +37,6 @@ function activeEditor() {
   return handleFor(state.editors.find((e) => e.isActive));
 }
 
-function requestSync(method, params = {}) {
-  return globalThis.__roxumRpc.requestSync(method, params, globalThis.caller);
-}
-
 export const window = {
   showLoadingMessage(message, progress) {
     return request("window.showLoadingMessage", {
@@ -58,13 +54,15 @@ export const window = {
 
   showWarningMessage(message, persisting) {
     return request("window.showWarningMessage", {
-      message: String(message, persisting),
+      message: String(message),
+      persisting: persisting ?? false,
     });
   },
 
   showErrorMessage(message, persisting) {
     return request("window.showErrorMessage", {
-      message: String(message, persisting),
+      message: String(message),
+      persisting: persisting ?? false,
     });
   },
 
@@ -72,19 +70,8 @@ export const window = {
     return request("window.openWebview", { viewType, filePath, title });
   },
 
-  openWebviewSync(viewType, filePath, title) {
-    return requestSync("window.openWebview", { viewType, filePath, title });
-  },
-
   postWebviewMessage(viewType, filePath, message) {
     return request("webview.post", {
-      key: `${viewType}::${filePath}`,
-      message: String(message),
-    });
-  },
-
-  postWebviewMessageSync(viewType, filePath, message) {
-    return requestSync("webview.post", {
       key: `${viewType}::${filePath}`,
       message: String(message),
     });
@@ -105,34 +92,24 @@ export const window = {
 
 export const lsp = {
   register(provider) {
-    if (!provider) {
-      throw new TypeError("No LSP provider found!");
-    }
-
+    if (!provider) throw new TypeError("No LSP provider found!");
     if (!provider.fileExtensions) {
-      throw new TypeError("No fileExtensions found!\nProvide an array of file extensions that invoke this LSP.");
+      throw new TypeError("No fileExtensions found! Provide an array of file extensions.");
     }
-    
-    if (!provider.command) {
-      throw new TypeError("Activation command is required!");
-    }
-    
-    if (!provider.install) {
-      throw new TypeError("No installation command found!");
-    }
-    
-    if (!provider.uninstall) {
-      throw new TypeError("Uninstallation command is required!");
-    }
-    
-    let id;
-    request("lsp.register", provider).then((r) => id = r.id);
+    if (!provider.command) throw new TypeError("Activation command is required!");
+    if (!provider.install) throw new TypeError("No installation command found!");
+    if (!provider.uninstall) throw new TypeError("Uninstallation command is required!");
+
+    const registered = request("lsp.register", provider);
+    registered.catch((e) => console.log("lsp.register failed:", String(e)));
+
     return {
-      id,
-      dispose() {
-        return request("lsp.unregister", {"id": id});
-      }
-    }
+      registered,
+      async dispose() {
+        const { id } = await registered;
+        return request("lsp.unregister", { id });
+      },
+    };
   },
 
   unregister(id) {
@@ -192,10 +169,6 @@ export const workspace = {
 
   readTextFile(path) {
     return request("workspace.readTextFile", { path });
-  },
-
-  readTextFileSync(path) {
-    return requestSync("workspace.readTextFile", { path });
   },
 
   onDidChangeWorkspaceFolders(callback) {
@@ -361,14 +334,14 @@ function handleFor(info) {
   return h;
 }
 
-class Position {
+export class Position {
   constructor(line, character) {
     this.line = line;
     this.character = character;
   }
 }
 
-class Range {
+export class Range {
   constructor(startLine, startChar, endLine, endChar) {
     if (startLine instanceof Position) {
       this.start = startLine;

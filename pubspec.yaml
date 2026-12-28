@@ -61,7 +61,9 @@ flutter:
     - assets/certificates/
     - assets/alpine/
     - assets/extension/
+
     - assets/extension/test/
+    - assets/extension/test/test/
 
   fonts:
     - family: firaCode

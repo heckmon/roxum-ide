@@ -72,17 +72,14 @@ class ExtensionManager {
     if(_process != null) {
       messengerKey.currentState?.showSnackBar(
         SnackBar(
-          content: Text("Failed to start extension server:\nQuick JS already running!")
+          content: Text("Failed to start extension server:\nTxiki JS already running!")
         )
       );
     }
 
     final process = await Process.start(
-      "$binDir/qjs",
-      [
-        '-m',
-        '$extServerDir/extension_host.js'
-      ]
+      "$binDir/tjs",
+      ['run', '$extServerDir/extension_host.js'],
     );
 
     _process = process;
@@ -94,7 +91,7 @@ class ExtensionManager {
     process.stderr.listen((data) => debugPrint(utf8.decode(data)));
     
     process.exitCode.then((exitCode) {
-      debugPrint('[Roxum] QuickJS exited: $exitCode');
+      debugPrint('[Roxum] TxikiJS exited: $exitCode');
 
       _isReady = false;
       _process = null;
@@ -623,6 +620,8 @@ class ExtensionManager {
           } on TimeoutException {
             messengerKey.currentState?.clearSnackBars();
             _showMessage("Installation failed: ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+          } catch(e) {
+            debugPrint("Failed to install LSP server: $e");
           } finally {
             session.dispose();
           }
@@ -688,6 +687,8 @@ class ExtensionManager {
           } on TimeoutException {
             messengerKey.currentState?.clearSnackBars();
             _showMessage("Failed to uninstall ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+          } catch(e) {
+            debugPrint("Failed to uninstall LSP server: $e");
           } finally {
             session.dispose();
           }
