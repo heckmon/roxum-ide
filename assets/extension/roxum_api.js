@@ -1,20 +1,17 @@
 const state = { editors: [], workspaceFolders: [] };
 const handles = new Map();
 
-export function __setEditors(editors) {
-  state.editors = editors ?? [];
-}
-
-export function __setWorkspaceFolders(folders) {
-  state.workspaceFolders = folders ?? [];
-}
+export function __setEditors(editors) { state.editors = editors ?? []; }
+export function __setWorkspaceFolders(folders) { state.workspaceFolders = folders ?? []; }
 
 function request(method, params = {}) {
   if (!globalThis.__roxumRpc) {
     throw new Error("Roxum runtime is not initialized");
   }
 
-  return globalThis.__roxumRpc.request(method, params);
+  const caller = globalThis.caller;
+
+  return globalThis.__roxumRpc.request(method, params, caller);
 }
 
 function subscribe(event, callback) {
@@ -41,24 +38,69 @@ function activeEditor() {
 }
 
 export const window = {
-  showInformationMessage(message) {
+  showLoadingMessage(message, progress) {
+    return request("window.showLoadingMessage", {
+      message: String(message),
+      progress: progress
+    });
+  },
+
+  showInformationMessage(message, persisting) {
     return request("window.showInformationMessage", {
       message: String(message),
+      persisting: persisting
     });
   },
 
-  showWarningMessage(message) {
+  showWarningMessage(message, persisting) {
     return request("window.showWarningMessage", {
-      message: String(message),
+      message: String(message, persisting),
     });
   },
 
-  showErrorMessage(message) {
+  showErrorMessage(message, persisting) {
     return request("window.showErrorMessage", {
-      message: String(message),
+      message: String(message, persisting),
     });
   },
 };
+
+export const lsp = {
+  register(provider) {
+    if (!provider) {
+      throw new TypeError("No LSP provider found!");
+    }
+
+    if (!provider.fileExtensions) {
+      throw new TypeError("No fileExtensions found!\nProvide an array of file extensions that invoke this LSP.");
+    }
+    
+    if (!provider.command) {
+      throw new TypeError("Activation command is required!");
+    }
+    
+    if (!provider.install) {
+      throw new TypeError("No installation command found!");
+    }
+    
+    if (!provider.uninstall) {
+      throw new TypeError("Uninstallation command is required!");
+    }
+    
+    let id;
+    request("lsp.register", provider).then((r) => id = r.id);
+    return {
+      id,
+      dispose() {
+        return request("lsp.unregister", {"id": id});
+      }
+    }
+  },
+
+  unregister(id) {
+    return request("lsp.unregister", {"id": id});
+  }
+}
 
 export const env = {
   getClipboardText() {
@@ -70,7 +112,11 @@ export const env = {
       text: String(text)
     });
   },
+}
 
+
+// TODO
+export const alpine = {
   setEnvironmentVariable(key, value) {
     return request("env.setVariable", {
       key: String(key),

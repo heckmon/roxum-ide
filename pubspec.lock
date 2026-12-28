@@ -489,10 +489,18 @@ packages:
     dependency: transitive
     description:
       name: hive_ce
-      sha256: b984d9ddc473b908de099d902d6b87cd34411a4e0142cb51fafed21a978e449b
+      sha256: d453c86c2b4712a486a1b7550d1adfd1f3886f37aa26e14066753bda79ad3aef
       url: "https://pub.dev"
     source: hosted
-    version: "2.25.1"
+    version: "2.26.7"
+  hive_ce_flutter:
+    dependency: "direct main"
+    description:
+      name: hive_ce_flutter
+      sha256: "31d1983106ed341439894acb9cc4f6cc66aecdb595dd3385b9aa2c69357268b9"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.6.4"
   hooks:
     dependency: transitive
     description:

@@ -1954,7 +1954,6 @@ void runCodeInServer(
   }
 }
 
-//TODO
 String lspLanguageIdForExtension({
   required String ext,
   required String fallbackLanguageName,

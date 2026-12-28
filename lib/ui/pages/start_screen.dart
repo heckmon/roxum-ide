@@ -96,8 +96,6 @@ class _StartScreenState extends State<StartScreen> {
       {'src': '$sharedPath/libncursesw.so', 'dst': '$libDir/libncursesw.so.6'},
       {'src': '$sharedPath/libcrypto.so', 'dst': '$libDir/libcrypto.so.3'},
       {'src': '$sharedPath/libz.so', 'dst': '$libDir/libz.so.1'},
-      {'src': '$sharedPath/libbash.so', 'dst': '$binDir/bash'},
-      {'src': '$sharedPath/libbash.so', 'dst': '$binDir/sh'},
       {'src': '$sharedPath/libqjs.so', 'dst': '$binDir/qjs'},
       {'src': '$sharedPath/libgit.so', 'dst': '$binDir/git'},
       {'src': '$sharedPath/libgit-remote-https.so', 'dst': '$gitCore/git-remote-https'},
@@ -111,8 +109,6 @@ class _StartScreenState extends State<StartScreen> {
     if(!await alpineFile.exists()) {
       await Alpine.install();
     }
-      // TODO - remove
-      // await Alpine.install();
 
     for (final link in symlinks) {
       final dst = link['dst'] as String;
@@ -159,20 +155,14 @@ class _StartScreenState extends State<StartScreen> {
     final extHost = File('$extServerDir/extension_host.js');
     final extApi = File('$extServerDir/roxum_api.js');
 
-    if (!await extEvent.exists()) {
-      final eventJs = await rootBundle.load('assets/extension/event.js');
-      await extEvent.writeAsBytes(eventJs.buffer.asUint8List());
-    }
+    final eventJs = await rootBundle.load('assets/extension/event.js');
+    await extEvent.writeAsBytes(eventJs.buffer.asUint8List());
 
-    if (!await extHost.exists()) {
-      final extHostJs = await rootBundle.load('assets/extension/extension_host.js');
-      await extHost.writeAsBytes(extHostJs.buffer.asUint8List());
-    }
+    final extHostJs = await rootBundle.load('assets/extension/extension_host.js');
+    await extHost.writeAsBytes(extHostJs.buffer.asUint8List());
 
-    if (!await extApi.exists()) {
-      final roxApiJs = await rootBundle.load('assets/extension/roxum_api.js');
-      await extApi.writeAsBytes(roxApiJs.buffer.asUint8List());
-    }
+    final roxApiJs = await rootBundle.load('assets/extension/roxum_api.js');
+    await extApi.writeAsBytes(roxApiJs.buffer.asUint8List());
 
     //----------------text-ext-----------------
     // TODO

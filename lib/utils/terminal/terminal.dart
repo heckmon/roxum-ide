@@ -789,7 +789,7 @@ class _SetupTerminalState extends State<SetupTerminal> {
       };
 
       final process = Pty.start(
-        '$_sharedPath/libbash.so',
+        'sh',
         workingDirectory: cwd,
         environment: enVars,
         rows: 24,

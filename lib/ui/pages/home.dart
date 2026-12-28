@@ -58,7 +58,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await NativeDownloader.ensureNotificationPermission();
       if(!mounted) return;
-      await context.read<ExtensionCubit>().state.extManager.start();
+      final extManager = context.read<ExtensionCubit>().state.extManager;
+      await extManager.start();
+      extManager.context = context;
     });
   }
 

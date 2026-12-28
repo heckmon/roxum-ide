@@ -230,7 +230,7 @@ function waitForResponse(id) {
   throw new Error("Roxum runtime is shutting down");
 }
 
-function rpcRequest(method, params = {}) {
+function rpcRequest(method, params = {}, caller) {
   if (!initialized || shuttingDown) {
     return Promise.reject(
       new Error("Roxum is not available")
@@ -245,6 +245,7 @@ function rpcRequest(method, params = {}) {
       id,
       method,
       params,
+      caller: { id: caller.id, path: caller.path },
     });
 
     const result = waitForResponse(id);
@@ -285,12 +286,9 @@ globalThis.console = logger;
 
 async function loadExtension(id, extensionPath, main) {
   const absolutePath = resolve(join(extensionPath, main));
-
-  logger.log(`Loading: ${absolutePath}`);
-
   const module = await import(absolutePath);
-
-  await activateExtension(id, module);
+  await activateExtension(id, module, absolutePath);
+  writeMessage({ type: "load", path: absolutePath });
 }
 
 async function unloadExtension(id) {
@@ -317,37 +315,26 @@ async function unloadExtension(id) {
   logger.log(`Unloaded: ${id}`);
 }
 
-async function activateExtension(id, module) {
+async function activateExtension(id, module, path) {
   if (extensions.has(id)) {
     throw new Error(`Extension already loaded: ${id}`);
   }
 
   const context = new ExtensionContext(id);
 
-  const instance = {
-    id,
-    module,
-    context,
-    state: "activating",
-  };
-
+  const instance = { id, module, context, state: "activating" };
   extensions.set(id, instance);
+  const caller = { id, path };
+  globalThis.caller = caller;
 
   try {
     await module.activate?.(context);
-
     instance.state = "active";
-
     logger.log(`Activated: ${id}`);
   } catch (error) {
-    logger.error(
-      `Activation failed: ${id}`,
-      String(error)
-    );
-
+    logger.error(`Activation failed: ${id}`, String(error));
     context.dispose();
     extensions.delete(id);
-
     throw error;
   }
 }

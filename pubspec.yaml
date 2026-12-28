@@ -26,6 +26,7 @@ dependencies:
   flutter_svg: ^2.6.0
   flutter_web_auth_2: ^6.1.0
   font_awesome_flutter: ^11.0.0
+  hive_ce_flutter: ^2.6.4
   html: ^0.15.8
   http: ^1.7.0
   intl: ^0.20.2

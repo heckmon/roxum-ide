@@ -225,7 +225,7 @@ final langpython = LanguageSpec(
   packages: ['python3'],
   binaries: ['python3'],
   command: 'python3 {file}',
-)..lspExecutable = 'ty' ..args = ['server'];
+);
 final langjavascript = LanguageSpec(
   name: 'Javascript',
   extensions: ['js', 'mjs', 'cjs'],
@@ -276,11 +276,10 @@ final langc = LanguageSpec(
   details:'A powerful, low-level language widely used in system programming.',
   language: builtinAllLanguages['c'],
   helloWorld:'#include <stdio.h> \n\nint main(){\n  printf("Hello, World!");\n  return 0;\n}',
-  packages: ['gcc'],
+  packages: ['gcc', 'musl-dev'],
   binaries: ['gcc'],
   command: 'gcc {file} -o {out} && {out}',
-)..lspExecutable = 'clangd' ..args = const [];
-
+);
 final langH = LanguageSpec(
   name: 'C/C++ header file',
   extensions: ['h', 'hpp'],
@@ -288,25 +287,25 @@ final langH = LanguageSpec(
   language: builtinAllLanguages['c'],
   helloWorld: "",
 );
-
 final langcpp = LanguageSpec(
   name: 'C++',
   extensions: ['cpp','c++','cc'],
   details:'A high-performance language used for system programming and games.',
   language: builtinAllLanguages['cpp'],
   helloWorld:'#include <iostream> \n\nint main(){\n  std::cout << "Hello, World!" << std::endl;\n  return 0; }',
-  packages: ['g++'],
+  packages: ['g++', 'musl-dev'],
   binaries: ['g++'],
   command: 'g++ {file} -o {out} && {out}',
 );
-
 final langdart = LanguageSpec(
   name: 'Dart',
   extensions: ['dart'],
   details:'Optimized for building fast, multi-platform apps, often with Flutter.',
   language: builtinAllLanguages['dart'],
   helloWorld: 'void main(){\n print("Hello, World!");\n}',
-  command: 'dart',
+  packages: ['dart'],
+  binaries: ['dart'],
+  command: 'dart run {file}',
   customCodeSnippet: [
     CustomCodeSnippet(
       label: 'if',
@@ -321,7 +320,6 @@ final langdart = LanguageSpec(
     ),
   ],
 );
-
 final langhtml = LanguageSpec(
   name: 'HTML',
   extensions: ['html','htm'],

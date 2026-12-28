@@ -4,31 +4,58 @@ import 'dart:io';
 
 import 'package:code_forge/code_forge/controller.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/utils/constants.dart';
 import 'package:roxum/utils/functions.dart';
 
+import '../bloc/ui_bloc/ui_bloc.dart';
+import 'alpine/alpine.dart';
+import 'languages.dart';
+
 class ExtensionManager {
+  static const registeryUrl = "https://github.com/heckmon/roxum-extensions";
+  static const registeryJson = "https://raw.githubusercontent.com/heckmon/roxum-extensions/refs/heads/main/extensions.json";
   final GlobalKey<ScaffoldMessengerState> messengerKey;
   final Map<String, int> extensionSubscriptions = {};
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
   bool applyingEdit = false;
-  String? _lastActiveId;
-  Set<String> _lastOpenIds = {};
-
-  final Completer<void> _ready = Completer<void>();
-  Future<void> _writeChain = Future.value();
   List<ActiveEditor>? activeEditors;
   String? currentProjectRoot;
 
+  final Completer<void> _ready = Completer<void>();
+  BuildContext? _context;
+  String? _lastActiveId;
+  Set<String> _lastOpenIds = {};
+  Future<void> _writeChain = Future.value();
   Process? _process;
   bool _isReady = false;
+
+  set context(BuildContext ctx) {
+    _context = ctx;
+  }
   
   new({
-    required this.messengerKey
+    required this.messengerKey,
   });
+
+  static Future<String?> fetchRegistry() async {
+    try {
+      final response = await http.get(Uri.parse(registeryJson));
+      if(response.statusCode != 200) {
+        debugPrint("Request failed with the status code ${response.statusCode}");
+        return null;
+      }
+      return response.body;
+    } catch (e) {
+      debugPrint("Failed to fetch extension registry: $e");
+      return null;
+    }
+  }
 
   Future<void> start() async {
     if(_process != null) {
@@ -211,6 +238,10 @@ class ExtensionManager {
         if (!_ready.isCompleted) _ready.complete();
         break;
 
+      case 'load':
+        debugPrint('[Roxum] loading ${message['path']}');
+        break;
+
       case 'fatal':
         debugPrint('[Roxum] fatal: ${message['error']}');
         if (!_ready.isCompleted) {
@@ -232,13 +263,14 @@ class ExtensionManager {
   ) async {
     final id = message['id'];
     final method = message['method']?.toString() ?? '';
+    final Map<String, dynamic>? caller = message['caller'];
     final rawParams = message['params'];
     final params = rawParams is Map
       ? Map<String, dynamic>.from(rawParams)
       : <String, dynamic>{};
 
     try {
-      final result = await _dispatch(method, params);
+      final result = await _dispatch(method, params, caller);
 
       await send({
         'type': 'response',
@@ -251,41 +283,85 @@ class ExtensionManager {
         'id': id,
         'error': error.toString(),
       });
+      debugPrint("[ROXUM EXTENSION ERROR]: $error");
     }
   }
 
-  void _showMessage(String message, Color backgroundColor, Icon icon) {
+  void _showMessage(
+    String message,
+    Color backgroundColor,
+    Icon icon,
+    {bool isLoading = false, bool isPersisting = false, double? progress}
+  ) {
     final messenger = messengerKey.currentState;
     if (messenger == null) {
       debugPrint('[Roxum] No ScaffoldMessenger yet, dropped: $message');
       return;
     }
 
-    debugPrint('[Roxum] $message');
+    final appTheme = _context?.read<AppThemeCubit>().appTheme;
 
+    debugPrint('[Roxum] $message');
+    final bg = appTheme?.editorPageDrawerBg ?? Color.fromARGB(255, 49, 49, 49);
+    final fg = appTheme?.selectScreenCardTextColor ?? Colors.grey;
+
+    //TODO: Enhance it, add loading and persistance to extension API.
     messenger.showSnackBar(
       SnackBar(
-        content: Center(
-          child: Row(
-            spacing: 8,
+        persist: isPersisting,
+        backgroundColor: bg,
+        behavior: SnackBarBehavior.floating,
+        elevation: 4,
+        padding: const EdgeInsets.all(0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        content: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              icon,
-              Text(message, style: TextStyle(
-                fontWeight: .w600
-              ))
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    icon,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        message,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: fg,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                          letterSpacing: 0.1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isLoading)
+                LinearProgressIndicator(
+                  minHeight: 3,
+                  value: progress == null ? null : progress / 100,
+                  backgroundColor: Colors.white.withValues(alpha: 0.12),
+                  color: Colors.blue,
+                ),
             ],
           ),
-        ),
-        backgroundColor: backgroundColor,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: .circular(8)
         ),
       ),
     );
   }
 
-  Future<dynamic> _dispatch(String method, Map<String, dynamic> params) {
+  Future<dynamic> _dispatch(String method, Map<String, dynamic> params, Map<String, dynamic>? caller) async {
     final dot = method.indexOf('.');
     if (dot < 0) throw UnsupportedError('Malformed method: $method');
 
@@ -303,8 +379,147 @@ class ExtensionManager {
         return _dispatchWorkspace(name, params);
       case 'env':
         return _dispatchEnv(name, params);
+      case 'lsp':
+        return _dispatchLsp(name, params, caller);
       default:
         throw UnsupportedError('Unknown Roxum API: $method');
+    }
+  }
+
+  Future<dynamic> _dispatchLsp(String name, Map<String, dynamic> p, Map<String, dynamic>? caller) async{
+    if(caller == null || caller['id'] == null || caller['path'] == null) {
+      debugPrint("[LSP] Caller is null");
+      return;
+    }
+
+    final lspRegisteryBox = Hive.box('extensionRegistery');
+
+    switch (name) {
+      case 'register':
+        final fileExtensions = (p['fileExtensions'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+        final args = (p['args']    as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+        final String? command = p['command'];
+        final String? install = p['install'];
+        final String? uninstall = p['uninstall'];
+        final Map<String, String>? env = p['env'];
+        if(command == null || install == null || uninstall == null ) return;
+
+        final langs = languages.where(
+          (lang) => lang.extensions.any((ext) => fileExtensions.contains(ext))
+        ).toList();
+
+        if(langs.isEmpty || fileExtensions.isEmpty) return;
+
+        if(lspRegisteryBox.containsKey(caller['id'])) {
+          final extConfig = Map<String, dynamic>.from(lspRegisteryBox.get(caller['id']));
+          final cmd = extConfig['command'];
+          if(cmd == null) return;
+          final savedArgs = (extConfig['args'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+          for (final lang in langs) {
+            lang.lspExecutable = cmd;
+            lang.args = savedArgs;
+          }
+          return;
+        }
+
+        unawaited((() async{
+          final session = await AlpineLspSession.spawn(
+            argv: ['sh', '-c', install],
+            cwd: '/mnt/roxum/root/home',
+              env: {
+              'HOME': '/mnt/roxum/root/home',
+              'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+                      ':/mnt/roxum/root/home/.local/bin'
+                      ':/mnt/roxum/root/home/.cargo/bin',
+              
+            }
+          );
+          _showMessage("Installing ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue), isLoading: true, isPersisting: true);
+
+          try {
+            final code = await session.exitCode.timeout(Duration(minutes: 10));
+            messengerKey.currentState?.clearSnackBars();
+            if (code != 0) {
+              _showMessage("Installation command returned an exitcode: $code", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+            } else {
+              _showMessage("Successfully Installed ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue));
+            }
+          } on TimeoutException {
+            messengerKey.currentState?.clearSnackBars();
+            _showMessage("Installation failed: ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+          } finally {
+            session.dispose();
+          }
+
+          await lspRegisteryBox.put(caller['id'], {
+            "path": caller['path'],
+            "command": command,
+            "args": args,
+            "install": install,
+            "uninstall": uninstall,
+            "env": env
+          });
+
+          for (final lang in langs) {
+            lang.lspExecutable = command;
+            lang.args = args;
+          }
+        })());
+
+        return {'id': caller['id']};
+
+      case 'unregister':
+        // TODO: RUN SAME ON UNINSTALL
+        final raw = lspRegisteryBox.get(caller['id']);
+        if (raw == null) return;
+        final cfg = Map<String, dynamic>.from(raw);
+        final command = cfg['command'] as String?;
+        final uninstall = cfg['uninstall'] as String?;
+        
+        for (final lang in languages) {
+          if (lang.lspExecutable == command) {
+            lang.lspExecutable = null;
+            lang.args = const [];
+          }
+        }
+
+        if(uninstall == null) return;
+
+        unawaited((() async {
+          lspRegisteryBox.delete(caller['id']);
+          final session = await AlpineLspSession.spawn(
+            argv: ['sh', '-c', uninstall],
+            cwd: '/mnt/roxum/root/home',
+            env: {
+              'HOME': '/mnt/roxum/root/home',
+              'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+                      ':/mnt/roxum/root/home/.local/bin'
+                      ':/mnt/roxum/root/home/.cargo/bin',
+              
+            }
+          );
+          messengerKey.currentState?.clearSnackBars();
+          _showMessage("Uninstalling ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue), isLoading: true, isPersisting: true);
+
+          try {
+            final code = await session.exitCode.timeout(Duration(minutes: 10));
+            messengerKey.currentState?.clearSnackBars();
+            if (code != 0) {
+              _showMessage("Failed to uninstall ${caller['id']}: $code", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+            } else {
+              _showMessage("Uninstalled ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue));
+            }
+          } on TimeoutException {
+            messengerKey.currentState?.clearSnackBars();
+            _showMessage("Failed to uninstall ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
+          } finally {
+            session.dispose();
+          }
+        })());
+        
+        return {'id': caller['id']};
+      default:
+        throw UnsupportedError('Unknown events method: $name');
     }
   }
 
@@ -408,7 +623,6 @@ class ExtensionManager {
           }
           return items;
     }
-
   }
 
   Future<dynamic> _dispatchWindow(String name, Map<String, dynamic> p) async {
@@ -417,7 +631,8 @@ class ExtensionManager {
         _showMessage(
           p['message']?.toString() ?? '',
           const Color(0xFF323232),
-          Icon(Icons.info_outline, color: Colors.blue)
+          Icon(Icons.info_outline, color: Colors.blue),
+          isPersisting: p['persisting'] ?? false
         );
         return null;
 
@@ -425,7 +640,8 @@ class ExtensionManager {
         _showMessage(
           p['message']?.toString() ?? '',
           Colors.amber.withAlpha(40),
-          Icon(Icons.warning_amber_outlined, color: Colors.amber)
+          Icon(Icons.warning_amber_outlined, color: Colors.amber),
+          isPersisting: p['persisting'] ?? false
         );
         return null;
 
@@ -433,10 +649,21 @@ class ExtensionManager {
         _showMessage(
           p['message']?.toString() ?? '',
           Colors.red.shade800.withAlpha(100),
-          Icon(Icons.error_outline, color: Colors.red)
+          Icon(Icons.error_outline, color: Colors.red),
+          isPersisting: p['persisting'] ?? false
         );
         return null;
 
+      case 'showLoadingMessage':
+        _showMessage(
+          p['message']?.toString() ?? '',
+          const Color(0xFF323232),
+          Icon(Icons.info_outline, color: Colors.blue),
+          isLoading: true,
+          isPersisting: true,
+          progress: p['progress']
+        );
+        return null;
       default:
         throw UnsupportedError('Unknown window method: $name');
     }
@@ -565,8 +792,9 @@ class ExtensionManager {
 }
 
 class Extension {
-  final int id;
+  final String id;
   final String name, description, author, category, repoUrl, website;
+  final bool isActive;
 
   new({
     required this.id,
@@ -575,6 +803,26 @@ class Extension {
     required this.author,
     required this.category,
     required this.repoUrl,
-    required this.website
+    required this.website,
+    this.isActive = false
   });
+
+  Future<String> install(String name) async {
+    //TODO: Installation, call hive open box also
+    final path = "$extensionDir/name";
+    final hiveBox = Hive.box('extensionBox');
+    await hiveBox.put(id, path);
+    return id;
+  }
+
+  Future<void> uninstall(String id) async {
+    //TODO: check the lspRegistery and run uninstall command
+  }
+}
+
+// TODO add more
+enum ExtenstionType {
+  editorTheme,
+  iconTheme,
+  languageServer,
 }

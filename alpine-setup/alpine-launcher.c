@@ -30,7 +30,7 @@ enum {
 };
 
 #define MAX_LSP 64
-static int lsp_stdin[MAX_LSP], lsp_stdout[MAX_LSP];
+static int lsp_stdin[MAX_LSP], lsp_stdout[MAX_LSP], sigchld_pipe[2];;
 static pid_t lsp_pid[MAX_LSP];
 static int master[MAX_SESS];
 static pid_t child[MAX_SESS];
@@ -75,6 +75,13 @@ static void close_session(unsigned sid, int notify) {
         };
         send_frame(T_CLOSE, sid, buf, 4);
     }
+}
+
+static void sigchld_handler(int sig) {
+    (void)sig;
+    unsigned char b = 1;
+    ssize_t _ = write(sigchld_pipe[1], &b, 1);
+    (void)_;
 }
 
 static void open_session(unsigned sid, uint16_t cols, uint16_t rows, const unsigned char *extra, uint16_t extra_len) {
@@ -150,7 +157,7 @@ static void open_session(unsigned sid, uint16_t cols, uint16_t rows, const unsig
                     if (c) {
                         memcpy(c, p, cmd_len);
                         c[cmd_len] = 0;
-                        cmd = c;   /* freed by exec, or leaked harmlessly on failure */
+                        cmd = c;
                     }
                 }
             }
@@ -179,6 +186,32 @@ static void pump_master(unsigned sid) {
     else close_session(sid, 1);
 }
 
+static void reap_children(void) {
+    for (int ch = 0; ch < MAX_LSP; ch++) {
+        if (lsp_pid[ch] <= 0) continue;
+
+        int status = 0;
+        pid_t pid = waitpid(lsp_pid[ch], &status, WNOHANG);
+        if (pid <= 0) continue;
+
+        int code = WIFEXITED(status) ? WEXITSTATUS(status)
+        : WIFSIGNALED(status) ? -WTERMSIG(status)
+        : -1;
+
+        if (lsp_stdin[ch] >= 0) { close(lsp_stdin[ch]); lsp_stdin[ch] = -1; }
+        lsp_pid[ch] = -1;
+
+        unsigned char payload[5] = {
+            (unsigned char)ch,
+            (unsigned char)(code >> 24),
+            (unsigned char)(code >> 16),
+            (unsigned char)(code >> 8),
+            (unsigned char)code,
+        };
+        send_frame(T_SPAWN_EXIT, 0, payload, 5);
+    }
+}
+
 static void pump_lsp(unsigned ch) {
     unsigned char buf[4096];
     ssize_t n = read(lsp_stdout[ch], buf, sizeof buf);
@@ -190,7 +223,6 @@ static void pump_lsp(unsigned ch) {
     } else if (n < 0 && errno == EINTR) {
         return;
     } else {
-        /* EOF: child closed its stdout */
         unsigned char eof[1] = { (unsigned char)ch };
         send_frame(T_STDIO_EOF, 0, eof, 1);
         epoll_ctl(ep, EPOLL_CTL_DEL, lsp_stdout[ch], NULL);
@@ -198,31 +230,8 @@ static void pump_lsp(unsigned ch) {
         lsp_stdout[ch] = -1;
         close(lsp_stdin[ch]);
         lsp_stdin[ch] = -1;
-    }
-}
 
-static void reap_children(void) {
-    for (int ch = 0; ch < MAX_LSP; ch++) {
-        if (lsp_pid[ch] <= 0) continue;
-
-        int status = 0;
-        pid_t pid = waitpid(lsp_pid[ch], &status, WNOHANG);
-        if (pid <= 0) continue;   // 0 = still running, -1 = error
-
-        int code = WIFEXITED(status) ? WEXITSTATUS(status)
-        : WIFSIGNALED(status) ? -WTERMSIG(status)
-        : -1;
-
-        if (lsp_stdin[ch] >= 0) { close(lsp_stdin[ch]); lsp_stdin[ch] = -1; }
-        lsp_pid[ch] = -1;
-        unsigned char payload[5] = {
-            (unsigned char)ch,
-            (unsigned char)(code >> 24),
-            (unsigned char)(code >> 16),
-            (unsigned char)(code >> 8),
-            (unsigned char)(code),
-        };
-        send_frame(T_SPAWN_EXIT, 0, payload, 5);
+        reap_children();
     }
 }
 
@@ -372,9 +381,11 @@ int main(void) {
 
     for (;;) {
         struct epoll_event evs[16];
-        int n = epoll_wait(ep, evs, 16, -1);
+        int n = epoll_wait(ep, evs, 16, 500);
         if (n < 0) continue;
+
         reap_children();
+
         for (int i = 0; i < n; i++) {
             uint32_t tag = evs[i].data.u32;
             if (tag == STDIN_TAG) read_stdin();

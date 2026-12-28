@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,7 +18,9 @@ import 'utils/terminal/terminal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SafWriteBack.instance.loadAll();
+  await SafWriteBack.instance.loadAll();
+  await Hive.initFlutter();
+  await Hive.openBox('extensionRegistery');
   await migrateSharedStorageRoots();
   final recent = await getRecent();
   final appTheme = await getAppTheme();
@@ -61,7 +64,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   static const MethodChannel _systemUiChannel = MethodChannel('roxum/system_ui');
-  final ExtensionManager extensionManager = ExtensionManager(messengerKey: messengerKey);
+  final extensionManager = ExtensionManager(messengerKey: messengerKey);
 
   @override
   void initState() {
