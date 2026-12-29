@@ -61,6 +61,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final extManager = context.read<ExtensionCubit>().state.extManager;
       await extManager.start();
       extManager.context = context;
+      extManager.loadExtensionEnv();
     });
   }
 

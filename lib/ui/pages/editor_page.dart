@@ -6,7 +6,6 @@ import 'package:code_forge/code_forge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/ui/widgets/ai_chat.dart';
@@ -76,11 +75,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   late final SSHPrivateKey? termuxInfo;
   late List<int> mruOrder;
   bool _allowImmediatePop = false, _didInitializeEditors = false;
-  bool _viteUseHttps = false, _isOpeningVitePreview = false, _hasViteProject = false;
   Map<String, String> params = {}, headers = {};
   TabController? tabController;
-  int _vitePort = 5173;
-  Process? _vitePreviewProcess;
   AnimationStatus _terminalSelectionStatus = .dismissed, _runtimeSelectionStatus = .dismissed;
 
   @override
@@ -118,235 +114,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       !(!widget.isProject && widget.isCloned),
       "Cloned directory should be a project.",
     );
-    _loadVitePreviewInfo();
-  }
-
-  Future<void> _loadVitePreviewInfo() async {
-    final viteTs = File(path.join(widget.rootDir, 'vite.config.ts'));
-    final viteJs = File(path.join(widget.rootDir, 'vite.config.js'));
-    final packageJson = File(path.join(widget.rootDir, 'package.json'));
-
-    final hasViteConfig = await viteTs.exists() || await viteJs.exists();
-    final hasPkg = await packageJson.exists();
-    final hasVite = hasViteConfig && hasPkg;
-
-    if (!hasVite) {
-      if (!mounted) return;
-      setState(() {
-        _hasViteProject = false;
-        _vitePort = 5173;
-        _viteUseHttps = false;
-      });
-      return;
-    }
-
-    String configText = '';
-    if (await viteTs.exists()) {
-      configText = await viteTs.readAsString();
-    } else if (await viteJs.exists()) {
-      configText = await viteJs.readAsString();
-    }
-
-    String packageText = '';
-    if (await packageJson.exists()) {
-      packageText = await packageJson.readAsString();
-    }
-
-    final detectedPort = _extractVitePort(configText) ?? _extractVitePort(packageText) ?? 5173;
-    final useHttps = _extractViteHttps(configText) || _extractViteHttps(packageText);
-
-    if (!mounted) return;
-    setState(() {
-      _hasViteProject = true;
-      _vitePort = detectedPort;
-      _viteUseHttps = useHttps;
-    });
-  }
-
-  int? _extractVitePort(String text) {
-    final patterns = <RegExp>[
-      RegExp(r'port\s*:\s*(\d+)', caseSensitive: false),
-      RegExp(r'--port(?:\s+|=)(\d+)', caseSensitive: false),
-      RegExp(r'\s-p(?:\s+|=)(\d+)', caseSensitive: false),
-    ];
-
-    for (final pattern in patterns) {
-      final match = pattern.firstMatch(text);
-      if (match != null) {
-        return int.tryParse(match.group(1) ?? '');
-      }
-    }
-    return null;
-  }
-
-  bool _extractViteHttps(String text) {
-    final patterns = <RegExp>[
-      RegExp(r'https\s*:\s*true', caseSensitive: false),
-      RegExp(r'--https\b', caseSensitive: false),
-    ];
-    return patterns.any((pattern) => pattern.hasMatch(text));
-  }
-
-  Future<int> _resolveRunningVitePort() async {
-    final candidates = <int>{
-      _vitePort,
-      for (int p = 5173; p <= 5190; p++) p,
-    };
-
-    for (final port in candidates) {
-      try {
-        final socket = await Socket.connect(
-          '127.0.0.1',
-          port,
-          timeout: const Duration(milliseconds: 150),
-        );
-        await socket.close();
-        return port;
-      } catch (_) {}
-    }
-
-    return _vitePort;
-  }
-
-  Future<bool> _isPortOpen(int port) async {
-    try {
-      final socket = await Socket.connect(
-        '127.0.0.1',
-        port,
-        timeout: const Duration(milliseconds: 200),
-      );
-      await socket.close();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _startViteServerInBackground() async {
-    if (_vitePreviewProcess != null) return;
-
-    final viteBin = File(path.join(widget.rootDir, 'node_modules/vite/bin/vite.js'));
-    if (!await viteBin.exists()) {
-      throw Exception('Vite binary not found. Install dependencies first.');
-    }
-
-    final sharedPath = await NativeChannel.getLibraryPath();
-    final process = await Process.start(
-      '$binDir/node',
-      [
-        'node_modules/vite/bin/vite.js',
-        '--host',
-        '0.0.0.0',
-      ],
-      workingDirectory: widget.rootDir,
-      environment: {
-        'PATH': '$binDir:/bin:/usr/bin',
-        'HOME': homeDir,
-        'ROXUM_SHARED_PATH': sharedPath,
-      },
-    );
-
-    process.exitCode.then((_) {
-      if (identical(_vitePreviewProcess, process)) {
-        _vitePreviewProcess = null;
-      }
-    });
-    _vitePreviewProcess = process;
-  }
-
-  Future<int?> _waitForVitePort({Duration timeout = const Duration(seconds: 8)}) async {
-    final started = DateTime.now();
-    while (DateTime.now().difference(started) < timeout) {
-      final resolved = await _resolveRunningVitePort();
-      if (await _isPortOpen(resolved)) {
-        return resolved;
-      }
-      await Future.delayed(const Duration(milliseconds: 250));
-    }
-    return null;
-  }
-
-  Future<void> _openVitePreview() async {
-    final l10n = AppLocalizations.of(context)!;
-    if (_isOpeningVitePreview || !mounted) return;
-    setState(() => _isOpeningVitePreview = true);
-
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
-                ),
-                SizedBox(width: 12),
-                Expanded(child: Text(l10n.openingWebView)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    try {
-      int? runningPort;
-      final currentPort = await _resolveRunningVitePort();
-      if (await _isPortOpen(currentPort)) {
-        runningPort = currentPort;
-      } else {
-        await _startViteServerInBackground();
-        runningPort = await _waitForVitePort();
-      }
-
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-
-      if (runningPort == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.couldNotStartViteServer),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final url = '${_viteUseHttps ? 'https' : 'http'}://localhost:$runningPort';
-      Navigator.of(context).push(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, scondaryAnimation) =>
-              WebViewScreen(streamUrl: url),
-          transitionsBuilder: (
-            context,
-            animation,
-            secondaryAnimation,
-            child,
-          ) {
-            return SizeTransition(sizeFactor: animation, child: child);
-          },
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.failedToOpenPreview(e.toString())),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isOpeningVitePreview = false);
-      }
-    }
   }
 
   String _lspLanguageIdForPath(LanguageSpec language, String filePath) {
@@ -558,8 +325,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     tabController?.removeListener(_onTabChanged);
     tabController?.dispose();
     _diagnosticsTickBloc.close();
-    _vitePreviewProcess?.kill(ProcessSignal.sigterm);
-    _vitePreviewProcess = null;
     _activeEditorBloc.close();
     _sessionBloc.close();
     super.dispose();
@@ -2697,20 +2462,6 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                 borderRadius: BorderRadius.circular(8),
                               ),
                             ),
-                          ),
-                        if (_hasViteProject)
-                          IconButton(
-                            tooltip: 'Open Vite Preview',
-                            onPressed: _isOpeningVitePreview
-                              ? null
-                              : () => _openVitePreview(),
-                            icon: _isOpeningVitePreview
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.slideshow),
                           ),
                         BlocBuilder<SelectedRuntimeEnvironmentCubit, SelectedRunEnvironmentState>(
                           builder: (context, runtimeState) {

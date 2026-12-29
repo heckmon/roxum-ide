@@ -3407,7 +3407,10 @@ int main() {
                       ),
 
                       settingsTile(
-                        () => _showAlpineDiskDialog(context, appThemeState.appTheme),
+                        () async {
+                          await _showAlpineDiskDialog(context, appThemeState.appTheme);
+                          if (context.mounted) setState(() {});
+                        },
                         "Alpine disk",
                         Icon(Icons.storage, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
                         appThemeState.appTheme.isDark,

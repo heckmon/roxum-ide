@@ -21,7 +21,7 @@ class ExtensionManager {
   static const registeryJson = "https://raw.githubusercontent.com/heckmon/roxum-extensions/refs/heads/main/extensions.json";
   final GlobalKey<ScaffoldMessengerState> messengerKey;
   final Map<String, int> extensionSubscriptions = {};
-  final Map<String, String> _viewerHtml = {};
+  final Map<String, String> _viewerHtml = {}, _extensionEnv = {}, _devDirs = {};
   final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
@@ -221,6 +221,88 @@ class ExtensionManager {
     _lastOpenIds = openIds;
   }
 
+  Future<void> installDevExtension(String id, List<Map<String, dynamic>> files) async {
+    if (!_isReady) throw StateError('Extension runtime is not running');
+
+    final manifestEntry = files.where((f) => f['path'] == 'package.json');
+    if (manifestEntry.isEmpty) throw ArgumentError('package.json is missing');
+    final manifest = jsonDecode(manifestEntry.first['content'] as String) as Map<String, dynamic>;
+    final declaredId = '${manifest['publisher'] ?? 'unknown'}.${manifest['name']}';
+    if (declaredId != id) {
+      throw ArgumentError('package.json declares $declaredId, but the CLI sent $id');
+    }
+
+    final main = manifest['main'] as String?;
+    if (main == null || main.isEmpty) throw ArgumentError('package.json has no "main"');
+    final version = DateTime.now().millisecondsSinceEpoch;
+    final dir = path.join(devExtensionDir, '$id@$version');
+
+    for (final f in files) {
+      final rel = f['path'] as String;
+      final target = _safeAsset(dir, rel);
+      if (target == null) throw ArgumentError('Unsafe path: $rel');
+      final content = f['content'] as String;
+      final file = File(target);
+      await file.parent.create(recursive: true);
+      if (f['encoding'] == 'base64') {
+        await file.writeAsBytes(base64Decode(content));
+      } else {
+        await file.writeAsString(content);
+      }
+    }
+
+    await _hostCall({
+      'type': 'hostLoad',
+      'extId': id,
+      'dir': dir,
+      'main': main,
+    });
+
+    _devDirs[id] = dir;
+    _loadContributions();
+    await _pruneDevVersions(id, keep: dir, count: 3);
+    debugPrint('[Roxum] dev extension $id loaded from $dir');
+  }
+
+  Future<void> unloadDevExtension(String id) async {
+    final dir = _devDirs.remove(id);
+
+    if (_isReady) {
+      await _hostCall({'type': 'hostUnload', 'extId': id});
+    }
+
+    _loadContributions();
+
+    if (dir != null) {
+      try {
+        await Directory(dir).delete(recursive: true);
+      } catch (e) {
+        debugPrint('[Roxum] could not delete $dir: $e');
+      }
+    }
+  }
+
+  Future<void> _pruneDevVersions(String id, {required String keep, required int count}) async {
+    final root = Directory(devExtensionDir);
+    if (!root.existsSync()) return;
+
+    int stamp(Directory d) => int.tryParse(path.basename(d.path).split('@').last) ?? 0;
+
+    final versions = root
+      .listSync()
+      .whereType<Directory>()
+      .where((d) => path.basename(d.path).startsWith('$id@'))
+      .toList()
+      ..sort((a, b) => stamp(b).compareTo(stamp(a)));
+
+    for (final d in versions.skip(count)) {
+      if (d.path == keep) continue;
+      try {
+        d.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  }
+
   CodeForgeController ctrlFor(String path) {
     final editor = _editorById(path);
     if (editor == null) throw StateError('Editor not open: $path');
@@ -325,6 +407,17 @@ class ExtensionManager {
     }
   }
 
+  Future<dynamic> _hostCall(Map<String, dynamic> message, {Duration timeout = const Duration(seconds: 15)}) {
+    final id = 'h${++_commandSeq}';
+    final completer = Completer<dynamic>();
+    _pendingCommands[id] = completer;
+    send({...message, 'id': id});
+    return completer.future.timeout(timeout, onTimeout: () {
+      _pendingCommands.remove(id);
+      throw TimeoutException('Host did not answer ${message['type']}');
+    });
+  }
+
   void _showMessage(
     String message,
     Color backgroundColor,
@@ -398,19 +491,23 @@ class ExtensionManager {
     );
   }
 
+  List<Directory> _contributionDirs() {
+    final dirs = <Directory>[];
+    final root = Directory(extensionDir);
+    if (root.existsSync()) {
+      dirs.addAll(root.listSync().whereType<Directory>());
+    }
+    dirs.addAll(_devDirs.values.map(Directory.new));
+    return dirs;
+  }
+
   void _loadContributions() {
     _viewerHtml.clear();
     _viewerIcons.clear();
     final panels = <SidebarPanel>[];
 
-    final root = Directory(extensionDir);
-    if (!root.existsSync()) {
-      sidebarPanels.value = const [];
-      return;
-    }
-
     final actions = <FileContextAction>[];
-    for (final dir in root.listSync().whereType<Directory>()) {
+    for (final dir in _contributionDirs()) {
       final pkg = File(path.join(dir.path, 'package.json'));
       if (!pkg.existsSync()) continue;
 
@@ -491,6 +588,8 @@ class ExtensionManager {
         return _dispatchEnv(name, params);
       case 'lsp':
         return _dispatchLsp(name, params, caller);
+      case 'alpine':
+        return _dispatchAlpine(name, params);
       case 'webview':
         return _dispatchWebview(name, params);
       default:
@@ -548,6 +647,49 @@ class ExtensionManager {
     _webviewStreams.remove(key)?.close();
     unawaited(emitEvent('webview.disposed', {'key': key}));
   }
+
+
+Future<void> loadExtensionEnv() async {
+  if (!Hive.isBoxOpen('extensionEnv')) {
+    await Hive.openBox('extensionEnv');
+  }
+  final box = Hive.box('extensionEnv');
+  for (final k in box.keys) {
+    _extensionEnv[k.toString()] = box.get(k).toString();
+  }
+}
+
+void setExtensionEnv(String key, String value) {
+  if (key.isEmpty || key.contains('=') || key.contains('\x00')) return;
+  if (value.contains('\x00')) return;
+  _extensionEnv[key] = value;
+  if (Hive.isBoxOpen('extensionEnv')) {
+    Hive.box('extensionEnv').put(key, value);
+  }
+}
+
+Future<dynamic> _dispatchAlpine(String name, Map<String, dynamic> p) async {
+  switch (name) {
+    case 'setVariable': {
+      final key = p['key'] as String?;
+      if (key == null) return null;
+      Alpine.setExtensionEnv(key, (p['value'] as String?) ?? '');
+      return null;
+    }
+    case 'getVariable': {
+      final key = p['key'] as String?;
+      if (key == null) return null;
+      return Alpine.getExtensionEnv(key);
+    }
+    case 'runCommand': {
+      final command = p['command'] as String?;
+      if (command == null || command.isEmpty) return null;
+      return Alpine.runCommand(command);
+    }
+    default:
+      throw UnsupportedError('Unknown alpine method: $name');
+  }
+}
 
   Future<dynamic> _dispatchWebview(String name, Map<String, dynamic> p) async {
     switch (name) {

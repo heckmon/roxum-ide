@@ -5,6 +5,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 
+import '../../utils/constants.dart';
+
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
@@ -44,7 +46,7 @@ class AboutPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                l10n.versionLabel('2.14.1'),
+                l10n.versionLabel(appVersion),
                 style: TextStyle(fontSize: 16, color: Colors.grey),
               ),
               const SizedBox(height: 24),

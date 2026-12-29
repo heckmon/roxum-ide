@@ -1717,7 +1717,7 @@ Future<String> getCodeForgeConfig() async {
     "theme": "vs2015",
     "terminalTheme": "classic-green",
     "fontFamily": "jetBrainsMono",
-    "terminalFontSize": 12.0,
+    "terminalFontSize": 10.5,
     "editorFontSize": 15.0,
     "isAIEnabled": true,
     "manualCompletion": true,

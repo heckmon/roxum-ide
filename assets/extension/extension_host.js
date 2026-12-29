@@ -172,6 +172,11 @@ function dispatchMessage(message) {
       break;
     }
 
+    case "hostLoad":
+    case "hostUnload":
+      void handleHostCall(message);
+      break;
+
     case "shutdown": {
       shutdownRequested = true;
       break;
@@ -179,6 +184,27 @@ function dispatchMessage(message) {
 
     default:
       logger.warn("Unknown message type:", message.type);
+  }
+}
+
+async function handleHostCall(message) {
+  const id = message.id;
+  try {
+    switch (message.type) {
+      case "hostLoad":
+        if (extensions.has(message.extId)) {
+          await unloadExtension(message.extId);
+        }
+        await loadExtension(message.extId, message.dir, message.main);
+        break;
+
+      case "hostUnload":
+        await unloadExtension(message.extId);
+        break;
+    }
+    writeMessage({ type: "commandResponse", id, result: null });
+  } catch (error) {
+    writeMessage({ type: "commandResponse", id, error: String(error) });
   }
 }
 
@@ -217,14 +243,17 @@ const commandManager = {
       throw new Error(`Command already registered: ${command}`);
     }
 
-    registeredCommands.set(command, callback);
+    registeredCommands.set(command, {
+      callback,
+      owner: currentCaller?.id ?? null,
+    });
+
     logger.log(`Registered command: ${command}`);
 
     return {
       dispose() {
-        if (registeredCommands.get(command) === callback) {
+        if (registeredCommands.get(command)?.callback === callback) {
           registeredCommands.delete(command);
-          logger.log(`Unregistered command: ${command}`);
         }
       },
     };
@@ -238,23 +267,20 @@ function handleCommand(message) {
   const command = message.command;
   const args = Array.isArray(message.args) ? message.args : [];
 
-  const respond = (payload) =>
-    writeMessage({ type: "commandResponse", id, ...payload });
+  const respond = (payload) => writeMessage({ type: "commandResponse", id, ...payload });
 
-  let callback;
-  try {
-    callback = registeredCommands.get(command);
-    if (!callback) {
-      throw new Error(`Unknown command: ${command}`);
-    }
-  } catch (error) {
-    respond({ error: String(error) });
+  const entry = registeredCommands.get(command);
+  if (!entry) {
+    respond({ error: `Unknown command: ${command}` });
     return;
   }
 
   let result;
   try {
-    result = withCaller(currentCaller, () => callback(...args));
+    result = withCaller(
+      entry.owner ? { id: entry.owner, path: "" } : currentCaller,
+      () => entry.callback(...args)
+    );
   } catch (error) {
     respond({ error: String(error) });
     return;
@@ -359,6 +385,9 @@ async function unloadExtension(id) {
   }
 
   instance.context.dispose();
+  for (const [command, entry] of registeredCommands) {
+    if (entry.owner === id) registeredCommands.delete(command);
+  }
   extensions.delete(id);
   logger.log(`Unloaded: ${id}`);
 }

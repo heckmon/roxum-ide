@@ -57,6 +57,9 @@ class Alpine {
   static final _lspChannels = <int, AlpineLspSession>{};
   static final _rx = BytesBuilder(copy: false);
   static final _diskLow = StreamController<DiskUsage>.broadcast();
+  static final Map<String, String> _extensionEnv = {};
+  static String? getExtensionEnv(String key) => _extensionEnv[key];
+  static Map<String, String> _mergedEnv(Map<String, String>? perCall) => {..._extensionEnv, ...?perCall};
   static Completer<void>? _ready;
   static Process? _process;
   static Future<Process>? _pending;
@@ -64,6 +67,12 @@ class Alpine {
 
   static Stream<DiskUsage> get diskLow => _diskLow.stream;
   static bool get isRunning => _process != null;
+
+  static void setExtensionEnv(String key, String value) {
+    if (key.isEmpty || key.contains('=') || key.contains('\x00')) return;
+    if (value.contains('\x00')) return;
+    _extensionEnv[key] = value;
+  }
 
   static Future<Process> ensureStarted() {
     final running = _process;
@@ -101,6 +110,8 @@ class Alpine {
         onTimeout: () => throw StateError('Alpine did not start within 90 seconds'),
       );
     }
+
+    final merged = _mergedEnv(env);
     final sid = _freeSid();
     final ctrl = StreamController<Uint8List>();
     final completer = Completer<int?>();
@@ -109,11 +120,11 @@ class Alpine {
 
     final payload = BytesBuilder();
     payload.add(_u16x2(cols, rows));
-    if (env != null || cwd != null) {
+    if (merged.isNotEmpty || cwd != null) {
       payload.add(utf8.encode(cwd ?? ''));
       payload.addByte(0);
       if (env != null) {
-        for (final e in env.entries) {
+        for (final e in merged.entries) {
           payload.add(utf8.encode('${e.key}=${e.value}'));
           payload.addByte(0);
         }
@@ -127,6 +138,36 @@ class Alpine {
 
     _send(_tOpen, sid, payload.toBytes());
     return AlpineSession._(sid, ctrl.stream, completer.future);
+  }
+
+  static Future<Map<String, dynamic>> runCommand(
+    String command, {
+    String? cwd,
+    Map<String, String>? env,
+    Duration timeout = const Duration(minutes: 5),
+  }) async {
+    final session = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', command],
+      cwd: cwd ?? '/mnt/roxum/root/home',
+      env: env,
+      captureRaw: true,
+    );
+
+    int? code = -1;
+    try {
+      code = await session.exitCode.timeout(timeout);
+    } on TimeoutException {
+      code = -1;
+    }
+
+    await Future.delayed(const Duration(milliseconds: 50));
+    final raw = session.takeRaw();
+    session.dispose();
+
+    return {
+      'exitCode': code,
+      'stdout': utf8.decode(raw, allowMalformed: true),
+    };
   }
 
   static Future<void> shutdown({
@@ -148,6 +189,14 @@ class Alpine {
   static Future<void> expandDisk(int addBytes) async {
     await shutdown();
     await _extendImage(addBytes);
+    await ensureStarted();
+    final ready = _ready;
+    if (ready != null) {
+      await ready.future.timeout(
+        const Duration(seconds: 90),
+        onTimeout: () => throw StateError('Alpine did not restart within 90s'),
+      );
+    }
   }
 
   static Future<DiskUsage> readDiskUsage() async {
@@ -290,7 +339,10 @@ class Alpine {
       final ch = payload[0];
       final data = Uint8List.sublistView(payload, 1);
       final s = _lspChannels[ch];
-      if (s != null && !s._in.isClosed) s._in.add(data);
+      if (s != null) {
+        if (s.captureRaw) s._rawChunks.add(data);
+        if (!s._in.isClosed) s._in.add(data);
+      }
       return;
     }
 

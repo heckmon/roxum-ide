@@ -1,10 +1,10 @@
 name: roxum
 description: "A minimal and powerful IDE for Android."
 publish_to: 'none'
-version: 2.14.1+50
+version: 3.0.0+51
 
 environment:
-  sdk: ^3.14.3
+  sdk: ^3.14.4
 
 dependencies:
   android_intent_plus: ^6.0.0
@@ -61,9 +61,6 @@ flutter:
     - assets/certificates/
     - assets/alpine/
     - assets/extension/
-
-    - assets/extension/test/
-    - assets/extension/test/test/
 
   fonts:
     - family: firaCode

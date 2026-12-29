@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../functions.dart';
 import '../themes.dart';
 import 'alpine.dart';
 
@@ -28,9 +27,6 @@ class AlpineDiskDialogState extends State<AlpineDiskDialog> {
     await Alpine.expandDisk(Alpine.expandStepBytes);
     if (!mounted) return;
     Navigator.pop(context);
-    messengerKey.currentState?.showSnackBar(const SnackBar(
-      content: Text('Disk expanded. It takes effect the next time Alpine starts.'),
-    ));
   }
 
   String _fmt(int bytes) {
@@ -66,8 +62,10 @@ class AlpineDiskDialogState extends State<AlpineDiskDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${_fmt(used)} used of ${_fmt(total)}',
-                  style: TextStyle(color: textColor)),
+              Text(
+                '${_fmt(used)} used of ${_fmt(total)}',
+                style: TextStyle(color: textColor)
+              ),
               const SizedBox(height: 8),
               LinearProgressIndicator(value: used / total),
               if (pending) ...[

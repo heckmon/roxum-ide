@@ -15,6 +15,9 @@ const filesDir = "$externalDir/media/com.roxum/Files";
 
 const storageDir = "$externalDir/data/com.roxum/files";
 const extensionDir = "$storageDir/extensions";
+const devExtensionDir = "$storageDir/dev-extensions";
 const downloadsDir = "$storageDir/downloads";
 
 const linker64 = '/system/bin/linker64';
+
+const appVersion = "3.0.0";

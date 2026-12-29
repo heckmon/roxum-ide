@@ -146,7 +146,7 @@ class TerminalSessionState {
   TerminalSessionState({
     required this.sessions,
     required this.activeSessionId,
-    this.fontSize = 13.0,
+    required this.fontSize
   });
 
   TerminalSessionState copyWith({
@@ -158,8 +158,8 @@ class TerminalSessionState {
     return TerminalSessionState(
       sessions: sessions ?? this.sessions,
       activeSessionId: clearActive
-          ? null
-          : activeSessionId ?? this.activeSessionId,
+        ? null
+        : activeSessionId ?? this.activeSessionId,
       fontSize: fontSize ?? this.fontSize,
     );
   }

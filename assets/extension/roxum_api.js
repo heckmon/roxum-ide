@@ -129,18 +129,24 @@ export const env = {
   },
 }
 
-
-// TODO
 export const alpine = {
   setEnvironmentVariable(key, value) {
-    return request("env.setVariable", {
+    return request("alpine.setVariable", {
       key: String(key),
       value: String(value)
     });
   },
 
-  getEnvironmentVariable() {
-    return request("env.getVariable");
+  getEnvironmentVariable(key) {
+    return request("alpine.getVariable", {
+      key: String(key)
+    });
+  },
+
+  runCommand(command) {
+    return request("alpine.runCommand", {
+      command: String(command)
+    });
   }
 }
 
