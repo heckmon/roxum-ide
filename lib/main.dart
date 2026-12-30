@@ -64,7 +64,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   static const MethodChannel _systemUiChannel = MethodChannel('roxum/system_ui');
-  final extensionManager = ExtensionManager(messengerKey: messengerKey);
+  final extensionManager = ExtensionManager();
 
   @override
   void initState() {
@@ -131,7 +131,7 @@ class _MainAppState extends State<MainApp> {
           };
           return MaterialApp(
             onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-            scaffoldMessengerKey: messengerKey,
+            scaffoldMessengerKey: ExtensionManager.messengerKey,
             theme: ThemeData(
               progressIndicatorTheme: progressTheme,
               popupMenuTheme: appThemeState.appTheme.popupBtnTheme,

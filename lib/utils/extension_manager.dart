@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:code_forge/code_forge/controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,12 +18,19 @@ import 'alpine/alpine.dart';
 import 'languages.dart';
 
 class ExtensionManager {
-  static const registeryUrl = "https://github.com/heckmon/roxum-extensions";
-  static const registeryJson = "https://raw.githubusercontent.com/heckmon/roxum-extensions/refs/heads/main/extensions.json";
-  final GlobalKey<ScaffoldMessengerState> messengerKey;
+  static final messengerKey = GlobalKey<ScaffoldMessengerState>();
+  static const _installBoxName = 'installedExtensions';
+  static const _alpineHome = '/mnt/roxum/root/home';
+  static const _alpinePath =
+    '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+    ':/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin';
+  Map<String, String> get _lspEnv => {'HOME': _alpineHome, 'PATH': _alpinePath};
+  final Map<String, Future<void>> _lspInstalls = {};
   final Map<String, int> extensionSubscriptions = {};
   final Map<String, String> _viewerHtml = {}, _extensionEnv = {}, _devDirs = {};
+  final Set<String> _lspUninstalling = {};
   final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
+  final ValueNotifier<Set<String>> installedIds = ValueNotifier(const {}),  busyIds = ValueNotifier(const {});
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
@@ -38,7 +46,7 @@ class ExtensionManager {
   final Map<String, Completer<dynamic>> _pendingCommands = {};
   final Map<String, StreamController<dynamic>> _webviewStreams = {};
   int _commandSeq = 0;
-  BuildContext? _context;
+  static BuildContext? _context;
   String? _lastActiveId;
   Set<String> _lastOpenIds = {};
   Future<void> _writeChain = Future.value();
@@ -49,9 +57,7 @@ class ExtensionManager {
     _context = ctx;
   }
   
-  new({
-    required this.messengerKey,
-  });
+  new();
 
   static Future<String?> fetchRegistry() async {
     try {
@@ -60,11 +66,72 @@ class ExtensionManager {
         debugPrint("Request failed with the status code ${response.statusCode}");
         return null;
       }
+      
       return response.body;
     } catch (e) {
       debugPrint("Failed to fetch extension registry: $e");
       return null;
     }
+  }
+
+  static Future<String?> fetchReadme(Extension ext) async {
+    try {
+      final pkgUrl = ext.jsonUrl;
+      final dir = pkgUrl.substring(0, pkgUrl.lastIndexOf('/'));
+      const candidates = ['README.md', 'readme.md', 'Readme.md', 'README.MD'];
+      for (final name in candidates) {
+        try {
+          final res = await http.get(Uri.parse('$dir/$name'))
+              .timeout(const Duration(seconds: 15));
+          if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
+            return res.body;
+          }
+        } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint('[Roxum] readme fetch failed: $e');
+    }
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> fetchManifest(Extension ext) async {
+  try {
+    final res = await http
+      .get(Uri.parse(ext.jsonUrl))
+      .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      debugPrint('[Roxum] manifest fetch HTTP ${res.statusCode}');
+      return null;
+    }
+    final data = jsonDecode(res.body);
+    return data is Map<String, dynamic> ? data : null;
+  } catch (e) {
+    debugPrint('[Roxum] manifest fetch failed: $e');
+    return null;
+  }
+}
+
+  static const List<String> requiredManifestFields = [
+    'displayName',
+    'name',
+    'version',
+    'main',
+  ];
+
+  static String? validateManifest(Map<String, dynamic>? manifest) {
+    if (manifest == null) {
+      return 'could not fetch package.json';
+    }
+    final missing = requiredManifestFields
+      .where((f) {
+        final v = manifest[f];
+        return v == null || v.toString().trim().isEmpty;
+      })
+      .toList();
+    if (missing.isNotEmpty) {
+      return 'package.json is missing: ${missing.join(', ')}';
+    }
+    return null;
   }
 
   Future<void> start() async {
@@ -117,6 +184,8 @@ class ExtensionManager {
       rethrow;
     }
 
+    await _refreshInstalledIds();
+
     _isReady = true;
     publishEditorState();
     debugPrint('[Roxum] Extension runtime is ready');
@@ -139,6 +208,168 @@ class ExtensionManager {
     });
 
     return _writeChain;
+  }
+
+  Future<Box<dynamic>> _openInstallBox() async {
+    if (!Hive.isBoxOpen(_installBoxName)) {
+      await Hive.openBox(_installBoxName);
+    }
+    return Hive.box(_installBoxName);
+  }
+
+  Future<void> _refreshInstalledIds() async {
+    final box = await _openInstallBox();
+    installedIds.value = box.keys.map((k) => k.toString()).toSet();
+  }
+
+  void _setBusy(String id, bool on) {
+    final next = {...busyIds.value};
+    if (on) {
+      next.add(id);
+    } else {
+      next.remove(id);
+    }
+    busyIds.value = next;
+  }
+
+  Future<Map<String, List<int>>> _downloadExtension(Extension ext) async {
+    final url = '${ext.repoUrl.replaceFirst('github.com', 'codeload.github.com')}/tar.gz/${ext.latestCommit}';
+    final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 60));
+    if (response.statusCode != 200) {
+      throw StateError('download failed (HTTP ${response.statusCode})');
+    }
+
+    final tarBytes = GZipDecoder().decodeBytes(response.bodyBytes);
+    final archive = TarDecoder().decodeBytes(tarBytes);
+
+    final sub = ext.subPath.replaceAll(RegExp(r'^/+|/+$'), '');
+    final prefix = sub.isEmpty ? '' : '$sub/';
+
+    final files = <String, List<int>>{};
+    for (final entry in archive.files) {
+      if (!entry.isFile) continue;
+
+      final parts = entry.name.split('/');
+      if (parts.length < 2) continue;
+      final rel = parts.sublist(1).join('/');
+
+      if (!rel.startsWith(prefix)) continue;
+      final inside = rel.substring(prefix.length);
+      if (inside.isEmpty || inside.split('/').contains('..')) continue;
+
+      files[inside] = entry.content as List<int>;
+    }
+    return files;
+  }
+
+  Future<void> installExtension(Extension ext) async {
+    if (!_isReady) throw StateError('Extension runtime is not running');
+
+    final id = ext.id;
+    _setBusy(id, true);
+    String? stagedDir;
+    var loaded = false;
+    try {
+      final files = await _downloadExtension(ext);
+      final manifestBytes = files['package.json'];
+      if (manifestBytes == null) {
+        throw StateError('package.json not found in ${ext.subPath}');
+      }
+      final manifest = jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
+
+      if (manifest['name'] != ext.name) {
+        throw StateError(
+          'package.json name "${manifest['name']}" does not match registry name "${ext.name}"',
+        );
+      }
+
+      final main = manifest['main'] as String?;
+      if (main == null || !files.containsKey(main)) {
+        throw StateError('"main" is missing from the package: $main');
+      }
+
+      final box = await _openInstallBox();
+      final previous = box.get(id) as Map?;
+      if (previous != null) {
+        await _hostCall({'type': 'hostUnload', 'extId': id});
+        final oldDir = previous['dir'] as String?;
+        if (oldDir != null && Directory(oldDir).existsSync()) {
+          Directory(oldDir).deleteSync(recursive: true);
+        }
+      }
+
+      final dir = path.join(extensionDir, '$id@${ext.latestCommit}');
+      stagedDir = dir;
+      if (Directory(dir).existsSync()) Directory(dir).deleteSync(recursive: true);
+
+      for (final entry in files.entries) {
+        final target = _safeAsset(dir, entry.key);
+        if (target == null) throw ArgumentError('Unsafe path in package: ${entry.key}');
+        final file = File(target);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(entry.value);
+      }
+
+      await _hostCall({'type': 'hostLoad', 'extId': id, 'dir': dir, 'main': main});
+      loaded = true;
+
+      final lspInstall = _lspInstalls.remove(id);
+      if (lspInstall != null) await lspInstall;
+
+      await box.put(id, {
+        'id': id,
+        'name': ext.name,
+        'author': ext.author,
+        'commit': ext.latestCommit,
+        'dir': dir,
+        'main': main,
+        'installedAt': DateTime.now().toIso8601String(),
+      });
+
+      await _refreshInstalledIds();
+      _loadContributions();
+      debugPrint('[Roxum] installed $id@${ext.latestCommit}');
+    } catch (e) {
+      _lspInstalls.remove(id);
+      if (loaded && _isReady) {
+        try {
+          await _hostCall({'type': 'hostUnload', 'extId': id});
+        } catch (_) {}
+      }
+      if (stagedDir != null) {
+        final d = Directory(stagedDir);
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      }
+      rethrow;
+    } finally {
+      _setBusy(id, false);
+    }
+  }
+
+  Future<void> uninstallExtension(String id) async {
+    _setBusy(id, true);
+    try {
+      final box = await _openInstallBox();
+      final entry = box.get(id) as Map?;
+
+      if (_isReady) {
+        await _hostCall({'type': 'hostUnload', 'extId': id});
+      }
+
+      await _unregisterLsp(id);
+
+      final dir = entry?['dir'] as String?;
+      if (dir != null && Directory(dir).existsSync()) {
+        Directory(dir).deleteSync(recursive: true);
+      }
+
+      await box.delete(id);
+      await _refreshInstalledIds();
+      _loadContributions();
+      debugPrint('[Roxum] uninstalled $id');
+    } finally {
+      _setBusy(id, false);
+    }
   }
 
   List<FileContextAction> actionsFor(File file) {
@@ -303,6 +534,126 @@ class ExtensionManager {
     }
   }
 
+  Future<void> _installLspServer({
+    required String extId,
+    required String command,
+    required String install,
+    required String uninstall,
+    required List<String> args,
+    required Map<String, String>? env,
+    required List<LanguageSpec> langs,
+  }) async {
+    final bin = command.trim().split(RegExp(r'\s+')).first;
+
+    final session = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', install],
+      cwd: _alpineHome,
+      env: _lspEnv,
+    );
+    try {
+      final code = await session.exitCode.timeout(const Duration(minutes: 10));
+      if (code != 0) {
+        throw StateError('LSP install exited with code $code');
+      }
+    } on TimeoutException {
+      throw StateError('LSP install timed out after 10 minutes');
+    } finally {
+      session.dispose();
+    }
+
+    final check = await Alpine.runCommand(
+      'command -v $bin',
+      cwd: _alpineHome,
+      env: _lspEnv,
+      timeout: const Duration(seconds: 30),
+    );
+    if (check['exitCode'] != 0) {
+      throw StateError('"$bin" is not on PATH after install');
+    }
+
+    final box = Hive.box('extensionRegistery');
+    await box.put(extId, {
+      'command': command,
+      'args': args,
+      'install': install,
+      'uninstall': uninstall,
+      'env': env,
+    });
+
+    for (final lang in langs) {
+      lang.lspExecutable = command;
+      lang.args = args;
+    }
+    debugPrint('[Roxum] LSP $bin ready for $extId');
+  }
+
+  Future<void> _unregisterLsp(String extensionId) async {
+    if (_lspUninstalling.contains(extensionId)) return;
+    _lspUninstalling.add(extensionId);
+
+    try {
+      final lspRegisteryBox = Hive.box('extensionRegistery');
+      final raw = lspRegisteryBox.get(extensionId);
+      if (raw == null) return;
+
+      final cfg = Map<String, dynamic>.from(raw);
+      final command = cfg['command'] as String?;
+      final uninstall = cfg['uninstall'] as String?;
+
+      for (final lang in languages) {
+        if (lang.lspExecutable == command) {
+          lang.lspExecutable = null;
+          lang.args = const [];
+        }
+      }
+
+      await lspRegisteryBox.delete(extensionId);
+
+      if (uninstall == null || uninstall.trim().isEmpty) return;
+
+      await _runLspUninstallCommand(extensionId, uninstall);
+    } finally {
+      _lspUninstalling.remove(extensionId);
+    }
+  }
+
+  Future<void> _runLspUninstallCommand(String extensionId, String uninstall) async {
+    final session = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', uninstall],
+      cwd: '/mnt/roxum/root/home',
+      env: {
+        'HOME': '/mnt/roxum/root/home',
+        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+                ':/mnt/roxum/root/home/.local/bin'
+                ':/mnt/roxum/root/home/.cargo/bin',
+      },
+    );
+
+    showMessage(
+      "Uninstalling $extensionId",
+      Icon(Icons.info_outline, color: Colors.blue),
+      isLoading: true,
+      isPersisting: true,
+    );
+
+    try {
+      final code = await session.exitCode.timeout(const Duration(minutes: 10));
+      messengerKey.currentState?.clearSnackBars();
+      if (code != 0) {
+        showErrorMessage("Failed to uninstall $extensionId: $code");
+      } else {
+        showInfoMessage("Uninstalled $extensionId");
+      }
+    } on TimeoutException {
+      messengerKey.currentState?.clearSnackBars();
+      showErrorMessage("Failed to uninstall $extensionId");
+    } catch (e) {
+      debugPrint("Failed to uninstall LSP server: $e");
+    } finally {
+      session.dispose();
+    }
+  }
+
   CodeForgeController ctrlFor(String path) {
     final editor = _editorById(path);
     if (editor == null) throw StateError('Editor not open: $path');
@@ -418,9 +769,20 @@ class ExtensionManager {
     });
   }
 
-  void _showMessage(
+  static void showInfoMessage(String message) {
+    showMessage(message, Icon(Icons.info_outline, color: Colors.blue));
+  }
+
+  static void showWarningMessage(String message) {
+    showMessage(message, Icon(Icons.warning_amber, color: Colors.amber));
+  }
+
+  static void showErrorMessage(String message) {
+    showMessage(message, Icon(Icons.error_outline_rounded, color: Colors.red.shade700));
+  }
+
+  static void showMessage(
     String message,
-    Color backgroundColor,
     Icon icon,
     {bool isLoading = false, bool isPersisting = false, double? progress}
   ) {
@@ -429,6 +791,8 @@ class ExtensionManager {
       debugPrint('[Roxum] No ScaffoldMessenger yet, dropped: $message');
       return;
     }
+
+    messenger.clearSnackBars();
 
     final appTheme = _context?.read<AppThemeCubit>().appTheme;
 
@@ -512,11 +876,16 @@ class ExtensionManager {
       if (!pkg.existsSync()) continue;
 
       final json = jsonDecode(pkg.readAsStringSync()) as Map<String, dynamic>;
-      final publisher = json['publisher'] as String? ?? 'unknown';
       final name = json['name'] as String? ?? '';
-      final extensionId = '$publisher.$name';
       final displayName = json['displayName'] as String? ?? name;
       final contributes = json['roxum']?['contributes'] as Map<String, dynamic>? ?? {};
+      final base = path.basename(dir.path);
+      final atIndex = base.lastIndexOf('@');
+      if (atIndex <= 0) {
+        debugPrint('[Roxum] unexpected extension directory name: $base');
+        continue;
+      }
+      final extensionId = base.substring(0, atIndex);
 
       for (final viewer in (contributes['viewers'] as List? ?? const []).whereType<Map>()) {
         final viewType = viewer['viewType'] as String;
@@ -528,7 +897,7 @@ class ExtensionManager {
 
       for (final entry in (contributes['fileContextMenu'] as List? ?? const []).whereType<Map>()) {
         actions.add(FileContextAction(
-          extensionId: '$publisher.$name',
+          extensionId: extensionId,
           extensionName: displayName,
           title: entry['title'] as String,
           command: entry['command'] as String,
@@ -549,7 +918,6 @@ class ExtensionManager {
           continue;
         }
 
-        debugPrint('[Roxum] $extensionId: sidebar panel $id -> $htmlPath');
         panels.add(SidebarPanel(
           id: id,
           title: entry['title'] as String? ?? id,
@@ -707,135 +1075,46 @@ Future<dynamic> _dispatchAlpine(String name, Map<String, dynamic> p) async {
       return;
     }
 
-    final lspRegisteryBox = Hive.box('extensionRegistery');
-
     switch (name) {
-      case 'register':
-        final fileExtensions = (p['fileExtensions'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
-        final args = (p['args'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
-        final String? command = p['command'];
-        final String? install = p['install'];
-        final String? uninstall = p['uninstall'];
-        final Map<String, String>? env = p['env'];
-        if(command == null || install == null || uninstall == null ) return;
+      case 'register': {
+        final extId = caller['id'] as String;
+        final fileExtensions = (p['fileExtensions'] as List? ?? const [])
+          .map((e) => e.toString())
+          .toList();
+        final args = (p['args'] as List? ?? const []).map((e) => e.toString()).toList();
+        final command = p['command'] as String?;
+        final install = p['install'] as String?;
+        final uninstall = p['uninstall'] as String?;
+        final env = (p['env'] as Map?) ?.map((k, v) => MapEntry(k.toString(), v.toString()));
 
-        final langs = languages.where(
-          (lang) => lang.extensions.any((ext) => fileExtensions.contains(ext))
-        ).toList();
-
-        if(langs.isEmpty || fileExtensions.isEmpty) return;
-
-        if(lspRegisteryBox.containsKey(caller['id'])) {
-          final extConfig = Map<String, dynamic>.from(lspRegisteryBox.get(caller['id']));
-          final cmd = extConfig['command'];
-          if(cmd == null) return;
-          final savedArgs = (extConfig['args'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
-          for (final lang in langs) {
-            lang.lspExecutable = cmd;
-            lang.args = savedArgs;
-          }
-          return;
+        if (command == null || install == null || uninstall == null) {
+          throw StateError('lsp.register needs command, install and uninstall');
         }
 
-        unawaited((() async{
-          final session = await AlpineLspSession.spawn(
-            argv: ['sh', '-c', install],
-            cwd: '/mnt/roxum/root/home',
-              env: {
-              'HOME': '/mnt/roxum/root/home',
-              'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-                      ':/mnt/roxum/root/home/.local/bin'
-                      ':/mnt/roxum/root/home/.cargo/bin',
-              
-            }
-          );
-          _showMessage("Installing ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue), isLoading: true, isPersisting: true);
+        final langs = languages.where((l) => l.extensions.any(fileExtensions.contains)).toList();
+        if (langs.isEmpty) {
+          throw StateError('no built-in language matches $fileExtensions');
+        }
 
-          try {
-            final code = await session.exitCode.timeout(Duration(minutes: 10));
-            messengerKey.currentState?.clearSnackBars();
-            if (code != 0) {
-              _showMessage("Installation command returned an exitcode: $code", Colors.red, Icon(Icons.error_outline, color: Colors.red));
-            } else {
-              _showMessage("Successfully Installed ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue));
-            }
-          } on TimeoutException {
-            messengerKey.currentState?.clearSnackBars();
-            _showMessage("Installation failed: ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
-          } catch(e) {
-            debugPrint("Failed to install LSP server: $e");
-          } finally {
-            session.dispose();
-          }
+        final pending = _installLspServer(
+          extId: extId,
+          command: command,
+          install: install,
+          uninstall: uninstall,
+          args: args,
+          env: env,
+          langs: langs,
+        );
+        _lspInstalls[extId] = pending;
 
-          await lspRegisteryBox.put(caller['id'], {
-            "path": caller['path'],
-            "command": command,
-            "args": args,
-            "install": install,
-            "uninstall": uninstall,
-            "env": env
-          });
-
-          for (final lang in langs) {
-            lang.lspExecutable = command;
-            lang.args = args;
-          }
-        })());
-
-        return {'id': caller['id']};
+        pending.catchError((Object e) {
+          debugPrint('[Roxum] LSP install for $extId failed: $e');
+        });
+        return {'id': extId};
+      }
 
       case 'unregister':
-        // TODO: RUN SAME ON UNINSTALL
-        final raw = lspRegisteryBox.get(caller['id']);
-        if (raw == null) return;
-        final cfg = Map<String, dynamic>.from(raw);
-        final command = cfg['command'] as String?;
-        final uninstall = cfg['uninstall'] as String?;
-        
-        for (final lang in languages) {
-          if (lang.lspExecutable == command) {
-            lang.lspExecutable = null;
-            lang.args = const [];
-          }
-        }
-
-        if(uninstall == null) return;
-
-        unawaited((() async {
-          lspRegisteryBox.delete(caller['id']);
-          final session = await AlpineLspSession.spawn(
-            argv: ['sh', '-c', uninstall],
-            cwd: '/mnt/roxum/root/home',
-            env: {
-              'HOME': '/mnt/roxum/root/home',
-              'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-                      ':/mnt/roxum/root/home/.local/bin'
-                      ':/mnt/roxum/root/home/.cargo/bin',
-              
-            }
-          );
-          messengerKey.currentState?.clearSnackBars();
-          _showMessage("Uninstalling ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue), isLoading: true, isPersisting: true);
-
-          try {
-            final code = await session.exitCode.timeout(Duration(minutes: 10));
-            messengerKey.currentState?.clearSnackBars();
-            if (code != 0) {
-              _showMessage("Failed to uninstall ${caller['id']}: $code", Colors.red, Icon(Icons.error_outline, color: Colors.red));
-            } else {
-              _showMessage("Uninstalled ${caller['id']}", Colors.blue, Icon(Icons.info_outline, color: Colors.blue));
-            }
-          } on TimeoutException {
-            messengerKey.currentState?.clearSnackBars();
-            _showMessage("Failed to uninstall ${caller['id']}", Colors.red, Icon(Icons.error_outline, color: Colors.red));
-          } catch(e) {
-            debugPrint("Failed to uninstall LSP server: $e");
-          } finally {
-            session.dispose();
-          }
-        })());
-        
+        await _unregisterLsp(caller['id'] as String);
         return {'id': caller['id']};
       default:
         throw UnsupportedError('Unknown events method: $name');
@@ -961,36 +1240,32 @@ Future<dynamic> _dispatchAlpine(String name, Map<String, dynamic> p) async {
   Future<dynamic> _dispatchWindow(String name, Map<String, dynamic> p) async {
     switch (name) {
       case 'showInformationMessage':
-        _showMessage(
+        showMessage(
           p['message']?.toString() ?? '',
-          const Color(0xFF323232),
           Icon(Icons.info_outline, color: Colors.blue),
           isPersisting: p['persisting'] ?? false
         );
         return null;
 
       case 'showWarningMessage':
-        _showMessage(
+        showMessage(
           p['message']?.toString() ?? '',
-          Colors.amber.withAlpha(40),
           Icon(Icons.warning_amber_outlined, color: Colors.amber),
           isPersisting: p['persisting'] ?? false
         );
         return null;
 
       case 'showErrorMessage':
-        _showMessage(
+        showMessage(
           p['message']?.toString() ?? '',
-          Colors.red.shade800.withAlpha(100),
           Icon(Icons.error_outline, color: Colors.red),
           isPersisting: p['persisting'] ?? false
         );
         return null;
 
       case 'showLoadingMessage':
-        _showMessage(
+        showMessage(
           p['message']?.toString() ?? '',
-          const Color(0xFF323232),
           Icon(Icons.info_outline, color: Colors.blue),
           isLoading: true,
           isPersisting: true,
@@ -1171,37 +1446,66 @@ class FileContextAction {
 }
 
 class Extension {
-  final String id;
-  final String name, description, author, category, repoUrl, website;
-  final bool isActive;
+  final String id, name, description, author, latestCommit, jsonUrl;
+  final String repoUrl, repoOwner, repoName, subPath;
+  final String? icon;
+  final ExtensionCategory category;
 
-  new({
+  const Extension({
     required this.id,
     required this.name,
     required this.description,
     required this.author,
-    required this.category,
+    required this.latestCommit,
+    required this.jsonUrl,
     required this.repoUrl,
-    required this.website,
-    this.isActive = false
+    required this.repoOwner,
+    required this.repoName,
+    required this.subPath,
+    required this.category,
+    this.icon,
   });
 
-  Future<String> install(String name) async {
-    //TODO: Installation, call hive open box also
-    final path = "$extensionDir/name";
-    final hiveBox = Hive.box('extensionBox');
-    await hiveBox.put(id, path);
-    return id;
+  factory Extension.fromJson(Map<String, dynamic> json) {
+    final name = json['name'] as String;
+    final author = json['author'] as String;
+    final repoUrl = json['repo'] as String;
+    final segments = Uri.parse(repoUrl).pathSegments;
+
+    return Extension(
+      id: '$author.$name',
+      name: name,
+      description: json['description'] as String? ?? '',
+      author: author,
+      latestCommit: json['commit'] as String,
+      jsonUrl: json['package_json'] as String,
+      repoUrl: repoUrl,
+      repoOwner: segments[0],
+      repoName: segments[1].replaceAll(RegExp(r'\.git$'), ''),
+      subPath: json['path'] as String? ?? '',
+      category: _categoryResolver(json['category'] as String?),
+      icon: json['icon'] as String?,
+    );
   }
 
-  Future<void> uninstall(String id) async {
-    //TODO: check the lspRegistery and run uninstall command
+  static List<Extension> fromJsonList(List<Map<String, dynamic>> jsonList) =>
+      jsonList.map(Extension.fromJson).toList();
+
+  static ExtensionCategory _categoryResolver(String? category) {
+    switch (category) {
+      case 'lsp': return ExtensionCategory.lsp;
+      case 'theme': return ExtensionCategory.theme;
+      case 'iconTheme': return ExtensionCategory.iconTheme;
+      case 'terminal': return ExtensionCategory.terminal;
+      default: return ExtensionCategory.utils;
+    }
   }
 }
 
-// TODO add more
-enum ExtenstionType {
-  editorTheme,
+enum ExtensionCategory {
+  theme,
   iconTheme,
-  languageServer,
+  lsp,
+  terminal,
+  utils
 }

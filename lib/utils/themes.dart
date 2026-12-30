@@ -865,7 +865,7 @@ class LightTheme extends AppTheme{
   @override
   Color get scaffoldBg => Colors.white;
   @override
-  Color get selectScreenCardTextColor => const Color.fromARGB(255, 47, 47, 47);
+  Color get selectScreenCardTextColor => const Color.fromARGB(255, 30, 30, 30);
   @override
   Color get selectScreenCardsBg => const Color.fromARGB(255, 232, 232, 232);
   @override
@@ -873,7 +873,7 @@ class LightTheme extends AppTheme{
   @override
   Color get editorPageToolSelectedColor => const Color.fromARGB(255, 37, 37, 37);
   @override
-  Color get editorPageToolSelectedBgColor => const Color.fromARGB(255, 186, 186, 186);
+  Color get editorPageToolSelectedBgColor => const Color.fromARGB(255, 209, 209, 209);
   @override
   Color get editorPageDrawerBg => const Color.fromARGB(255, 230, 230, 230);
   @override

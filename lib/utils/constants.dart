@@ -21,3 +21,5 @@ const downloadsDir = "$storageDir/downloads";
 const linker64 = '/system/bin/linker64';
 
 const appVersion = "3.0.0";
+
+const registeryJson = "https://raw.githubusercontent.com/heckmon/roxum-extensions/refs/heads/main/extensions.json";

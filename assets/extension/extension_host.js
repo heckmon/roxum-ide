@@ -434,11 +434,14 @@ async function discoverExtensions() {
       continue;
     }
 
-    found.push({
-      id: `${manifest.publisher ?? "unknown"}.${manifest.name}`,
-      path: extensionPath,
-      main: manifest.main,
-    });
+    const atIndex = name.lastIndexOf("@");
+    if (atIndex <= 0) {
+      logger.warn(`Skipping extension with unexpected directory name: ${name}`);
+      continue;
+    }
+    const id = name.slice(0, atIndex);
+
+    found.push({ id, path: extensionPath, main: manifest.main });
   }
 
   return found;

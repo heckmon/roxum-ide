@@ -13,6 +13,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:re_highlight/styles/vs2015.dart';
 import 'package:roxum/ui/widgets/flutter_switch.dart';
 import 'package:roxum/ui/widgets/gguf_manager.dart';
+import 'package:roxum/utils/extension_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../utils/ai.dart' show GmiCloud;
@@ -3382,9 +3383,7 @@ int main() {
                               child: ElevatedButton(
                                 onPressed: () async {
                                   await Alpine.install();
-                                  messengerKey.currentState?.showSnackBar(
-                                    SnackBar(content: Text("Reinstalling alpine..."))
-                                  );
+                                  ExtensionManager.showInfoMessage("Reinstalling alpine...");
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.red.shade700,
