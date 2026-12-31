@@ -19,7 +19,11 @@ Currently, roxum is available in playstore and github releases only, and will be
 </a>
 
 ---
+## Extensions
+
 ### For developing extensions, refer the [docs](https://heckmon.github.io/roxum-ide/docs/Extension/intro).
+Currently, [only two](https://github.com/heckmon/roxum-core) extensions are published, which are python and C/C++ support. More extensions will be added soon.
+
 ---
 
 ## What's new in 3.0.0:
