@@ -1,6 +1,7 @@
 name: Build and Release Roxum IDE
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - '[0-9]*'
