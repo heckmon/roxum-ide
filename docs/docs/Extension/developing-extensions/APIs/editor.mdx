@@ -1,0 +1,79 @@
+---
+title: editor
+sidebar_position: 4
+description: Read and change text in open editors.
+---
+
+# editor
+
+A `TextEditor` represents an open file. Get one from `workspace.activeTextEditor` or `workspace.visibleTextEditors`.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Document
+
+```ts
+doc.fileName: string
+doc.lineCount: number
+doc.languageId: string
+doc.isUntitled: boolean          // always false today
+
+await doc.getText(range?: Range): Promise<string>
+await doc.setText(text: string): Promise<void>
+await doc.lineAt(line: number): Promise<{ text: string; lineNumber: number }>
+await doc.save(): Promise<void>
+```
+
+```ts
+const editor = roxum.workspace.activeTextEditor;
+if (editor) {
+  const doc = editor.document;
+  console.log(doc.fileName, doc.lineCount, doc.languageId);
+  const first = await doc.lineAt(0);
+}
+```
+
+`setText` replaces the whole document. Use `edit` for targeted changes, so you do not overwrite changes the user made while your code was running.
+
+## Editor
+
+```ts
+editor.document: TextDocument
+editor.isActive: boolean
+editor.viewColumn: number        // always 1 today
+
+await editor.selection(): Promise<Range>
+await editor.setSelection(range: Range): Promise<void>
+await editor.edit(builder: (b: EditBuilder) => void): Promise<void>
+await editor.revealRange(range: Range): Promise<void>
+await editor.close(): Promise<void>
+```
+
+## Positions and ranges
+
+Lines and characters are zero-based.
+
+```ts
+interface Position { line: number; character: number }
+interface Range { start: Position; end: Position }
+```
+
+## Editing
+
+```ts
+await editor.edit((builder) => {
+  builder.replace(
+    { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } },
+    "hello",
+  );
+});
+```
+
+`EditBuilder` has `replace(range, text)`, `insert(position, text)`, and `delete(range)`. All edits in one call are applied together.
+
+## Related
+
+- [workspace](./workspace) for finding and opening editors.
+- [events](./events) for reacting to changes.

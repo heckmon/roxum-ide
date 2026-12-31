@@ -1,0 +1,73 @@
+---
+title: lsp
+sidebar_position: 7
+description: Register a language server for file types.
+---
+
+# lsp
+
+Register a language server that Roxum runs in the Alpine environment for matching files.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Register
+
+```ts
+roxum.lsp.register(provider: LspProvider): Promise<void>
+roxum.lsp.unregister(id: string): Promise<void>
+
+interface LspProvider {
+  fileExtensions: string[];   // e.g. ["c", "cpp", "h"]
+  command: string;            // executable name, e.g. "ccls"
+  args?: string[];            // e.g. ["--stdio"]
+  install: string;            // shell command, must be idempotent
+  uninstall: string;          // shell command
+  env?: Record<string, string>;
+}
+```
+
+Example of registering ccls language server:
+
+```ts
+import * as roxum from "roxum";
+
+export function activate(context: { subscriptions: { dispose(): void }[] }) {
+  roxum.lsp.register({
+    fileExtensions: [
+      "c", "h",
+      "cc", "hh",
+      "cpp", "hpp",
+      "cxx", "hxx",
+      "m", "mm"
+    ],
+    install: "command -v ccls >/dev/null 2>&1 || apk add ccls musl-dev",
+    command: "ccls",
+    args: [],
+    uninstall: "apk del ccls"
+  })
+}
+
+export function deactivate() {}
+```
+This is the source code of the [`roxum-c-cpp`](https://github.com/heckmon/roxum-core/blob/master/roxum-c-cpp/src/extension.ts) extension
+
+## How it runs
+
+1. On registration, the app runs `install` in Alpine.
+2. The app checks that `command` is on `PATH`. If it is not, the install is reported as failed.
+3. The server is attached to built-in languages that match `fileExtensions`.
+4. When the extension is uninstalled, `uninstall` runs.
+
+## Rules
+
+- `install` must be safe to run again. Check for the binary before installing it.
+- `fileExtensions` only selects the built-in languages the app already knows. It does not add new languages.
+- A failed install rolls back the extension install. Check the marketplace message and the debugger log.
+- `register` throws if no built-in language matches `fileExtensions`.
+
+## Related
+
+- [Safety and limits](../Developing%20extensions/safety) for install time limits.
+- [alpine](./alpine) for running commands in the same environment.

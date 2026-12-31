@@ -1,0 +1,74 @@
+---
+title: workspace
+sidebar_position: 3
+description: Read the project folder, open files, and listen for workspace changes.
+---
+
+# workspace
+
+The project folder open in the app, its files, and the editors that are open.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Folders and files
+
+```ts
+roxum.workspace.workspaceFolders: WorkspaceFolder[]   // { name, path }
+
+await roxum.workspace.getWorkspaceItems(): Promise<WorkspaceItem[] | null>
+await roxum.workspace.listDirectory(path: string): Promise<WorkspaceItem[]>
+await roxum.workspace.readTextFile(path: string): Promise<string>
+await roxum.workspace.openTextDocument(path: string): Promise<void>
+```
+
+`WorkspaceItem` has `type` (`"file"` or `"folder"`), `name`, `path`, `size`, and `filesCount` for folders.
+
+```ts
+const folder = roxum.workspace.workspaceFolders[0];
+if (folder) {
+  const items = await roxum.workspace.listDirectory(folder.path);
+  const text = await roxum.workspace.readTextFile(`${folder.path}/data.csv`);
+  await roxum.workspace.openTextDocument(`${folder.path}/notes.md`);
+}
+```
+
+Rules:
+
+- `readTextFile` refuses paths outside the workspace and files over 20 MB.
+- `openTextDocument` opens a file in the editor. Use it for files the user should see.
+
+## Open editors
+
+```ts
+roxum.workspace.visibleTextEditors: TextEditor[]
+roxum.workspace.activeTextEditor: TextEditor | undefined
+```
+
+See [editor](./editor) for what you can do with a `TextEditor`.
+
+## Listeners
+
+Each listener returns a `Disposable`. Add it to `context.subscriptions`.
+
+```ts
+roxum.workspace.onDidChangeWorkspaceFolders(callback: (event: { added: WorkspaceFolder[]; removed: WorkspaceFolder[] }) => void): Disposable
+roxum.workspace.onDidChangeActiveTextEditor(callback: (editor: TextEditor | undefined) => void): Disposable
+roxum.workspace.onDidOpenTextDocument(callback: (document: TextDocument) => void): Disposable
+roxum.workspace.onDidCloseTextDocument(callback: (id: string) => void): Disposable
+roxum.workspace.onDidChangeTextDocument(callback: (event: TextDocumentChangeEvent) => void): Disposable
+```
+
+```ts
+context.subscriptions.push(
+  roxum.workspace.onDidChangeActiveTextEditor((editor) => {
+    console.log("active:", editor?.document.fileName ?? "none");
+  }),
+);
+```
+
+## Related
+
+- [editor](./editor) for reading and changing text.
+- [events](./events) for custom events.

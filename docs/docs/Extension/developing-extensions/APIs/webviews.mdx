@@ -1,0 +1,115 @@
+---
+title: Webviews
+sidebar_position: 9
+description: Open viewers and sidebar panels that render HTML, CSS, and JavaScript you ship with the extension.
+---
+
+# Webviews
+
+A webview renders HTML, CSS, and JavaScript from your extension. There are two kinds:
+
+- **Viewers** open as editor tabs for a file. Declare them in `viewers` in the manifest.
+- **Sidebar panels** appear as drawer buttons. Declare them in `sidebarPanels`.
+
+Both use the same message API.
+
+## Open a viewer
+
+```ts
+await roxum.window.openWebview(viewType: string, filePath: string, title?: string): Promise<void>
+```
+
+`viewType` must match a `viewers` entry in the manifest. Opening the same file twice focuses the existing tab.
+
+```ts
+roxum.commands.registerCommand("my-extension.preview", (file) =>
+  roxum.window.openWebview("my-extension.viewer", file.path, file.name),
+);
+```
+
+## The ready handshake
+
+The page sends `ready` when it loads. Send data after you receive that message. Data sent earlier is lost.
+
+```ts
+context.subscriptions.push(
+  roxum.window.onDidReceiveWebviewMessage("my-extension.viewer", async (filePath, raw) => {
+    try {
+      const msg = JSON.parse(raw);
+      if (msg.type !== "ready") return;
+
+      const text = await roxum.workspace.readTextFile(filePath);
+      await roxum.window.postWebviewMessage(
+        "my-extension.viewer",
+        filePath,
+        JSON.stringify({ type: "csv", text, name: filePath.split("/").pop() }),
+      );
+    } catch (e) {
+      console.log("viewer failed:", String(e));
+    }
+  }),
+);
+```
+
+Viewer callbacks receive the file path as `instanceId`. Sidebar panel callbacks receive an empty string.
+
+## The page
+
+Reference bundled files with relative paths. They are inlined when the extension is built.
+
+```html title="webview/index.html"
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="status">Loading…</div>
+  <table id="table"></table>
+  <script src="main.js"></script>
+</body>
+</html>
+```
+
+```js title="webview/main.js"
+window.onRoxumMessage = (raw) => {
+  const msg = JSON.parse(raw);
+  if (msg.type === "csv") {
+    document.getElementById("status").textContent = `${msg.name}: ${msg.text.length} chars`;
+  }
+};
+```
+
+Rules for pages:
+
+- Use `<link rel="stylesheet" href="...">` and `<script src="..."></script>` with relative paths. Keep the closing `</script>` tag.
+- Remote scripts and stylesheets are blocked by the Content Security Policy.
+- Insert untrusted text with `textContent`, not `innerHTML`.
+- The page can only talk to the extension through `window.onRoxumMessage` and the host's message API.
+
+## Sidebar panels
+
+```ts
+roxum.window.onDidReceiveWebviewMessage("your-name.my-extension.panel", async (_instanceId, raw) => {
+  try {
+    const msg = JSON.parse(raw);
+    if (msg.type === "ready") {
+      await roxum.window.postWebviewMessage(
+        "your-name.my-extension.panel",
+        "",
+        JSON.stringify({ type: "state", count: 0 }),
+      );
+    }
+  } catch (e) {
+    console.log("panel failed:", String(e));
+  }
+});
+```
+
+The panel button uses the manifest `icon`. Without one, a default icon appears.
+
+## Related
+
+- [window](./window) for the full webview function list.
+- [Safety and limits](../Developing%20extensions/safety) for the sandbox rules.

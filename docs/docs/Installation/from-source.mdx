@@ -1,0 +1,18 @@
+---
+title: Build from source
+sidebar_position: 2
+---
+
+The app is built with [flutter](https://flutter.dev/). So the flutter sdk must be installed in your system and available in the `$PATH`.
+Please [install and setup](https://docs.flutter.dev/install) flutter before building Roxum.
+
+For running the app in an emulater or physical device connected via [`adb`](https://developer.android.com/tools/adb):
+```bash
+flutter run
+```
+
+For building the release apk:
+```bash
+flutter build apk --release
+```
+This will generate the release apk in the `build` folder

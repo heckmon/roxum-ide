@@ -1,0 +1,71 @@
+---
+title: Safety and limits
+sidebar_position: 2
+description: What extensions can and cannot do, and how to write code that does not break the runtime.
+---
+
+# Safety and limits
+
+Extensions run in the same txiki.js process as the app's extension host. They are not sandboxed from each other, so write them as if they have the permissions of the app.
+
+## What extensions can reach
+
+- The `roxum` API, documented in [APIs](./developing-extensions/APIs/window).
+- The `tjs:*` standard library modules the runtime provides, such as `tjs:path`. The SDK types only the modules Roxum has documented. Other `tjs:*` imports compile as `any`, so check them at runtime.
+- Files inside the project workspace, through `workspace.readTextFile` and `workspace.listDirectory`.
+- Alpine commands, through `alpine.runCommand`, which is sandboxed.
+
+## What extensions cannot reach
+
+- Files outside the workspace through the `roxum` API. `readTextFile` throws for paths outside the project.
+- Other extensions' state. Each extension has its own subscriptions and command registrations.
+- The app's UI tree. Extensions show messages and webviews, and nothing else.
+
+## Webview rules
+
+Webviews render in a sandboxed browser view with a strict Content Security Policy:
+
+- Scripts and styles must be bundled with the extension. Remote scripts and stylesheets are blocked.
+- Navigation is limited to the initial page. Links to other sites do not open.
+- Use `textContent` for any text from files or the network. Do not use `innerHTML` with untrusted data.
+- The page can talk to the extension only through `window.onRoxumMessage` and `postWebviewMessage`.
+
+## Paths in the manifest
+
+Every `main`, `html`, and `icon` path must stay inside the project folder. Paths that escape with `../`, or are absolute, fail the build.
+
+## Runtime rules that keep the app stable
+
+An uncaught error in an async handler stops the extension runtime, which affects every extension. Follow these rules:
+
+- Wrap the body of every async callback in `try`/`catch`.
+- Await every promise you start, or attach a `.catch`.
+- Keep handlers short. Long synchronous loops block other extensions' messages.
+- Release resources you create outside `context.subscriptions` in `deactivate()`.
+
+```ts
+roxum.window.onDidReceiveWebviewMessage("my-extension.viewer", async (filePath, raw) => {
+  try {
+    const msg = JSON.parse(raw);
+    // ...
+  } catch (e) {
+    console.log("viewer failed:", String(e));
+  }
+});
+```
+
+## Size and time limits
+
+- `workspace.readTextFile` refuses files over 20 MB.
+- Commands invoked from the app time out after 10 seconds. Return quickly, and do long work in the background.
+- Language server installs time out after 10 minutes.
+
+## Language servers and installs
+
+- `install` runs in Alpine. Make it idempotent, for example `command -v ccls || apk add ccls`.
+- A failed install rolls back the extension install and shows the error in the marketplace.
+- `uninstall` runs when the extension is removed. Remove only what your install added.
+
+## Reporting problems
+
+Use the debugger page's log to see errors from your extension. Include the extension id, the log lines, and the steps to reproduce when you report a problem to the registry maintainers.
