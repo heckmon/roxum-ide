@@ -1,164 +1,68 @@
- <p align="left">
-  <a href="./README.md">English</a> |
-  <a href="./README-CN.md">简体中文</a> |
-  <a href="./README-ES.md">Español</a>
-</p>
-
 # Roxum IDE
 
-Roxum IDE 是一款基于 Flutter 构建、以移动设备为优先的 Android 代码编辑器和轻量级 IDE。
+Roxum IDE 是一款基于 Flutter 构建、专为 Android 设计的移动优先代码编辑器和轻量级 IDE。
 
-它将代码编辑、终端工作流、Git/GitHub 工具、AI 辅助、运行环境下载以及深度自定义功能整合到一个应用中。
+它集成了完整的 Alpine Linux 后端、Git/GitHub 工具、AI 辅助功能以及丰富的自定义选项。
 
 #### Roxum 使用强大的 [code_forge](https://github.com/heckmon/code_forge) 软件包作为编辑器引擎。
 
-<a href="https://play.google.com/store/apps/details?id=com.roxum">
-  <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="60">
-</a>
-
 > [!NOTE]
-> 当前版本仍存在一些问题，对于非 Play Store 用户来说，应用体积也比较庞大。
->
-> 即将推出的 v3.0.0 版本旨在解决这些问题。不过，部分计划中的改动可能与 Google Play 政策冲突。因此，Roxum 的未来版本可能会从 Play Store 转移到 F-Droid 和 GitHub Releases。
+> 本项目并非由 AI 随意生成的低质量代码项目。贡献者列表中的 Claude 是通过 PR [#76](https://github.com/heckmon/roxum-ide/pull/76) 引入的。\<br>
+> 因此，我们不再接受低质量的 AI 生成 PR 和 LLM 提供商集成 PR。未来将推出新的扩展 API，以便通过扩展方式添加新的 LLM 提供商。
+
+## 可用情况
+
+目前，Roxum 仅在 Google Play 商店和 GitHub Releases 上提供，未来将很快发布到 F-Droid 及其他应用商店。\<br>
+
+\<a href="[https://play.google.com/store/apps/details?id=com.roxum](https://play.google.com/store/apps/details?id=com.roxum)">   \<img src="[https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png](https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png)" height="60"> \</a>
 
 ---
 
-<details>
-<summary><h2>v3.0.0 即将推出的新功能</h2></summary>
+## 扩展
 
-### rox – Roxum 包管理器
+### 有关扩展开发，请参阅[文档](https://heckmon.github.io/roxum-ide/docs/Extension/intro)。
 
-- 安装各种 Linux 工具，不再局限于预定义的编译器。
-- 这种实现方式可能与 [Google Play 政策](https://support.google.com/googleplay/android-developer/answer/16559646) 存在冲突。
-
-### 自定义扩展支持
-
-- 像 VS Code 一样构建自定义扩展。
-- 通过应用内扩展商店安装其他用户开发的扩展。
-- 使用 Lua 作为扩展脚本语言，类似于 Neovim。
-
-</details>
+目前，[仅有两个](https://github.com/heckmon/roxum-core)扩展已发布，分别提供 Python 和 C/C++ 支持。更多扩展即将推出。
 
 ---
 
-## 功能列表
+## 3.0.0 版本更新内容
 
-- **完全免费且开源。**
-- **内置 Termux 支持，可将 Termux 用作后端。**
-- **下载或加载本地 GGUF LLM 模型，实现离线聊天和代码补全。**
-- **支持主流编程语言的离线编译器和扩展。**
-- **内置 245 款主题，并支持创建自定义主题。**
-- **内置终端。**
-- **采用 Rope 和 Sum Tree 数据结构的高性能编辑器后端，设计理念类似 Zed 编辑器。**
-- **AI 代码补全。**
-- **支持 LSP（代码提示、自动补全、错误高亮、悬停信息等）。**
-- **集成 Git 和 GitHub。**
-- **支持 SSH，可连接远程系统。**
-- **支持集成外部 AI 服务提供商，实现 Agentic Editing（智能代理辅助编辑）。**
+- 使用 [Alpine Linux](https://alpinelinux.org/) 替换了内置的编译器和运行时环境。
+- 新增类似 VS Code 的 JS/TS 扩展 API。你可以创建自己的扩展，并将其发布到 [Roxum 扩展注册库](https://github.com/heckmon/roxum-extensions)。
+- 修复了 Copilot 身份验证错误，并新增使用情况指示器。
+- 通过 PR #71、#72、#73、#75、#76 和 #77 添加了第三方 AI 提供商。
 
 ---
 
 ### 应用截图
 
-<table>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/home.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag_diff.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/rt-roxum.jpg" width="100%"></td>
-  </tr>
-  <tr>
-    <td><img src="https://lh3.googleusercontent.com/o8_GNH3SBQnbnrJWduWE9xbW-RF8NBO3iphBx1mEc_gVYbSkyAGZyy5zEcMTGupt_1oCQipOpZMwbjlhJgbjyEs" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ext.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/diag.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/accnt.jpg" width="100%"></td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/explorer.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/lsp.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ai_cmpl.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/themes.jpg" width="100%"></td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/git_diff.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/gguf.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/termenu.jpg" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/term.jpg" width="100%"></td>
-  </tr>
-</table>
+\<table>   \<tr>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/home.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/home.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag_diff.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ag_diff.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/rt-roxum.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/rt-roxum.jpg)" width="100%">\</td>   \</tr>   \<tr>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/alpine.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/alpine.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/mktplace.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/mktplace.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/diag.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/diag.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/accnt.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/accnt.jpg)" width="100%">\</td>   \</tr>   \<tr>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/explorer.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/explorer.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/lsp.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/lsp.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ai_cmpl.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ai_cmpl.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/themes.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/themes.jpg)" width="100%">\</td>   \</tr>   \<tr>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/git_diff.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/git_diff.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/gguf.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/gguf.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/termenu.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/termenu.jpg)" width="100%">\</td>     \<td>\<img src="[https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/term.jpg](https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/term.jpg)" width="100%">\</td>   \</tr> \</table>
 
 ---
 
-# 如果你所在的国家或地区无法访问 Play Store
-
-## 从 [Releases](https://github.com/heckmon/roxum-ide/releases) 下载完整 APK
-
-#### 或者
-
 ## 从源代码构建
-
-本节主要面向中国等无法访问 Play Store 的用户。其他用户建议按照上面的说明，从 Play Store 下载功能完整的 APK。
 
 克隆此仓库，然后按照以下步骤操作：
 
-请确保系统已安装 [git-lfs](https://git-lfs.com/)，并且可以通过系统的 `PATH` 环境变量访问它。不要跳过此步骤，因为编译器和解释器存储在 GitHub Large File Storage（Git LFS）中。
-
-#### 1）将应用构建为 `aab` Bundle
-
-> [!NOTE]
->
-> 为了在构建中包含所有编译器、解释器和扩展，我们将应用构建为独立的 `aab` 文件，因此其体积会比从 Play Store 下载的 APK 更大。
->
-> Play Store 版本的体积较小，因为这些外部依赖项会在用户请求使用相应的编译器、解释器或扩展时按需下载。
-
 开始之前，请确保已安装必要的 Flutter 和 Android 开发工具。
 
-### 使用 Flutter
+### 在模拟器或实体设备上运行应用：
 
 ```bash
 flutter run
 ```
 
----
-
-### 或者
-
-### 使用 gradlew
+### 构建 APK：
 
 ```bash
-cd android && ./gradlew -Ptarget-platform=android-arm64 :app:bundleRelease
+flutter build apk --release
 ```
 
-生成的文件位于：
-
-`build/app/outputs/bundle/release/app-release.aab`
-
-#### 2）从 AAB 创建 APK
-
-要在设备上安装 AAB，首先需要将其转换为 APK。
-
-请从官方仓库下载最新版本的 bundletool：
-
-https://github.com/google/bundletool/releases
-
-然后执行以下命令生成 APK：
-
-```bash
-java -jar path/to/bundletool.jar build-apks --bundle=your_app/build/app/outputs/bundle/release/app-release.aab --output=output.apks --mode=universal
-```
-
-这将在当前目录下生成一个名为 `output.apks` 的文件。
-
-#### 3）安装 APK
-
-确保已通过 `adb` 连接 Android 模拟器或实体设备。
-
-```bash
-java -jar /path/to/bundletool.jar install-apks --apks=output.apks
-```
+APK 文件将生成在 `build` 目录中。
 
 ---
 
 特别感谢 ♥️
 
-- [@MaximoMachado](https://github.com/MaximoMachado) — 为 Play Store 版本的发布提供了资金支持。
+- [@MaximoMachado](https://github.com/MaximoMachado) — 为 Google Play 商店版本的发布提供了资金支持。

@@ -11,6 +11,10 @@ It comes with a full blown alpine linux backend, Git/GitHub tooling, AI assistan
 
 #### Roxum uses the powerful [code_forge](https://github.com/heckmon/code_forge) package as the editor engine.
 
+> [!NOTE]
+> This project is not a vibecoded slop, the claude in the contributors list is introduced in the PR [#76](https://github.com/heckmon/roxum-ide/pull/76).<br>
+> Therefore, low effort AI PRs and LLM provider PRs are not allowed anymore. A new extension API will be included soon for adding new LLM provider submissions.
+
 ## Availability
 Currently, roxum is available in playstore and github releases only, and will be pubslished in F-droid and other app stores soon. <br>
 
