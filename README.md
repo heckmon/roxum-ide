@@ -19,6 +19,8 @@ Currently, roxum is available in playstore and github releases only, and will be
 </a>
 
 ---
+### For developing extensions, refer the [docs](https://heckmon.github.io/roxum-ide/docs/Extension/intro).
+---
 
 ## What's new in 3.0.0:
   - Replaced bundled compilers and runtimes with [Alpine linux](https://alpinelinux.org/).
@@ -26,6 +28,7 @@ Currently, roxum is available in playstore and github releases only, and will be
   - Fixed copilot auth errors and added new usage indicator.
   - Added third party AI providers via #71, #72, #73, #75, #76 and #77.
 ---
+
 
 ### Gallery
 
