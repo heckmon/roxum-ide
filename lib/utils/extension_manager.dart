@@ -32,6 +32,7 @@ class ExtensionManager {
   final Set<String> _lspUninstalling = {};
   final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
   final ValueNotifier<Set<String>> installedIds = ValueNotifier(const {}),  busyIds = ValueNotifier(const {});
+  final ValueNotifier<Map<String, String>> installedCommits = ValueNotifier(const {});
 
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
@@ -226,7 +227,18 @@ class ExtensionManager {
   Future<void> _refreshInstalledIds() async {
     final box = await _openInstallBox();
     installedIds.value = box.keys.map((k) => k.toString()).toSet();
+    installedCommits.value = {
+      for (final k in box.keys) 
+        k.toString(): ((box.get(k) as Map?)?['commit'] as String?) ?? '',
+    };
   }
+
+  bool hasUpdate(Extension ext) {
+    final installed = installedCommits.value[ext.id];
+    return installed != null && installed.isNotEmpty && installed != ext.latestCommit;
+  }
+
+  static String shortCommit(String commit) => commit.length > 7 ? commit.substring(0, 7) : commit;
 
   void _setBusy(String id, bool on) {
     final next = {...busyIds.value};

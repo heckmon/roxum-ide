@@ -440,6 +440,7 @@ class _ExtensionCardState extends State<_ExtensionCard> {
       builder: (context, _) {
         final installed = manager.installedIds.value.contains(ext.id);
         final busy = manager.busyIds.value.contains(ext.id);
+        final outdated = manager.hasUpdate(ext);
 
         return Padding(
           padding: const EdgeInsets.all(3),
@@ -492,25 +493,36 @@ class _ExtensionCardState extends State<_ExtensionCard> {
                     ),
                   ),
                   trailing: busy
-                      ? IconButton(
-                          tooltip: _expanded ? 'Hide logs' : 'Show logs',
-                          icon: AnimatedRotation(
-                            turns: _expanded ? 0.5 : 0,
-                            duration: const Duration(milliseconds: 200),
-                            child: Icon(
-                              Icons.expand_more,
-                              color: appTheme.selectScreenCardTextColor,
-                            ),
+                    ? IconButton(
+                        tooltip: _expanded ? 'Hide logs' : 'Show logs',
+                        icon: AnimatedRotation(
+                          turns: _expanded ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: Icon(
+                            Icons.expand_more,
+                            color: appTheme.selectScreenCardTextColor,
                           ),
-                          onPressed: () => setState(() => _expanded = !_expanded),
-                        )
-                      : installed
-                          ? IconButton(
-                              tooltip: 'Uninstall',
-                              icon: const Icon(Icons.delete_outline, color: Colors.red),
-                              onPressed: () => _uninstall(context, manager),
-                            )
-                          : null,
+                        ),
+                        onPressed: () => setState(() => _expanded = !_expanded),
+                      )
+                    : installed
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (outdated)
+                                IconButton(
+                                  tooltip: 'Update to ${ExtensionManager.shortCommit(ext.latestCommit)}',
+                                  icon: const Icon(Icons.system_update_alt, color: Colors.amber),
+                                  onPressed: () => _update(context, manager),
+                                ),
+                              IconButton(
+                                tooltip: 'Uninstall',
+                                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                onPressed: () => _uninstall(context, manager),
+                              ),
+                            ],
+                          )
+                        : null,
                 ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 200),
@@ -538,6 +550,15 @@ class _ExtensionCardState extends State<_ExtensionCard> {
         );
       },
     );
+  }
+
+  Future<void> _update(BuildContext context, ExtensionManager manager) async {
+    try {
+      await manager.installExtension(widget.ext);
+      ExtensionManager.showInfoMessage('Updated ${widget.ext.name}');
+    } catch (e) {
+      ExtensionManager.showErrorMessage('Update failed: $e');
+    }
   }
 
   Future<void> _uninstall(BuildContext context, ExtensionManager manager) async {
@@ -926,7 +947,7 @@ class _ExtensionAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge([manager.installedIds, manager.busyIds]),
+      animation: Listenable.merge([manager.installedIds, manager.installedCommits, manager.busyIds]),
       builder: (context, _) {
         final installed = manager.installedIds.value.contains(ext.id);
         final busy = manager.busyIds.value.contains(ext.id);
@@ -940,6 +961,23 @@ class _ExtensionAction extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             label: const Text('Installing…'),
+          );
+        } else if(installed && manager.hasUpdate(ext)) {
+          button = FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.amber.shade700,
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: .circular(8)),
+            ),
+            onPressed: enabled
+              ? () => _run(
+                  context,
+                  () => manager.installExtension(ext),
+                  'Updated ${ext.name}',
+                )
+              : null,
+            icon: const Icon(Icons.system_update_alt),
+            label: Text('Update to ${ExtensionManager.shortCommit(ext.latestCommit)}'),
           );
         } else if (installed) {
           button = OutlinedButton.icon(

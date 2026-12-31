@@ -90,7 +90,7 @@ The icon should be in either `svg` or `png` format.
 | `main` | Entry file relative to the project, usually `dist/extension.js`. |
 | `roxum.category` | The category of your extension. Available categories are `lsp`, `utils`, `theme`, `iconTheme`, `terminal`. If null, defaults to `utils`. |
 | `contributes.fileContextMenu` | Long-press entries in the explorer. |
-| `contributes.viewers` | Webviews that open as editor tabs. See [Webviews](../APIs/webviews). |
+| `contributes.viewers` | Webviews that open as editor tabs. See [Webviews](./APIs/webviews). |
 | `contributes.sidebarPanels` | Webviews that appear as drawer buttons. Each `id` must be unique across all extensions. |
 
 Icons are SVG or PNG files inside the project. A missing icon falls back to a default.
@@ -113,7 +113,7 @@ export function activate(context: roxum.ExtensionContext) {
 export function deactivate() {}
 ```
 
-Push every disposable onto `context.subscriptions`. The host disposes them when the extension unloads. See [Commands](../APIs/commands) and [Events](../APIs/events).
+Push every disposable onto `context.subscriptions`. The host disposes them when the extension unloads. See [Commands](./APIs/commands) and [Events](./APIs/events).
 
 ## The development loop
 
