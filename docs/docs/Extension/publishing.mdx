@@ -1,0 +1,356 @@
+---
+id: publishing
+title: Publishing an extension
+sidebar_label: Publishing
+description: How to publish a Roxum IDE extension to the public registry.
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Publishing an extension
+
+Roxum extensions are published through the public registry at [roxum-extensions](https://github.com/heckmon/roxum-extensions). The registry does not host your code. It records where your extension lives, which commit to use, and nothing else. Your code stays in your own repository, and the Roxum IDE downloads it from there.
+
+This page covers the whole process: project setup, what the build produces, how to submit an entry, what the automated checks enforce, how updates and removals work, and how to fix the most common errors.
+
+## How publishing works
+
+```
+your repo  ──(commit SHA)──▶  registry PR  ──(checks + review)──▶  extensions.json  ──▶  Roxum IDE
+```
+
+1. You create an extension repository, or a folder inside a repository you own.
+2. You build the extension, so `dist/extension.js` exists and is committed.
+3. You fork the registry and add one JSON file that points at your repository and commit.
+4. The registry's checks run on your pull request.
+5. A maintainer reviews and merges it.
+6. A bot regenerates `extensions.json` from the merged files.
+
+Nothing is installed or run during publishing. The IDE only reads `extensions.json`, then fetches the files at the commit you pinned.
+
+## Requirements
+
+Before you submit, make sure that:
+
+- The repository is public on GitHub, under your own account or an organization you belong to.
+- The extension's `package.json` has a `name`, a non-empty `description`, a `version` in `MAJOR.MINOR.PATCH` form, and a `publisher` equal to your GitHub login.
+- The `name` matches the file name you will use in the registry.
+- `dist/extension.js` (or whatever `main` points to) is committed at the commit you submit.
+- The extension has been tested in Roxum IDE at that commit.
+- The version is higher than every version you have released under this name before.
+
+## Project setup
+
+Create a project with the Roxum CLI:
+
+```bash
+npx @roxum/extension-sdk init my-extension
+cd my-extension
+npm install
+```
+
+The generator writes a `package.json`, a `tsconfig.json`, a `src/extension.ts` entry point, a `panels/` folder, and a `.gitignore`.
+
+### The manifest
+
+A typical `package.json` looks like this:
+
+```json
+{
+  "name": "roxum-js",
+  "version": "0.1.0",
+  "publisher": "heckmon",
+  "displayName": "Roxum ESLint",
+  "description": "JS runtime and language support for Roxum IDE",
+  "icon": "assets/icon.svg",
+  "main": "dist/extension.js",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit && roxum-dev build --project .",
+    "dev": "roxum-dev --project ."
+  },
+  "roxum": {
+    "category": "utils",
+    "contributes": {
+      "sidebarPanels": [
+        {
+          "id": "heckmon.roxum-js.panel",
+          "title": "roxum-js",
+          "html": "panels/index.html"
+        }
+      ]
+    }
+  }
+}
+```
+
+Field reference:
+
+| Field | Required | Rules |
+|---|---|---|
+| `name` | Yes | Lowercase letters, digits and hyphens, 3 to 40 characters. Must match the registry file name. |
+| `version` | Yes | `MAJOR.MINOR.PATCH`, for example `0.1.0`. Must be higher than every previous release. |
+| `publisher` | Yes | Your GitHub login, exactly. The IDE uses it in the extension ID (`publisher.name`). |
+| `description` | Yes | Non-empty. Shown on the marketplace page. |
+| `main` | Yes | Relative path to the bundled entry file, normally `dist/extension.js`. |
+| `icon` | No | Relative path to an `.svg` or `.png` file inside the extension folder. Omit it if you have no icon. |
+| `roxum.category` | No | Lowercase letters, digits and hyphens, 2 to 32 characters. Omit it if you do not want a category. |
+| `displayName` | No | Name shown to users. |
+
+Fields you leave out are simply not published. Nothing is written as `null`.
+
+:::caution
+`publisher` must match your GitHub login exactly. The registry rejects any other value, because the IDE uses it in the extension ID.
+:::
+
+### Build the extension
+
+```bash
+npm run build
+```
+
+This runs the typecheck, then bundles `src/extension.ts` into `dist/extension.js`. The bundle is a single ES module that targets the QuickJS engine used by the IDE. Node and Bun APIs are not available at runtime, so do not import them.
+
+Check the output before you commit it:
+
+```bash
+ls -l dist/extension.js
+grep -nE "require\(|from ['\"](node:|ws|fs|path)" dist/extension.js
+```
+
+The `grep` should print nothing. If it prints lines, you have imported a Node-only module, and the extension will fail to load in the IDE.
+
+:::note
+`dist/` is not ignored in the template. You must commit it, because the registry pins a commit and users receive exactly the files at that commit.
+:::
+
+### Commit and record the SHA
+
+Commit the source, the built bundle, and any assets:
+
+```bash
+git add -A
+git commit -m "Release 0.1.0"
+git push
+git rev-parse HEAD
+```
+
+Copy the 40-character output of `git rev-parse HEAD`. That is the commit you will publish.
+
+To make sure the commit exists on GitHub, check it from another clone or open it in the browser.
+
+## Monorepos and subdirectories
+
+Several extensions can share one repository. Put each extension in its own folder, with its own `package.json`.  
+This is how the roxum-core repo hosts multiple extension:
+
+```
+roxum-core/
+  roxum-python/
+    package.json
+    src/
+    dist/
+  roxum-c-cpp/
+    package.json
+    src/
+    dist/
+```
+
+In the registry entry, set `path` to the folder name. The validator then reads `package.json` from that folder, not from the repository root.
+
+A root-level repository is a single extension. If you do not set `path`, the repository name must equal the extension name.
+
+## Submitting an entry
+
+### Step 1: Fork the registry
+
+Fork the registry on GitHub, then clone your fork:
+
+```bash
+git clone https://github.com/<your-login>/roxum-extensions
+cd roxum-extensions
+git checkout -b add-roxum-python
+```
+
+### Step 2: Create the entry file
+
+Create `extensions/<name>.json` with exactly these fields:
+
+```json
+{
+  "repo": "https://github.com/<usernam>/<my-extension>",
+  "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
+}
+```
+
+If you have a single mono repo with multiple extensions like the [roxum-core](https://github,com/heckmon/roxum-core), specify the path. For example:
+```json
+{
+  "repo": "https://github.com/<usernam>/<repo>",
+  "path": "my-ext1",
+  "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
+}
+```
+
+| Field | Required | Description |
+|---|---|---|
+| `repo` | Yes | HTTPS URL of your repository. The owner must be your GitHub login. |
+| `commit` | Yes | Full 40-character SHA of the commit to publish. |
+| `path` | No | Folder inside the repository that holds the extension. Letters, digits, `-`, `_` and `/` only. No `..`. |
+
+No other fields are allowed. The registry fills in `author`, `description`, `category`, `icon` and the other metadata from the commit itself.
+
+:::warning
+Do not add `author`, `description`, `category` or `icon` to the entry file. They are rejected, and they are read from `package.json` at the pinned commit.
+:::
+
+### Step 3: Commit and open a pull request
+
+```bash
+git add extensions/roxum-python.json
+git commit -m "Add roxum-python"
+git push -u origin add-roxum-python
+```
+
+Open a pull request against the registry's `main` branch. A few rules apply:
+
+- Change only your own entry files. Any other file, including `extensions.json`, `scripts/`, `.github/`, or another author's entry, makes the check fail.
+- Keep one extension per pull request.
+- Rebase onto the latest `main` before you open the pull request, or whenever the checks report errors that do not relate to your files.
+
+## What the checks enforce
+
+The `verify` workflow runs on every pull request and must pass before the pull request can be merged. It checks:
+
+**File scope**
+- Only `extensions/<name>.json` files change.
+
+**Ownership**
+- Only the owner can change or remove an entry. The owner is the GitHub login of the repository in the entry.
+- Owners cannot transfer an entry to someone else in a pull request.
+
+**Entry file**
+- The file is valid JSON.
+- It contains only `repo`, `commit` and `path`.
+- The file name follows the name rules: lowercase letters, digits and hyphens, 3 to 40 characters.
+- The name is not reserved (`roxum`, `core`, `official`, `builtin`).
+
+**Repository and path**
+- The `repo` URL is under your GitHub login.
+- `path` is a safe relative path.
+- No two entries point at the same repository and path.
+
+**Commit**
+- `commit` is a full 40-character SHA.
+- The commit can be fetched from the repository.
+
+**Package metadata at the commit**
+- `package.json` exists at `path` (or the repository root when `path` is empty).
+- `name` equals the file name.
+- `description` is non-empty.
+- `publisher` equals your GitHub login.
+- `version` is `MAJOR.MINOR.PATCH`.
+- `roxum.category`, if present, follows the category rules.
+- `icon`, if present, is a relative `.svg` or `.png` path that exists in the commit.
+- For a root-level repository, the repository name equals the extension name.
+
+**Versioning**
+- The version is higher than every version previously published under this name.
+
+If any check fails, the workflow lists every problem. Fix them, push to the same branch, and the checks run again.
+
+:::tip
+You can run most of these checks locally before pushing. Confirm that `package.json` at your path has the right `name`, `publisher` and `version`, and that the commit exists:
+
+```bash
+git cat-file -t <commit-sha>   # prints "commit" when the SHA exists
+```
+:::
+
+## Review and merge
+
+A maintainer reviews every pull request before it is merged. The review covers:
+
+- The entry file matches your repository and commit.
+- The commit contains the extension you expect.
+- The extension does what its description says.
+
+Merging is manual. The checks confirm that the metadata is consistent, but they do not read your code. Keep the repository and the commit you submit easy to review.
+
+After a merge, the `build-index` workflow runs. It reads every entry at its pinned commit, extracts the metadata, and regenerates `extensions.json`. That file is the only source the IDE reads.
+
+## Updating an extension
+
+To release a new version:
+
+1. Change your code, then bump the version in `package.json`:
+
+   ```bash
+   npm version patch --no-git-tag-version
+   ```
+
+   Use `minor` or `major` for larger changes. The new version must be higher than every version you have published under this name.
+
+2. Rebuild the bundle, so `dist/extension.js` matches your source:
+
+   ```bash
+   bun run build
+   ```
+
+3. Commit, push, and copy the new SHA:
+
+   ```bash
+   git add -A
+   git commit -m "Release 0.1.1"
+   git push
+   git rev-parse HEAD
+   ```
+
+4. In your fork of the registry, update `commit` in `extensions/<name>.json`, then open a new pull request.
+
+Pull requests that pin a new commit without a version bump fail the version check. Pull requests that pin the same commit as `main` are accepted without a version check, since nothing new is released.
+
+## Removing an extension
+
+Open a pull request that deletes `extensions/<name>.json`. Only the owner can do this. Once the pull request is merged, the extension disappears from `extensions.json`.
+
+The name stays reserved for your login. Its previous versions still count in the version check, so a new extension under the same name must use a higher version than the one you removed.
+
+## Common errors
+
+| Message | Cause | Fix |
+|---|---|---|
+| `not allowed in an extension submission` | The pull request changed a file outside `extensions/`. | Create a new branch with only your entry file. |
+| `is owned by '<login>'; you cannot change or remove it` | You tried to change an entry that belongs to someone else. | Do not touch that entry. Publish your own extension under a different name. |
+| `repo URL must be under github.com/<login>/` | The repository is not in your account. | Move it to your account, or ask a maintainer about organization hosting. |
+| `commit must be a full 40-character SHA` | You used a short SHA or a branch name. | Use the output of `git rev-parse HEAD`. |
+| `cannot fetch commit` | The commit does not exist, or the repository is private. | Push the commit, and make sure the repository is public. |
+| `package.json missing or invalid` | The file is absent at the path, or contains invalid JSON. | Check the path and the JSON syntax at that commit. |
+| `package.json name is ..., expected ...` | The `name` field does not match the file name. | Rename the entry file or the `name` field so they match. |
+| `publisher must be '<login>'` | The `publisher` field does not match your login. | Set `publisher` to your GitHub login, then commit again. |
+| `version must be higher than the previous release` | The version was not bumped. | Run `npm version patch`, then commit and update the entry. |
+| `icon file ... is missing` | The icon path is wrong, or the file was not committed. | Commit the icon, then check the path in `package.json`. |
+| `point at the same repo and path` | Another entry already uses this repository and path. | Remove the duplicate entry, or use a different path. |
+
+## FAQ
+
+**Can one repository contain several extensions?**
+Yes. Put each extension in its own folder, and set `path` in each entry.
+
+**Can I publish from an organization?**
+The repository must be under your own GitHub login. Organization hosting needs a maintainer decision, so ask first.
+
+**Does the registry read my source code?**
+No. The checks read `package.json` and the icon. Maintainers review the code before they merge.
+
+**Do I need to publish a new entry for each version?**
+No. Update the `commit` in the existing entry, then open a pull request.
+
+**Why is my extension missing from the marketplace after merging?**
+The `build-index` workflow has to finish first. Check the Actions tab of the registry. If it failed, the index was not regenerated, and the error is in the workflow log.
+
+**What happens if my repository is deleted?**
+The IDE can no longer fetch the commit, so installs fail. Keep your repository public and available.

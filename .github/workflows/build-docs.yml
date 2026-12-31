@@ -1,0 +1,182 @@
+name: Build and Release Roxum IDE
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Android Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Configure Android
+        shell: bash
+        run: |
+          set -e
+
+          FLUTTER_BIN="$(readlink -f "$(command -v flutter)")"
+          FLUTTER_ROOT="$(dirname "$(dirname "$FLUTTER_BIN")")"
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+
+          VERSION="$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          content = Path("pubspec.yaml").read_text()
+          match = re.search(
+              r"(?m)^version:\s*['\"]?([^'\"\s#]+)",
+              content
+          )
+
+          if not match:
+              raise SystemExit("Could not find version in pubspec.yaml")
+
+          print(match.group(1))
+          PY
+          )"
+
+          VERSION_NAME="${VERSION%%+*}"
+
+          if [[ "$VERSION" == *"+"* ]]; then
+            VERSION_CODE="${VERSION##*+}"
+          else
+            VERSION_CODE=1
+          fi
+
+          mkdir -p android
+
+          cat > android/local.properties <<EOF
+          sdk.dir=$SDK_DIR
+          flutter.sdk=$FLUTTER_ROOT
+          flutter.buildMode=release
+          flutter.versionName=$VERSION_NAME
+          flutter.versionCode=$VERSION_CODE
+          EOF
+
+          echo "Flutter SDK: $FLUTTER_ROOT"
+          echo "Android SDK: $SDK_DIR"
+          echo "Version: $VERSION_NAME ($VERSION_CODE)"
+
+      - name: Flutter Pub Get
+        run: flutter pub get
+
+      - name: Configure Release Signing
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ALIAS }}
+        run: |
+          set -e
+
+          KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+
+          echo "$SIGNING_KEY" | base64 -d > "$KEYSTORE_PATH"
+
+          test -s "$KEYSTORE_PATH"
+
+          cat > android/key.properties <<EOF
+          storePassword=$KEY_STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$KEYSTORE_PATH
+          EOF
+
+          echo "Release signing configured."
+
+      - name: Build Release APK
+        run: |
+          set -e
+
+          flutter build apk --release
+
+          cp build/app/outputs/flutter-apk/app-release.apk roxum-full.apk
+
+          test -s roxum-full.apk
+
+      - name: Build Release App Bundle
+        run: |
+          set -e
+
+          flutter build appbundle --release
+
+          test -s build/app/outputs/bundle/release/app-release.aab
+
+      - name: Generate Release Notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+
+          mkdir -p distribution/whatsnew
+
+          gh api \
+            "repos/${{ github.repository }}/releases/generate-notes" \
+            -f tag_name="${{ github.ref_name }}" \
+            > "$RUNNER_TEMP/release-notes.json"
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.json"
+          data = json.loads(path.read_text())
+
+          notes = data.get("body", "").strip()
+
+          if not notes:
+              notes = "See the commits for details about this release."
+
+          Path("distribution/whatsnew/whatsnew-en-US").write_text(
+              notes + "\n"
+          )
+
+          print(notes)
+          PY
+
+      - name: Publish to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          packageName: com.roxum
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          tracks: internal,alpha,production
+          releaseName: Roxum v${{ github.ref_name }}
+          status: completed
+
+          whatsNewDirectory: distribution/whatsnew
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Roxum v${{ github.ref_name }}
+          body_path: distribution/whatsnew/whatsnew-en-US
+          generate_release_notes: false
+          draft: false
+          files: |
+            roxum-full.apk
+            build/app/outputs/bundle/release/app-release.aab

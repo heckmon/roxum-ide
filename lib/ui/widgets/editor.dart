@@ -15,6 +15,10 @@ import 'package:roxum/utils/ai.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
+
+import '../../utils/constants.dart';
+import '../../utils/saf_write_back.dart';
 
 class CodeEditor extends StatefulWidget {
   final File filePath;
@@ -22,7 +26,7 @@ class CodeEditor extends StatefulWidget {
   final UndoRedoController undoRedoController;
   final ScrollController hscrollController;
   final ScrollController vscrollController;
-  final Language language;
+  final LanguageSpec language;
   final FindController findController;
   final bool showFindPanel;
   final VoidCallback? onFindPanelClose;
@@ -44,8 +48,6 @@ class CodeEditor extends StatefulWidget {
 }
 
 class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMixin {
-  double _initialFontSize = 10.0;
-  double _currentScale = 1.0;
   Timer? _saveTimer, _statusRefreshTimer;
   Timer? _copilotDebounceTimer;
   StreamSubscription<CopilotState>? _copilotSubscription;
@@ -74,10 +76,9 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
         controller.openFile = widget.filePath.path;
         controller.notifyListeners();
       }
-    } catch (_) {
-    }
-    final generalState = context.read<GeneralBloc>().state;
-    final configState = context.read<ConfigBloc>().state;
+    } catch (_) {}
+
+    final configState = context.read<ConfigCubit>().state;
     
     _setupCopilotListener();
     
@@ -89,11 +90,12 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
         _requestCopilotCompletion();
       }
       
-      if (generalState.generalSettings['autoSave'] ?? true) {
+      if (configState.codeForgeConfig['autoSave'] ?? true) {
         _saveTimer?.cancel();
-        _saveTimer = Timer(const Duration(milliseconds: 85), () {
+        _saveTimer = Timer(const Duration(milliseconds: 200), () {
           try {
             controller.saveFile();
+            SafWriteBack.instance.markDirty(widget.filePath.path);
           } catch (_) {}
           _statusRefreshTimer?.cancel();
           _statusRefreshTimer = Timer(const Duration(milliseconds: 400), () {
@@ -187,7 +189,7 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
     final copilotBloc = context.read<CopilotBloc>();
     final state = copilotBloc.state;
     
-    if (!state.isEnabled || state.status != CopilotStatus.signedIn) {
+    if (!state.isEnabled || state.status != CopilotStatus.signedIn || !state.isLspRunning) {
       return;
     }
     
@@ -260,84 +262,62 @@ class _CodeEditorState extends State<CodeEditor> with AutomaticKeepAliveClientMi
   Widget build(BuildContext context) {
     super.build(context);
     final codeController = widget.codeController;
-    return BlocBuilder<GeneralBloc, GeneralState>(
-      builder: (context, generalState) {
-        return BlocBuilder<ConfigBloc, ConfigState>(
-          builder: (context, configState) {
-            return GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onScaleStart: (details) {
-                if (details.pointerCount == 2) {
-                  _initialFontSize = configState.fontSize;
-                }
-              },
-              onScaleUpdate: (details) {
-                if (details.pointerCount == 2) {
-                  _currentScale = details.scale;
-                  double newFontSize = _initialFontSize * _currentScale;
-                  newFontSize = newFontSize.clamp(8.0, 48.0);
-                  context.read<ConfigBloc>().add(
-                    SetFontSize(fontSize: newFontSize),
-                  );
-                }
-              },
-              child: BlocBuilder<AIBloc, AIState>(
-                builder: (context, aiState) {
-                  final ext = path.extension(widget.filePath.path).toLowerCase();
-                  final primaryMode = widget.language.language;
-
-                  return CodeForge(
-                    codeForgeFeatures: CodeForgeFeatures(
-                      enableMinimap: false,
-                      useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
-                      lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
-                      enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
-                      enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
-                    ),
-                    tabSize: (configState.codeForgeConfig['tabSize'] ?? 2) as int,
-                    key: ValueKey('${widget.filePath.path}:${widget.language.name}'),
-                    horizontalScrollController: null,
-                    verticalScrollController: null,
-                    language: primaryMode,
-                    extraLanguages: (() {
-                      if (ext == '.tsx' || ext == '.jsx' || ext == '.md') {
-                        final Mode? xmlMode = langxml.language;
-                        if (xmlMode != null) {
-                          return <Mode>[xmlMode];
-                        }
-                      }
-
-                      return const <Mode>[];
-                    })(),
-                    customCodeSnippets: widget.language.customCodeSnippet,
-                    filePath: widget.filePath.path,
-                    codeForgeStyling: CodeForgeStyling(
-                      selectionStyle: CodeSelectionStyle(
-                        selectionColor: Colors.blueAccent.withAlpha(80),
-                        cursorBubbleColor: Colors.blue,
-                      ),
-                      matchedWordStyle: const MatchedWordStyle(
-                        currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
-                        otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
-                      ),
-                      textStyle: TextStyle(
-                        fontFamily: configState.codeForgeConfig['fontFamily'],
-                        fontSize: configState.fontSize,
-                      ),
-                    ),
-                    editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[configState.codeForgeConfig['theme']],
-                    controller: codeController,
-                    undoController: widget.undoRedoController,
-                    findController: widget.findController,
-                    finderBuilder: (context, findController) {
-                      return FindPanelWidget(
-                        controller: findController,
-                        onClose: widget.onFindPanelClose,
-                      );
-                    },
-                  );
-                },
+    return BlocBuilder<ConfigCubit, ConfigState>(
+      builder: (context, configState) {
+        return BlocBuilder<AIBloc, AIState>(
+          builder: (context, aiState) {
+            final ext = path.extension(widget.filePath.path).toLowerCase();
+            final primaryMode = widget.language.language;
+        
+            return CodeForge(
+              codeForgeFeatures: CodeForgeFeatures(
+                enableMinimap: false,
+                useSpaceAsTab: (configState.codeForgeConfig['useSpaceAsTab'] ?? false) as bool,
+                lineWrap: (configState.codeForgeConfig['lineWrap'] ?? false) as bool,
+                enableFolding: (configState.codeForgeConfig['enableFolding'] ?? true) as bool,
+                enableGuideLines: (configState.codeForgeConfig['indentLineStatus'] ?? true) as bool,
               ),
+              tabSize: (configState.codeForgeConfig['tabSize'] ?? 2) as int,
+              key: ValueKey('${widget.filePath.path}:${widget.language.name}'),
+              horizontalScrollController: null,
+              verticalScrollController: null,
+              language: primaryMode,
+              extraLanguages: (() {
+                if (ext == '.tsx' || ext == '.jsx' || ext == '.md') {
+                  final Mode? xmlMode = langxml.language;
+                  if (xmlMode != null) {
+                    return <Mode>[xmlMode];
+                  }
+                }
+        
+                return const <Mode>[];
+              })(),
+              customCodeSnippets: widget.language.customCodeSnippet,
+              filePath: widget.filePath.path,
+              codeForgeStyling: CodeForgeStyling(
+                selectionStyle: CodeSelectionStyle(
+                  selectionColor: Colors.blueAccent.withAlpha(80),
+                  cursorBubbleColor: Colors.blue,
+                ),
+                matchedWordStyle: const MatchedWordStyle(
+                  currentMatchStyle: TextStyle(backgroundColor: Color(0xFFFFA726)),
+                  otherMatchStyle: TextStyle(backgroundColor: Color(0x55FFFF00)),
+                ),
+                textStyle: TextStyle(
+                  fontFamily: configState.codeForgeConfig['fontFamily'],
+                  fontSize: configState.codeForgeConfig['editorFontSize'],
+                ),
+              ),
+              editorTheme: getMergedHighlightThemes(configState.codeForgeConfig)[configState.codeForgeConfig['theme']],
+              controller: codeController,
+              undoController: widget.undoRedoController,
+              findController: widget.findController,
+              finderBuilder: (context, findController) {
+                return FindPanelWidget(
+                  controller: findController,
+                  onClose: widget.onFindPanelClose,
+                );
+              },
             );
           },
         );
@@ -371,7 +351,6 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   late final AppTheme appTheme;
   late final CodeForgeController controller;
   late final UndoRedoController undoRedoController;
-  late Language language;
   late final File file;
   late final String ext;
   final GlobalKey<_CodeEditorState> _editorKey = GlobalKey();
@@ -380,8 +359,10 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   PendingEditFile? _pendingEdits;
   bool _isApplyingPendingAction = false;
   Timer? _pendingRefreshTimer;
+  LanguageSpec? _languageOverride;
+  LanguageSpec get language => _languageOverride ?? widget.editor.languageDetails;
 
-  String _lspLanguageIdForPath(Language lang, String filePath) {
+  String _lspLanguageIdForPath(LanguageSpec lang, String filePath) {
     return lspLanguageIdForFile(language: lang, filePath: filePath);
   }
 
@@ -411,19 +392,18 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     return painter.width + chromeWidth + horizontalPadding;
   }
 
-  Future<void> _overrideLanguage(Language selectedLanguage) async {
+  Future<void> _overrideLanguage(LanguageSpec selectedLanguage) async {
     if (selectedLanguage.name == language.name) return;
 
     final activeEditorBloc = context.read<ActiveEditorBloc>();
-    final codeForgeConfig = context.read<ConfigBloc>().state.codeForgeConfig;
-
+    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
     LspConfig? nextLspConfig;
     if (codeForgeConfig['enableLSP'] == true) {
       nextLspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
         languageId: _lspLanguageIdForPath(selectedLanguage, file.path),
         ext: lspServerExtForFilePath(file.path),
         executable: selectedLanguage.lspExecutable,
-        args: selectedLanguage.args ?? const [],
+        args: selectedLanguage.args,
       );
     }
 
@@ -452,7 +432,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     }
 
     setState(() {
-      language = selectedLanguage;
+      _languageOverride = selectedLanguage;
       controller.lspConfig = nextLspConfig;
     });
 
@@ -468,7 +448,6 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     appTheme = widget.appTheme;
     controller = editor.controller;
     undoRedoController = editor.undoRedoController;
-    language = editor.languageDetails;
     file = editor.file;
     ext = path.extension(file.path);
     _reloadPendingEdits();
@@ -490,6 +469,21 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     if (oldWidget.editor.file.path != widget.editor.file.path) {
       _reloadPendingEdits();
     }
+  }
+
+  List<LanguageSpec> get _languageOptions {
+    final seen = <String>{};
+    return [
+      for (final l in languages)
+        if (seen.add(l.name)) l,
+    ];
+  }
+
+  LanguageSpec _resolveLanguage(List<LanguageSpec> options) {
+    return options.firstWhere(
+      (l) => l.name == language.name,
+      orElse: () => options.first,
+    );
   }
 
   Future<void> _reloadPendingEdits({bool silent = false}) async {
@@ -722,7 +716,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     final beforeCursor = text.substring(0, cursorOffset);
     final cursorColumn = cursorOffset - lineStartOffset;
 
-    final prompt = '''Language: ${language.name}\nFile: ${file.path}\nCode:\n$beforeCursor<|CURSOR|>${text.substring(cursorOffset)}''';
+    final prompt = '''LanguageSpec: ${language.name}\nFile: ${file.path}\nCode:\n$beforeCursor<|CURSOR|>${text.substring(cursorOffset)}''';
 
     try {
       if (completionModel is LocalLlama) {
@@ -806,7 +800,73 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     }
   }
 
-  Widget bottomTool(
+  Future<bool> _copilotServerInstalled() async {
+    return await Directory('$extensionDir/copilot-language-server').exists() &&
+    await File('$binDir/node').exists();
+  }
+
+  void _showCopilotSnack(String message, {Color? color}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<bool> _ensureCopilotLspRunning() async {
+    final bloc = context.read<CopilotBloc>();
+    final state = bloc.state;
+
+    if (state.isLspRunning) return true;
+
+    if (!state.isEnabled) {
+      _showCopilotSnack('Enable Copilot in settings first.');
+      return false;
+    }
+    if (state.status != CopilotStatus.signedIn) {
+      _showCopilotSnack('Sign in to GitHub Copilot in settings first.');
+      return false;
+    }
+    if (state.isLspStarting) {
+      _showCopilotSnack('Copilot is starting, try again in a moment.');
+      return false;
+    }
+    if (!await _copilotServerInstalled()) {
+      _showCopilotSnack(
+        'Copilot completion server is not installed. Install it from Downloads.',
+        color: Colors.red,
+      );
+      return false;
+    }
+
+    _showCopilotSnack('Starting Copilot completion server…');
+    bloc.add(CopilotInitialize(
+      configPath: filesDir,
+      workspacePath: widget.workspacePath,
+    ));
+
+    try {
+      final result = await bloc.stream
+          .firstWhere((s) => !s.isLspStarting && (s.isLspRunning || s.error != null))
+          .timeout(const Duration(seconds: 45));
+
+      if (result.isLspRunning) return true;
+
+      _showCopilotSnack(
+        'Could not start Copilot: ${result.error ?? 'unknown error'}',
+        color: Colors.red,
+      );
+      return false;
+    } on TimeoutException {
+      _showCopilotSnack('Copilot took too long to start.', color: Colors.red);
+      return false;
+    }
+  }
+
+  Widget _bottomTool(
     bool isDark,
     dynamic iconData,
     VoidCallback? onPressed, [
@@ -880,20 +940,20 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
   Widget build(BuildContext context) {
     final sctrl = ScrollController();
     super.build(context);
-    final codeForgeConfig = context.watch<ConfigBloc>().state.codeForgeConfig;
+    final codeForgeConfig = context.watch<ConfigCubit>().state.codeForgeConfig;
     final activeEditorBloc = context.watch<ActiveEditorBloc>();
     final lspLanguageId = _lspLanguageIdForPath(language, file.path);
     final lspCacheKey = ActiveEditorBloc.buildLspCacheKey(
       workspacePath: widget.workspacePath,
       languageId: lspLanguageId,
     );
-    final lspExt = language.extension.isNotEmpty
-        ? language.extension[0]
+    final lspExt = language.extensions.isNotEmpty
+        ? language.extensions[0]
         : path.extension(file.path).replaceFirst('.', '');
     final isLspServerInstalled = isLspServerAvailable(
       ext: lspExt,
       executable: language.lspExecutable,
-      args: language.args ?? const [],
+      args: language.args,
     );
     final workspaceLspConfig = activeEditorBloc.sharedLspConfigs[lspCacheKey];
     final isWorkspaceLspRunning =
@@ -916,6 +976,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
     final inlayHintEnabled = isLspFeatureEnabled('inlayHint');
     final goToDefinitionEnabled = isLspFeatureEnabled('goToDefinition');
     final signatureHelpEnabled = isLspFeatureEnabled('signatureHelp');
+    final diag =  activeEditorBloc.currentEditor?.controller.diagnosticsNotifier;
 
     final pageContent = Column(
       children: [
@@ -956,6 +1017,32 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
           child: Row(
             mainAxisAlignment: .end,
             children: [
+              if(lspEnabled && diag != null)
+              ValueListenableBuilder(
+                valueListenable: diag,
+                builder: (_, diagValue, _) {
+                  return DefaultTextStyle(
+                    style: TextStyle(
+                      color: appTheme.selectScreenCardTextColor,
+                      fontSize: 11.5
+                    ),
+                    child: Row(
+                      spacing: 2,
+                      children: [
+                        const Icon(Icons.error_outline, color: Colors.red, size: 12),
+                        Text(diagValue.where((d) => d.severity == 1).length.toString()),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 12),
+                        Text(diagValue.where((d) => d.severity == 2).length.toString()),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.info_outline, color: Colors.blue, size: 12),
+                        Text(diagValue.where((d) => d.severity == 3).length.toString())
+                      ],
+                    ),
+                  );
+                }
+              ),
+              const Expanded(child: SizedBox()),
               ValueListenableBuilder(
                 valueListenable: cursor,
                 builder: (_, lineColValue, _) {
@@ -973,45 +1060,50 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                 padding: const EdgeInsets.only(right: 5),
                 child: SizedBox(
                   width: _languageDropdownWidth(context),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<Language>(
-                      dropdownColor: appTheme.editorPageDrawerBg,
-                      isDense: true,
-                      isExpanded: true,
-                      value: language,
-                      iconSize: 16,
-                      style: TextStyle(
-                        color: appTheme.selectScreenCardTextColor,
-                        fontSize: 11,
-                      ),
-                      items: languages.map((lang) {
-                        return DropdownMenuItem<Language>(
-                          value: lang,
-                          child: Row(
-                            spacing: 3,
-                            children: [
-                              SizedBox(
-                                height:14,
-                                width: 14,
-                                child: lang.icon
-                              ),
-                              Text(
-                                lang.name,
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: appTheme.selectScreenCardTextColor,
+                  child: Builder(
+                    builder: (context) {
+                      final options = _languageOptions;
+                      final selected = _resolveLanguage(options);
+                      return DropdownButtonHideUnderline(
+                        child: DropdownButton<LanguageSpec>(
+                          dropdownColor: appTheme.editorPageDrawerBg,
+                          isDense: true,
+                          isExpanded: true,
+                          value: selected,
+                          iconSize: 16,
+                          style: TextStyle(
+                            color: appTheme.selectScreenCardTextColor,
+                            fontSize: 11,
+                          ),
+                          items: [
+                            for (final lang in options)
+                              DropdownMenuItem<LanguageSpec>(
+                                value: lang,
+                                child: Row(
+                                  spacing: 3,
+                                  children: [
+                                    SizedBox(
+                                      height: 14,
+                                      width: 14,
+                                      child: SvgPicture(fileToIcon("file.${lang.extensions[0]}")),
+                                    ),
+                                    Text(
+                                      lang.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (value) {
-                        if (value == null) return;
-                        _overrideLanguage(value);
-                      },
-                    ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            _overrideLanguage(value);
+                          },
+                        ),
+                      );
+                    }
                   ),
                 ),
               ),
@@ -1136,7 +1228,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                             child: AnimatedBuilder(
                               animation: undoRedoController,
                               builder: (context, _) {
-                                return bottomTool(
+                                return _bottomTool(
                                   appTheme.isDark,
                                   Icons.undo,
                                   undoRedoController.undo,
@@ -1151,7 +1243,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                             child: AnimatedBuilder(
                               animation: undoRedoController,
                               builder: (context, _) {
-                                return bottomTool(
+                                return _bottomTool(
                                   appTheme.isDark,
                                   Icons.redo,
                                   undoRedoController.redo,
@@ -1163,7 +1255,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "upward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_upward,
                               controller.pressUpArrowKey,
@@ -1185,22 +1277,29 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                                 ),
                                 padding: EdgeInsets.zero,
                                 onPressed: () async {
-                                  final String? codeModel = context.read<AIBloc>().state.modelSelected['code'];
-                                  if (codeModel != null && codeModel.isNotEmpty && context.read<AIBloc>().state.isEnabled) {
-                                    if(codeModel == "copilot"){
-                                      _editorKey.currentState?.requestCopilotCompletionManual();
-                                    } else {
-                                      await _requestExternalModelCompletion();
-                                    }
-                                  } else {
+                                  final aiBloc = context.read<AIBloc>();
+                                  final String? codeModel = aiBloc.state.modelSelected['code'];
+
+                                  if (codeModel == null ||
+                                      codeModel.isEmpty ||
+                                      !aiBloc.state.isEnabled) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: const Text(
+                                      const SnackBar(
+                                        content: Text(
                                           "No completion model found. Configure one in the settings",
                                         ),
-                                        duration: const Duration(seconds: 2),
+                                        duration: Duration(seconds: 2),
                                       ),
                                     );
+                                    return;
+                                  }
+
+                                  if (codeModel == 'copilot') {
+                                    final ready = await _ensureCopilotLspRunning();
+                                    if (!ready || !mounted) return;
+                                    _editorKey.currentState?.requestCopilotCompletionManual();
+                                  } else {
+                                    await _requestExternalModelCompletion();
                                   }
                                 },
                                 icon: SvgPicture.asset(
@@ -1217,21 +1316,27 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "zoom in",
-                            child: bottomTool(appTheme.isDark, Icons.zoom_in, () {
-                              double currentFontSize = context.read<ConfigBloc>().state.fontSize;
-                              context.read<ConfigBloc>().add(SetFontSize(fontSize: currentFontSize * 1.15));
+                            child: _bottomTool(appTheme.isDark, Icons.zoom_in, () {
+                              final currentState = context.read<ConfigCubit>().state;
+                              final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
+                              final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
+                              newConfig['editorFontSize'] = (currentFontSize * 1.15).clamp(8.0, 35.0);
+                              context.read<ConfigCubit>().updateConfig(newConfig);
                             }),
                           ),
                           Tooltip(
                             message: "zoom out",
-                            child: bottomTool(appTheme.isDark, Icons.zoom_out, () {
-                              double currentFontSize = context.read<ConfigBloc>().state.fontSize;
-                              context.read<ConfigBloc>().add(SetFontSize(fontSize: currentFontSize * 0.9));
+                            child: _bottomTool(appTheme.isDark, Icons.zoom_out, () {
+                              final currentState = context.read<ConfigCubit>().state;
+                              final double currentFontSize = currentState.codeForgeConfig['editorFontSize'];
+                              final Map<String, dynamic> newConfig = Map.from(currentState.codeForgeConfig);
+                              newConfig['editorFontSize'] = (currentFontSize * 0.9).clamp(8.0, 35.0);
+                              context.read<ConfigCubit>().updateConfig(newConfig);
                             }),
                           ),
                           Tooltip(
                             message: "backward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_back,
                               controller.pressLetfArrowKey,
@@ -1239,7 +1344,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "downward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_downward,
                               controller.pressDownArrowKey,
@@ -1247,7 +1352,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "forward",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.arrow_forward,
                               controller.pressRightArrowKey,
@@ -1269,7 +1374,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "code actions",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.lightbulb,
                               (){
@@ -1319,7 +1424,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           
                           Tooltip(
                             message: "go to defenition",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.devices_fold_outlined,
                               () async{
@@ -1385,20 +1490,20 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                                       }
                             
                                       final lang = languages.firstWhere(
-                                        (language) => language.extension.contains(
+                                        (language) => language.extensions.contains(
                                           path.extension(targetFile.path).replaceFirst(".", ""),
                                         ),
                                         orElse: () => languages[0],
                                       );
-                            
-                                      final config = context.read<ConfigBloc>().state.codeForgeConfig;
+
+                                      final config = context.read<ConfigCubit>().state.codeForgeConfig;
                                       LspConfig? lspConfig;
                                       if (config['enableLSP']) {
                                         lspConfig = await activeEditorBloc.getOrStartSharedLspConfig(
                                           languageId: _lspLanguageIdForPath(lang, targetFile.path),
                                           ext: lspServerExtForFilePath(targetFile.path),
                                           executable: lang.lspExecutable,
-                                          args: lang.args ?? [],
+                                          args: lang.args,
                                         );
                                       }
                             
@@ -1441,7 +1546,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "home key",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "Home",
                               controller.pressHomeKey
@@ -1449,7 +1554,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                           ),
                           Tooltip(
                             message: "end key",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "End",
                               controller.pressEndKey
@@ -1461,7 +1566,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
                         children: [
                           Tooltip(
                             message: "move line up",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.keyboard_double_arrow_up_outlined,
                               controller.moveLineUp
@@ -1470,7 +1575,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "move line down",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.keyboard_double_arrow_down_outlined,
                               controller.moveLineDown
@@ -1479,7 +1584,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "duplicate selection",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               "Dup",
                               controller.duplicateLine
@@ -1488,7 +1593,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "signature help",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.signpost,
                               () => controller.callSignatureHelp(),
@@ -1499,7 +1604,7 @@ class _EditorPageState extends State<EditorArea> with AutomaticKeepAliveClientMi
 
                           Tooltip(
                             message: "highlight current line",
-                            child: bottomTool(
+                            child: _bottomTool(
                               appTheme.isDark,
                               Icons.format_paint,
                               (){

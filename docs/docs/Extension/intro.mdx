@@ -1,0 +1,46 @@
+---
+title: Introduction
+sidebar_position: 1
+description: What is Roxum extensions and how it works.
+---
+
+Roxum extensions work by runnning external javascript code inside a bunled [txiki.js](https://github.com/saghul/txiki.js) runtime.
+Txiki.js a lightweight javascript runtime around 2~3MB. Therefor it **dosesn't** provide nodejs APIs like `node:fs`, `node:crypto`, etc.
+You need to use the corresponding txiki.js modules inorder to access file system and network operations.
+See: https://txikijs.org/docs/features/web-platform-apis
+
+The extension API follows the same disposable-subscription based format of VSCode extension API. So if you have developed any VSCode extensions before, this feels super easy.  
+The [extension SDK](https://www.npmjs.com/package/@roxum/extension-sdk) is available in npm and Roxum provides a hot reload feature to the code changes on the spot.  
+See the [developing](./developing-extensions/working) steps.
+
+## Currently supported features
+- ### Snackbar messages
+    - Show info, warning, and error.
+    - See [window](./developing-extensions/APIs/window) API.
+    <br />
+- ### LSP
+    - Install any language server and register it for any languages.
+    - See [lsp](./developing-extensions/APIs/lsp) API.
+    <br />
+- ### File operations
+    - Basic file operations in the workspace.
+    - See [workspace](./developing-extensions/APIs/workspace) API.
+    <br />
+- ### Custom webview
+    - Show html, css and js webview pages in the editor.
+    - Show the webview pages in the sidebar panel also.
+    - See the [webview](./developing-extensions/APIs/webviews) API.
+    <br />
+- ### Alpine linux
+    - Run shell commands in alpine linux.
+    - Read and write environment variables.
+    - The alpine is sandboxed and will not affect the host system
+    - See [alpine](./developing-extensions/APIs/alpine) API.
+
+
+## Upcoming features
+- ### Themes
+<br />
+- ### Icon Themes
+<br />
+- ### Terminal Themes.

@@ -1,0 +1,31 @@
+---
+title: alpine
+sidebar_position: 8
+description: Set environment variables and run commands in the Alpine environment.
+---
+
+# alpine
+
+Roxum runs Linux tools in an Alpine environment. This namespace lets an extension set variables for it and run commands.
+
+```ts
+import * as roxum from "roxum";
+```
+
+```ts
+await roxum.alpine.setEnvironmentVariable(key: string, value: string): Promise<void>
+await roxum.alpine.getEnvironmentVariable(key: string): Promise<string | null>
+await roxum.alpine.runCommand(command: string): Promise<void>
+```
+
+```ts
+await roxum.alpine.setEnvironmentVariable("MY_FLAG", "1");
+const value = await roxum.alpine.getEnvironmentVariable("MY_FLAG");
+await roxum.alpine.runCommand("ls /mnt/roxum/root/home");
+```
+
+## Rules
+- **Do not** execute any mallicious commands even though the runtime is sandboxed.  
+Doing the opposite will results in ban from extension publishing.
+- Commands time out after 5 minutes.
+- Do not put secrets in environment variables that other extensions can read.

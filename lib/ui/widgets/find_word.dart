@@ -4,12 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:roxum/utils/functions.dart';
-import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class FindWordWidget extends StatefulWidget {
   final AppTheme appTheme;
@@ -740,18 +741,7 @@ class _FindWordWidgetState extends State<FindWordWidget> {
                 SizedBox(
                   height: 14,
                   width: 14,
-                  child: (() {
-                    try {
-                      final ext = path
-                          .extension(result.filePath)
-                          .replaceAll('.', '');
-                      return languages
-                          .singleWhere((lang) => lang.extension.contains(ext))
-                          .icon;
-                    } catch (_) {
-                      return langtxt.icon;
-                    }
-                  })(),
+                  child: SvgPicture(fileToIcon(path.basename(result.filePath))),
                 ),
                 const SizedBox(width: 6),
                 Expanded(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,7 +6,6 @@ import 'package:code_forge/code_forge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:roxum/l10n/app_localizations.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/ui/widgets/ai_chat.dart';
@@ -19,14 +19,17 @@ import 'package:vector_math/vector_math_64.dart' hide Colors;
 import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 import '../../bloc/repo_bloc/repo_bloc.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
-import '../../terminal/terminal.dart';
+import '../../utils/saf_write_back.dart';
+import '../../utils/terminal/remote_runner.dart';
+import '../../utils/terminal/terminal.dart';
 import '../../utils/constants.dart';
 import '../../utils/languages.dart';
 import '../../utils/functions.dart';
 import '../../utils/themes.dart';
+import '../widgets/extension_webview.dart';
+import '../widgets/small_widgets.dart';
 import 'mdview.dart';
 import 'webview.dart';
-import '../widgets/small_widgets.dart';
 
 class DiagnosticsTickBloc extends Cubit<int> {
   DiagnosticsTickBloc() : super(0);
@@ -35,7 +38,7 @@ class DiagnosticsTickBloc extends Cubit<int> {
 }
 
 class EditorPage extends StatefulWidget {
-  final Language? languageDetails;
+  final LanguageSpec? languageDetails;
   final String rootDir;
   final File? file;
   final bool isProject, isCloned;
@@ -52,6 +55,8 @@ class EditorPage extends StatefulWidget {
   State<EditorPage> createState() => _EditorPageState();
 }
 
+const int _builtInPanelCount = 6;
+
 class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, WidgetsBindingObserver {
   final createFileKey = GlobalKey<FormState>();
   final trasnformationController = TransformationController();
@@ -64,26 +69,31 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   late final TextEditingController replaceWordController, apiUrlController;
   late final TabController apiTabController, paramTabController;
   late final ActiveEditorBloc _activeEditorBloc;
+  late final EditorSessionBloc _sessionBloc;
   late final DiagnosticsTickBloc _diagnosticsTickBloc;
   late final List<SSHInfo> sshServerList;
   late final SSHPrivateKey? termuxInfo;
   late List<int> mruOrder;
   bool _allowImmediatePop = false, _didInitializeEditors = false;
-  bool _viteUseHttps = false, _isOpeningVitePreview = false, _hasViteProject = false;
   Map<String, String> params = {}, headers = {};
   TabController? tabController;
-  int _vitePort = 5173;
-  Process? _vitePreviewProcess;
   AnimationStatus _terminalSelectionStatus = .dismissed, _runtimeSelectionStatus = .dismissed;
 
   @override
   void initState() {
-    WidgetsBinding.instance.addObserver(this);
     super.initState();
-    final uiBloc = context.read<ConfigBloc>();
+    if (widget.isProject) {
+      SafWriteBack.instance.loadFor(widget.rootDir);
+    }
+    WidgetsBinding.instance.addObserver(this);
+    final uiBloc = context.read<ConfigCubit>();
+    _sessionBloc = EditorSessionBloc()..add(SessionLoad());
     _activeEditorBloc = ActiveEditorBloc(
       widget.rootDir,
       uiBloc.state.codeForgeConfig,
+      context.read<ExtensionCubit>().state.extManager,
+      _sessionBloc,
+      persistSession: widget.isProject,
     );
     _diagnosticsTickBloc = DiagnosticsTickBloc();
     mruOrder = [0];
@@ -104,344 +114,18 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       !(!widget.isProject && widget.isCloned),
       "Cloned directory should be a project.",
     );
-    _initializeCopilotForEditorIfEnabled();
-    _loadVitePreviewInfo();
   }
 
-  Future<void> _loadVitePreviewInfo() async {
-    final viteTs = File(path.join(widget.rootDir, 'vite.config.ts'));
-    final viteJs = File(path.join(widget.rootDir, 'vite.config.js'));
-    final packageJson = File(path.join(widget.rootDir, 'package.json'));
-
-    final hasViteConfig = await viteTs.exists() || await viteJs.exists();
-    final hasPkg = await packageJson.exists();
-    final hasVite = hasViteConfig && hasPkg;
-
-    if (!hasVite) {
-      if (!mounted) return;
-      setState(() {
-        _hasViteProject = false;
-        _vitePort = 5173;
-        _viteUseHttps = false;
-      });
-      return;
-    }
-
-    String configText = '';
-    if (await viteTs.exists()) {
-      configText = await viteTs.readAsString();
-    } else if (await viteJs.exists()) {
-      configText = await viteJs.readAsString();
-    }
-
-    String packageText = '';
-    if (await packageJson.exists()) {
-      packageText = await packageJson.readAsString();
-    }
-
-    final detectedPort = _extractVitePort(configText) ??
-        _extractVitePort(packageText) ??
-        5173;
-    final useHttps = _extractViteHttps(configText) ||
-        _extractViteHttps(packageText);
-
-    if (!mounted) return;
-    setState(() {
-      _hasViteProject = true;
-      _vitePort = detectedPort;
-      _viteUseHttps = useHttps;
-    });
-  }
-
-  int? _extractVitePort(String text) {
-    final patterns = <RegExp>[
-      RegExp(r'port\s*:\s*(\d+)', caseSensitive: false),
-      RegExp(r'--port(?:\s+|=)(\d+)', caseSensitive: false),
-      RegExp(r'\s-p(?:\s+|=)(\d+)', caseSensitive: false),
-    ];
-
-    for (final pattern in patterns) {
-      final match = pattern.firstMatch(text);
-      if (match != null) {
-        return int.tryParse(match.group(1) ?? '');
-      }
-    }
-    return null;
-  }
-
-  bool _extractViteHttps(String text) {
-    final patterns = <RegExp>[
-      RegExp(r'https\s*:\s*true', caseSensitive: false),
-      RegExp(r'--https\b', caseSensitive: false),
-    ];
-    return patterns.any((pattern) => pattern.hasMatch(text));
-  }
-
-  Future<int> _resolveRunningVitePort() async {
-    final candidates = <int>{
-      _vitePort,
-      for (int p = 5173; p <= 5190; p++) p,
-    };
-
-    for (final port in candidates) {
-      try {
-        final socket = await Socket.connect(
-          '127.0.0.1',
-          port,
-          timeout: const Duration(milliseconds: 150),
-        );
-        await socket.close();
-        return port;
-      } catch (_) {}
-    }
-
-    return _vitePort;
-  }
-
-  Future<bool> _isPortOpen(int port) async {
-    try {
-      final socket = await Socket.connect(
-        '127.0.0.1',
-        port,
-        timeout: const Duration(milliseconds: 200),
-      );
-      await socket.close();
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _startViteServerInBackground() async {
-    if (_vitePreviewProcess != null) return;
-
-    final viteBin = File(path.join(widget.rootDir, 'node_modules/vite/bin/vite.js'));
-    if (!await viteBin.exists()) {
-      throw Exception('Vite binary not found. Install dependencies first.');
-    }
-
-    final sharedPath = await NativeChannel.getLibraryPath();
-    final process = await Process.start(
-      '$binDir/node',
-      [
-        'node_modules/vite/bin/vite.js',
-        '--host',
-        '0.0.0.0',
-      ],
-      workingDirectory: widget.rootDir,
-      environment: {
-        'PATH': '$binDir:/bin:/usr/bin',
-        'HOME': homeDir,
-        'ROXUM_SHARED_PATH': sharedPath,
-        'LD_LIBRARY_PATH':
-            '$runtimesDir/node/lib:$sharedPath:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
-      },
-    );
-
-    process.exitCode.then((_) {
-      if (identical(_vitePreviewProcess, process)) {
-        _vitePreviewProcess = null;
-      }
-    });
-    _vitePreviewProcess = process;
-  }
-
-  Future<int?> _waitForVitePort({Duration timeout = const Duration(seconds: 8)}) async {
-    final started = DateTime.now();
-    while (DateTime.now().difference(started) < timeout) {
-      final resolved = await _resolveRunningVitePort();
-      if (await _isPortOpen(resolved)) {
-        return resolved;
-      }
-      await Future.delayed(const Duration(milliseconds: 250));
-    }
-    return null;
-  }
-
-  Future<void> _openVitePreview() async {
-    final l10n = AppLocalizations.of(context)!;
-    if (_isOpeningVitePreview || !mounted) return;
-    setState(() => _isOpeningVitePreview = true);
-
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
-                ),
-                SizedBox(width: 12),
-                Expanded(child: Text(l10n.openingWebView)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    try {
-      int? runningPort;
-      final currentPort = await _resolveRunningVitePort();
-      if (await _isPortOpen(currentPort)) {
-        runningPort = currentPort;
-      } else {
-        await _startViteServerInBackground();
-        runningPort = await _waitForVitePort();
-      }
-
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-
-      if (runningPort == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.couldNotStartViteServer),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final url = '${_viteUseHttps ? 'https' : 'http'}://localhost:$runningPort';
-      Navigator.of(context).push(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, scondaryAnimation) =>
-              WebViewScreen(streamUrl: url),
-          transitionsBuilder: (
-            context,
-            animation,
-            secondaryAnimation,
-            child,
-          ) {
-            return SizeTransition(sizeFactor: animation, child: child);
-          },
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.failedToOpenPreview(e.toString())),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isOpeningVitePreview = false);
-      }
-    }
-  }
-
-  Future<void> _initializeCopilotForEditorIfEnabled() async {
-    final isCopilotEnabled = await isCopilotEnabledPref();
-    final isCopilotSignedIn = await isCopilotSignedPref();
-    if ((!isCopilotEnabled && !isCopilotSignedIn) || !mounted) {
-      return;
-    }
-
-    if (!Directory('$extensionDir/copilot-language-server').existsSync()) {
-      return;
-    }
-
-    final copilotBloc = context.read<CopilotBloc>();
-    if (copilotBloc.state.isInitialized ||
-        copilotBloc.state.status == CopilotStatus.initializing) {
-      return;
-    }
-
-    copilotBloc.add(
-      CopilotInitialize(configPath: filesDir, workspacePath: widget.rootDir),
-    );
-  }
-
-  String _lspLanguageIdForPath(Language language, String filePath) {
+  String _lspLanguageIdForPath(LanguageSpec language, String filePath) {
     return lspLanguageIdForFile(language: language, filePath: filePath);
   }
 
   Widget _buildTabIconForEditor(ActiveEditor editor, AppTheme appTheme) {
-    if (isImageFilePath(editor.file.path) || isSvgFilePath(editor.file.path)) {
-      return Icon(
-        Icons.image,
-        size: 16,
-        color: Colors.green,
-      );
+    if (editor.kind == EditorKind.webview && editor.iconPath != null) {
+      return SvgPicture.file(File(editor.iconPath!), height: 16, width: 16);
     }
-
-    switch (path.extension(editor.file.path).toLowerCase()) {
-      case '.pdf':
-        return Icon(
-          Icons.picture_as_pdf,
-          size: 16,
-          color: Colors.red,
-        );
-      case '.doc':
-      case '.docx':
-        return FaIcon(
-          FontAwesomeIcons.fileWord,
-          color: Colors.blue,
-          size: 15.5,
-        );
-      case '.ppt':
-      case '.pptx':
-        return FaIcon(
-          FontAwesomeIcons.filePowerpoint,
-          color: Colors.deepOrangeAccent,
-          size: 15.5,
-        );
-      case '.xls':
-      case '.xlsx':
-        return FaIcon(
-          FontAwesomeIcons.fileExcel,
-          color: Colors.lightGreen,
-          size: 15.5,
-        );
-      case '.csv':
-        return FaIcon(
-          FontAwesomeIcons.fileCsv,
-          color: Colors.lightGreen,
-          size: 15.5,
-        );
-      case '.mp4':
-      case '.avi':
-      case '.mov':
-      case '.mkv':
-        return Icon(
-          Icons.movie,
-          color: Colors.orangeAccent,
-          size: 16,
-        );
-    }
-
-    final icon = editor.languageDetails.icon;
-    if (icon is Widget) {
-      return SizedBox(
-        height: 16,
-        width: 16,
-        child: FittedBox(
-          fit: BoxFit.contain,
-          child: icon,
-        ),
-      );
-    }
-
-    return Icon(
-      Icons.insert_drive_file,
-      size: 16,
-      color: appTheme.isDark
-        ? const Color(0xffc0c0c0)
-        : const Color(0xff4b4b4b),
-    );
+    return SvgPicture(fileToIcon(path.basename(editor.file.path)), height: 16, width: 16);
   }
-
   Future<ActiveEditor> _buildEditorForFile(File file) async {
     if (isPreviewFilePath(file.path)) {
       final previewController = CodeForgeController()..readOnly = true;
@@ -457,14 +141,14 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
 
     final lang = languages.firstWhere(
-      (language) => language.extension.contains(
+      (language) => language.extensions.contains(
         path.extension(file.path).replaceFirst('.', ''),
       ),
       orElse: () => languages[0],
     );
 
     final activeEditorBloc = _activeEditorBloc;
-    final codeForgeConfig = context.read<ConfigBloc>().state.codeForgeConfig;
+    final codeForgeConfig = context.read<ConfigCubit>().state.codeForgeConfig;
     LspConfig? lspConfig;
 
     if (codeForgeConfig['enableLSP']) {
@@ -472,7 +156,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
         languageId: _lspLanguageIdForPath(lang, file.path),
         ext: lspServerExtForFilePath(file.path),
         executable: lang.lspExecutable,
-        args: lang.args ?? [],
+        args: lang.args,
         capabilities: _getLspCapabilities(
           codeForgeConfig,
           lang.name.toLowerCase(),
@@ -503,8 +187,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     String searchQuery = '',
   }) async {
     final canonicalPath = file.absolute.path;
-    final existingIndex = currentState.indexWhere(
-      (editor) => File(editor.file.path).absolute.path == canonicalPath,
+    final existingIndex = currentState.indexWhere((editor) =>
+      editor.kind == EditorKind.text &&
+      File(editor.file.path).absolute.path == canonicalPath,
     );
 
     if (existingIndex >= 0) {
@@ -620,6 +305,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SafWriteBack.instance.flush();
     for (final entry in _editorListeners.entries) {
       entry.key.removeListener(entry.value);
     }
@@ -639,9 +325,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     tabController?.removeListener(_onTabChanged);
     tabController?.dispose();
     _diagnosticsTickBloc.close();
-    _vitePreviewProcess?.kill(ProcessSignal.sigterm);
-    _vitePreviewProcess = null;
     _activeEditorBloc.close();
+    _sessionBloc.close();
     super.dispose();
   }
 
@@ -654,6 +339,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       case AppLifecycleState.hidden:
         if (!_activeEditorBloc.isClosed) {
           _activeEditorBloc.add(CloseActiveEditor());
+        }
+        if (mounted && (state == AppLifecycleState.paused || state == AppLifecycleState.detached)) {
+          context.read<CopilotBloc>().add(CopilotStopLsp());
         }
         break;
       case AppLifecycleState.resumed:
@@ -672,6 +360,45 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     }
     _diagnosticListeners.clear();
     _lastErrorCountByController.clear();
+  }
+
+  List<PopupMenuEntry<dynamic>> _extensionFileItems(File file) {
+    final ext = context.read<ExtensionCubit>().state.extManager;
+    final appTheme = context.read<AppThemeCubit>().state.appTheme;
+
+    return ext.actionsFor(file).map<PopupMenuEntry<dynamic>>((action) {
+      return PopupMenuItem<dynamic>(
+        onTap: () => Future.delayed(Duration.zero, () async {
+          try {
+            await ext.executeCommand(action.command, [
+              {'path': file.path, 'name': path.basename(file.path)},
+            ]);
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('${action.extensionName}: $e')),
+              );
+            }
+          }
+        }),
+        child: Row(
+          children: [
+            if (action.iconPath != null)
+              SvgPicture.file(File(action.iconPath!), width: 20, height: 20)
+            else
+              const Icon(Icons.extension, size: 20),
+            const SizedBox(width: 10),
+            Text(
+              '${action.extensionName}: ${action.title}',
+              style: TextStyle(
+                color: appTheme.selectScreenCardTextColor,
+                fontSize: 16,
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
   }
 
   void _updateTabController(int tabCount) {
@@ -882,8 +609,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
   }
 
   bool _isEditorDirty(ActiveEditor editor) {
-    final autoSaveEnabled =
-        context.read<GeneralBloc>().state.generalSettings['autoSave'] ?? true;
+    final autoSaveEnabled = context.read<ConfigCubit>().state.codeForgeConfig['autoSave'] ?? true;
     if (autoSaveEnabled) return false;
     return _dirtyControllers.contains(editor.controller);
   }
@@ -921,8 +647,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       final savedSnapshot = _savedSnapshotByController[controller] ?? '';
       final isDirty = controller.text != savedSnapshot;
       final hasChanged = isDirty
-          ? _dirtyControllers.add(controller)
-          : _dirtyControllers.remove(controller);
+        ? _dirtyControllers.add(controller)
+        : _dirtyControllers.remove(controller);
 
       if (hasChanged && mounted) {
         setState(() {});
@@ -1268,18 +994,25 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
         decoration: BoxDecoration(
           color: appTheme.editorPageDrawerBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
         ),
         child: Column(
           children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 5),
-            Text(
-              '$count',
-              style: TextStyle(
-                color: appTheme.selectScreenCardTextColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+            Padding(
+              padding: const EdgeInsets.only(left: 12, bottom: 4),
+              child: Row(
+                spacing: 3,
+                children: [
+                Icon(icon, color: color, size: 16.5),
+                const SizedBox(height: 5),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    color: appTheme.selectScreenCardTextColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                ],
               ),
             ),
             Text(
@@ -1348,11 +1081,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                 child: Ink(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: appTheme.editorPageDrawerBg,
+                    color: appTheme.editorPageToolbarBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: severityColor.withValues(alpha: 0.35),
-                    ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1423,7 +1153,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
       );
     }
 
-    if (isPreviewFilePath(activeEditor.file.path)) {
+    if (activeEditor.kind == EditorKind.webview || isPreviewFilePath(activeEditor.file.path)) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1482,12 +1212,15 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
       children: [
-        Text(
-          'DIAGNOSTICS',
-          style: TextStyle(
-            color: appTheme.selectScreenCardTextColor,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(
+            'DIAGNOSTICS',
+            style: TextStyle(
+              color: appTheme.selectScreenCardTextColor,
+              letterSpacing: 0.8,
+              fontWeight: .w300
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -1551,6 +1284,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
 
     try {
       editor.controller.saveFile();
+      SafWriteBack.instance.markDirty(editor.file.path);
       _savedSnapshotByController[editor.controller] = editor.controller.text;
       _dirtyControllers.remove(editor.controller);
       if (mounted) {
@@ -1588,7 +1322,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
     if (unsavedEditors.isEmpty) {
       return true;
     }
-    final appTheme = actionContext.read<AppThemeBloc>().state.appTheme;
+    final appTheme = actionContext.read<AppThemeCubit>().state.appTheme;
 
     final action = await showDialog<String>(
       context: actionContext,
@@ -1609,8 +1343,8 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           ),
           content: Text(
             unsavedEditors.length == 1
-                ? 'Save changes to ${path.basename(unsavedEditors.first.file.path)} before exiting?'
-                : 'Save changes to ${unsavedEditors.length} files before exiting?',
+              ? 'Save changes to ${path.basename(unsavedEditors.first.file.path)} before exiting?'
+              : 'Save changes to ${unsavedEditors.length} files before exiting?',
             style: TextStyle(color: Colors.grey[appTheme.isDark ? 400 : 700]),
           ),
           actionsAlignment: MainAxisAlignment.center,
@@ -1655,13 +1389,13 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
 
   @override
   Widget build(BuildContext context) {
-    final AppTheme appTheme = context.read<AppThemeBloc>().state.appTheme;
-    final ConfigBloc uiBloc = BlocProvider.of<ConfigBloc>(context);
-    final autoSaveEnabled = context.watch<GeneralBloc>().state.generalSettings['autoSave'] ?? true;
+    final AppTheme appTheme = context.read<AppThemeCubit>().state.appTheme;
+    final uiBloc = BlocProvider.of<ConfigCubit>(context);
+    final autoSaveEnabled = context.read<ConfigCubit>().state.codeForgeConfig['autoSave'] ?? true;
     return FutureBuilder(
       future: Future.wait([
         widget.file == null && !widget.isProject
-            ? setTempFile(widget.languageDetails!.extension[0])
+            ? setTempFile(widget.languageDetails!.extensions[0])
             : Future.value(widget.file),
         (() async {
           List<dynamic> storedData = jsonDecode(await getRecent());
@@ -1675,7 +1409,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           } else {
             final File file =
                 widget.file ??
-                await setTempFile(widget.languageDetails!.extension[0]);
+                await setTempFile(widget.languageDetails!.extensions[0]);
             dataToInsert = {
               'type': 'file',
               'path': file.path,
@@ -1731,16 +1465,17 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
             ? (() async {
                 final initialPath =
                     widget.file?.path ??
-                    '${widget.rootDir}/temp.${widget.languageDetails!.extension[0]}';
+                    '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
                 final languageId = _lspLanguageIdForPath(
                   widget.languageDetails!,
                   initialPath,
                 );
+                
                 return _activeEditorBloc.getOrStartSharedLspConfig(
                   languageId: languageId,
                   ext: lspServerExtForFilePath(initialPath),
                   executable: widget.languageDetails!.lspExecutable,
-                  args: widget.languageDetails!.args ?? [],
+                  args: widget.languageDetails!.args,
                   capabilities: _getLspCapabilities(
                     uiBloc.state.codeForgeConfig,
                     widget.languageDetails!.name.toLowerCase(),
@@ -1821,7 +1556,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           );
         }
 
-        final target = !widget.isProject ? snapshot.data![0] as File? : null;
+        final target = !widget.isProject ? snapshot.data![0] as File : null;
         final lspConfig = !widget.isProject
           ? snapshot.data!.length > 2
             ? snapshot.data![2] as LspConfig?
@@ -1901,10 +1636,10 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           providers: [
             BlocProvider.value(value: _activeEditorBloc),
             BlocProvider.value(value: _diagnosticsTickBloc),
-            BlocProvider(create: (_) => StackBloc()),
+            BlocProvider(create: (_) => StackCubit()),
             BlocProvider(create: (_) => FindWordBloc()),
             BlocProvider(create: (_) => ApiBloc()),
-            BlocProvider(create: (_) => FolderBloc()),
+            BlocProvider(create: (_) => FolderCubit()),
             BlocProvider(create: (_) => AIChatBloc()),
             BlocProvider(create: (_) => AIChatUIBloc()),
             BlocProvider(create: (_) => WorkspaceSearchBloc()),
@@ -1934,8 +1669,9 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
               }
             },
             child: BlocBuilder<ActiveEditorBloc, ActiveEditorState>(
-              buildWhen: (previous, current) =>
-                  previous.activeEditors.length != current.activeEditors.length,
+              buildWhen: (previous, current) {
+                return previous.activeEditors.length != current.activeEditors.length;
+              },
               builder: (context, editorState) {
                 _syncDirtyTracking(editorState.activeEditors);
                 final hasDirtyFiles = _hasUnsavedEditors(
@@ -1945,17 +1681,14 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                 final activeIndex = editorState.activeEditors.indexWhere(
                   (e) => e.isActive,
                 );
-                if (activeIndex >= 0 &&
-                    tabController != null &&
-                    tabController!.index != activeIndex) {
+                if (activeIndex >= 0 && tabController != null && tabController!.index != activeIndex) {
                   tabController!.index = activeIndex;
                   mruOrder.remove(activeIndex);
                   mruOrder.insert(0, activeIndex);
                 }
                 return PopScope(
                   canPop:
-                    _allowImmediatePop ||
-                    !_hasUnsavedEditors(editorState.activeEditors),
+                    _allowImmediatePop || !_hasUnsavedEditors(editorState.activeEditors),
                   onPopInvokedWithResult: (didPop, result) async {
                     if (didPop) {
                       context.read<ActiveEditorBloc>().add(CloseActiveEditor());
@@ -1966,6 +1699,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                       context,
                       editorState.activeEditors,
                     );
+
                     if (!shouldExit || !context.mounted) {
                       return;
                     }
@@ -1978,570 +1712,525 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                   },
                   child: Scaffold(
                     resizeToAvoidBottomInset: true,
-                    drawer: BlocBuilder<StackBloc, StackState>(
+                    drawer: BlocBuilder<StackCubit, StackState>(
                       buildWhen: (previous, current) => current != previous,
                       builder: (context, state) {
-                        return Drawer(
-                          width: 350,
-                          backgroundColor: appTheme.editorPageDrawerBg,
-                          child: Row(
-                            children: [
-                              Container(
-                                color: appTheme.editorPageToolbarBg,
-                                child: Column(
-                                  children: [
-                                    const SizedBox(height: 25),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 0),
-                                      ),
-                                      Icons.file_copy_outlined,
-                                      color: state.stackIndex == 0
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 0
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 1),
-                                      ),
-                                      Icons.search,
-                                      color: state.stackIndex == 1
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 1
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 2),
-                                      ),
-                                      BlocBuilder<DiagnosticsTickBloc, int>(
-                                        builder: (context, _) {
-                                          final openErrorCount = _openEditorsErrorCount(editorState.activeEditors);
-                                          return Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                                            child: _buildBadgedIcon(
-                                              icon: Icon(
-                                                Icons.rule_rounded,
-                                                size: 31,
-                                                color: state.stackIndex == 2
-                                                  ? appTheme.editorPageToolSelectedColor
-                                                  : appTheme.editorPageToolColor,
-                                              ),
-                                              count: openErrorCount,
-                                              appTheme: appTheme,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      bgColor: state.stackIndex == 2
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 3),
-                                      ),
-                                      FontAwesomeIcons.codeBranch,
-                                      color: state.stackIndex == 3
-                                        ? appTheme.editorPageToolSelectedColor
-                                        : appTheme.editorPageToolColor,
-                                      bgColor: state.stackIndex == 3
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 4),
-                                      ),
-                                      SvgPicture.asset(
-                                        'assets/icons/rest-api-icon.svg',
-                                        height: 34,
-                                        width: 34,
-                                        colorFilter: ColorFilter.mode(
-                                          state.stackIndex == 4
+                        final extManager = context.read<ExtensionCubit>().state.extManager;
+                        return ValueListenableBuilder(
+                          valueListenable: extManager.sidebarPanels,
+                          builder: (_, panels, _) {
+                            return Drawer(
+                              width: 350,
+                              backgroundColor: appTheme.editorPageDrawerBg,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 56,
+                                    color: appTheme.editorPageToolbarBg,
+                                    child: ListView(
+                                      children: [
+                                        const SizedBox(height: 25),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(0),
+                                          Icons.file_copy_outlined,
+                                          color: state.stackIndex == 0
                                             ? appTheme.editorPageToolSelectedColor
                                             : appTheme.editorPageToolColor,
-                                          BlendMode.srcIn,
+                                          bgColor: state.stackIndex == 0
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
                                         ),
-                                      ),
-                                      bgColor: state.stackIndex == 4
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                    ),
-                                    drawerButtons(
-                                      () => context.read<StackBloc>().add(
-                                        StackIndexChange(stackValue: 5),
-                                      ),
-                                      SvgPicture.asset(
-                                        'assets/icons/ai.svg',
-                                        height: 34,
-                                        width: 34,
-                                      ),
-                                      bgColor: state.stackIndex == 5
-                                        ? appTheme.editorPageToolSelectedBgColor
-                                        : Colors.transparent,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5.5,
-                                        vertical: 5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                child: IndexedStack(
-                                  index: state.stackIndex,
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.topCenter,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: 20,
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(1),
+                                          Icons.search,
+                                          color: state.stackIndex == 1
+                                            ? appTheme.editorPageToolSelectedColor
+                                            : appTheme.editorPageToolColor,
+                                          bgColor: state.stackIndex == 1
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
                                         ),
-                                        child: ListView(
-                                          children: [
-                                            if (editorState.activeEditors.isNotEmpty)
-                                              Padding(
-                                                padding: const EdgeInsets.only(bottom: 10),
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      'OPEN EDITORS',
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(2),
+                                          BlocBuilder<DiagnosticsTickBloc, int>(
+                                            builder: (context, _) {
+                                              final openErrorCount = _openEditorsErrorCount(editorState.activeEditors);
+                                              return Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 3),
+                                                child: _buildBadgedIcon(
+                                                  icon: Icon(
+                                                    Icons.rule_rounded,
+                                                    size: 31,
+                                                    color: state.stackIndex == 2
+                                                      ? appTheme.editorPageToolSelectedColor
+                                                      : appTheme.editorPageToolColor,
+                                                  ),
+                                                  count: openErrorCount,
+                                                  appTheme: appTheme,
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                          bgColor: state.stackIndex == 2
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(3),
+                                          FontAwesomeIcons.codeBranch,
+                                          color: state.stackIndex == 3
+                                            ? appTheme.editorPageToolSelectedColor
+                                            : appTheme.editorPageToolColor,
+                                          bgColor: state.stackIndex == 3
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(4),
+                                          SvgPicture.asset(
+                                            'assets/icons/rest-api-icon.svg',
+                                            height: 34,
+                                            width: 34,
+                                            colorFilter: ColorFilter.mode(
+                                              state.stackIndex == 4
+                                                ? appTheme.editorPageToolSelectedColor
+                                                : appTheme.editorPageToolColor,
+                                              BlendMode.srcIn,
+                                            ),
+                                          ),
+                                          bgColor: state.stackIndex == 4
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                        ),
+                                        drawerButtons(
+                                          () => context.read<StackCubit>().updateIndex(5),
+                                          SvgPicture.asset(
+                                            'assets/icons/ai.svg',
+                                            height: 34,
+                                            width: 34,
+                                          ),
+                                          bgColor: state.stackIndex == 5
+                                            ? appTheme.editorPageToolSelectedBgColor
+                                            : Colors.transparent,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5.5,
+                                            vertical: 5,
+                                          ),
+                                        ),
+                            
+                                        for (final (i, panel) in panels.indexed)
+                                          extensionDrawerButton(
+                                            context,
+                                            panel,
+                                            index: _builtInPanelCount + i,
+                                            selected: state.stackIndex == _builtInPanelCount + i,
+                                            appTheme: appTheme,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: IndexedStack(
+                                      index: state.stackIndex,
+                                      children: [
+                                        Align(
+                                          alignment: Alignment.topCenter,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 20,
+                                            ),
+                                            child: ListView(
+                                              children: [
+                                                if (editorState.activeEditors.isNotEmpty)
+                                                  Padding(
+                                                    padding: const EdgeInsets.only(bottom: 10),
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Text(
+                                                          'OPEN EDITORS',
+                                                          style: TextStyle(
+                                                            fontWeight:
+                                                              appTheme.isDark
+                                                              ? FontWeight.w300
+                                                              : FontWeight.w500,
+                                                            color: appTheme.selectScreenCardTextColor,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 6),
+                                                        ...List.generate(
+                                                          editorState.activeEditors.length,
+                                                          (index) {
+                                                            final editor = editorState.activeEditors[index];
+                                                            return InkWell(
+                                                              onTap: () {
+                                                                final List<ActiveEditor>
+                                                                currentState = List.from(editorState.activeEditors);
+                                                                for (int i = 0; i <currentState.length; i++) {
+                                                                  currentState[i].isActive = i == index;
+                                                                }
+                                                                context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
+                                                                if (tabController != null && tabController!.length > index) {
+                                                                  tabController!.animateTo(index);
+                                                                }
+                                                              },
+                                                              child: Padding(
+                                                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                                                child: Text(
+                                                                  _displayFileName(editor),
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                  style: TextStyle(
+                                                                    color: appTheme.selectScreenCardTextColor,
+                                                                    fontWeight: editor.isActive
+                                                                      ? FontWeight.w600
+                                                                      : FontWeight.w400,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            );
+                                                          },
+                                                        ),
+                                                        const SizedBox(height: 14),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                Align(
+                                                  alignment: Alignment.centerLeft,
+                                                  child: Padding(
+                                                    padding: const EdgeInsets.only(
+                                                      bottom: 15,
+                                                    ),
+                                                    child: Text(
+                                                      "EXPLORER",
                                                       style: TextStyle(
-                                                        fontWeight:
-                                                          appTheme.isDark
-                                                          ? FontWeight.w300
-                                                          : FontWeight.w500,
-                                                        color: appTheme.selectScreenCardTextColor,
+                                                        fontWeight: appTheme.isDark
+                                                            ? FontWeight.w300
+                                                            : FontWeight.w500,
+                                                        color: appTheme
+                                                            .selectScreenCardTextColor,
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 6),
-                                                    ...List.generate(
-                                                      editorState.activeEditors.length,
-                                                      (index) {
-                                                        final editor = editorState.activeEditors[index];
-                                                        return InkWell(
-                                                          onTap: () {
-                                                            final List<ActiveEditor>
-                                                            currentState = List.from(editorState.activeEditors);
-                                                            for (int i = 0; i <currentState.length; i++) {
-                                                              currentState[i].isActive = i == index;
-                                                            }
-                                                            context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
-                                                            if (tabController != null && tabController!.length > index) {
-                                                              tabController!.animateTo(index);
-                                                            }
-                                                          },
-                                                          child: Padding(
-                                                            padding: const EdgeInsets.symmetric(vertical: 2),
-                                                            child: Text(
-                                                              _displayFileName(editor),
-                                                              maxLines: 1,
-                                                              overflow: TextOverflow.ellipsis,
-                                                              style: TextStyle(
-                                                                color: appTheme.selectScreenCardTextColor,
-                                                                fontWeight: editor.isActive
-                                                                  ? FontWeight.w600
-                                                                  : FontWeight.w400,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        );
-                                                      },
-                                                    ),
-                                                    const SizedBox(height: 14),
-                                                  ],
-                                                ),
-                                              ),
-                                            Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 15,
-                                                ),
-                                                child: Text(
-                                                  "EXPLORER",
-                                                  style: TextStyle(
-                                                    fontWeight: appTheme.isDark
-                                                        ? FontWeight.w300
-                                                        : FontWeight.w500,
-                                                    color: appTheme
-                                                        .selectScreenCardTextColor,
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                            DirectoryTreeViewerCustom(
-                                              appTheme: appTheme,
-                                              activeEditorState: editorState,
-                                              isUnfoldedFirst: false,
-                                              rootPath: widget.rootDir,
-                                              enableCreateFileOption: true,
-                                              enableDeleteFileOption: true,
-                                              enableDeleteFolderOption: true,
-                                              enableCreateFolderOption: true,
-                                              enableRenameFileOption: true,
-                                              enableRenameFolderOption: true,
-                                              enableGitFeatures: true,
-                                              editingFieldStyle: EditingFieldStyle(
-                                                textFieldWidth: MediaQuery.of(
-                                                  context,
-                                                ).size.width,
-                                                textStyle: const TextStyle(
-                                                  color: Colors.grey,
-                                                ),
-                                                cursorColor: Colors.grey,
-                                                cursorHeight: 19,
-                                                verticalTextAlign: TextAlignVertical.top,
-                                                textfieldDecoration: const InputDecoration(
-                                                  isDense: true,
-                                                  contentPadding: EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 1.0),
-                                                  focusedBorder:
-                                                    OutlineInputBorder(
-                                                      borderRadius: BorderRadius.all(Radius.circular(2)),
-                                                      borderSide: BorderSide(color: Colors.grey),
-                                                    ),
-                                                  border: OutlineInputBorder(
-                                                    borderRadius:
-                                                      BorderRadius.all(
-                                                        Radius.circular(2),
-                                                      ),
-                                                    borderSide: BorderSide(
+                                                DirectoryTreeViewerCustom(
+                                                  appTheme: appTheme,
+                                                  activeEditorState: editorState,
+                                                  isUnfoldedFirst: false,
+                                                  rootPath: widget.rootDir,
+                                                  enableCreateFileOption: true,
+                                                  enableDeleteFileOption: true,
+                                                  enableDeleteFolderOption: true,
+                                                  enableCreateFolderOption: true,
+                                                  enableRenameFileOption: true,
+                                                  enableRenameFolderOption: true,
+                                                  enableGitFeatures: true,
+                                                  extraFileMenuItems: (file) => _extensionFileItems(file),
+                                                  editingFieldStyle: EditingFieldStyle(
+                                                    textFieldWidth: MediaQuery.of(
+                                                      context,
+                                                    ).size.width,
+                                                    textStyle: const TextStyle(
                                                       color: Colors.grey,
                                                     ),
+                                                    cursorColor: Colors.grey,
+                                                    cursorHeight: 19,
+                                                    verticalTextAlign: TextAlignVertical.top,
+                                                    textfieldDecoration: const InputDecoration(
+                                                      isDense: true,
+                                                      contentPadding: EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 1.0),
+                                                      focusedBorder:
+                                                        OutlineInputBorder(
+                                                          borderRadius: BorderRadius.all(Radius.circular(2)),
+                                                          borderSide: BorderSide(color: Colors.grey),
+                                                        ),
+                                                      border: OutlineInputBorder(
+                                                        borderRadius:
+                                                          BorderRadius.all(
+                                                            Radius.circular(2),
+                                                          ),
+                                                        borderSide: BorderSide(
+                                                          color: Colors.grey,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    folderIcon: const Icon(
+                                                      Icons.folder,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    fileIcon: const Icon(
+                                                      Icons.edit_document,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    doneIcon: const Icon(
+                                                      Icons.check,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
+                                                    cancelIcon: const Icon(
+                                                      Icons.close,
+                                                      color: Colors.grey,
+                                                      size: 20,
+                                                    ),
                                                   ),
-                                                ),
-                                                folderIcon: const Icon(
-                                                  Icons.folder,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                fileIcon: const Icon(
-                                                  Icons.edit_document,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                doneIcon: const Icon(
-                                                  Icons.check,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                                cancelIcon: const Icon(
-                                                  Icons.close,
-                                                  color: Colors.grey,
-                                                  size: 20,
-                                                ),
-                                              ),
-                                              fileIconBuilder: (ext, fileName) {
-                                                if(ext == '') return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
-                                                final normalizedExt = ext.toLowerCase().startsWith('.')
-                                                  ? ext.toLowerCase()
-                                                  : '.${ext.toLowerCase()}';
-                                                if (isImageFilePath('preview$normalizedExt') || isSvgFilePath('preview$normalizedExt')) {
-                                                  return const Icon(
-                                                    Icons.image,
-                                                    color: Colors.green,
-                                                    size: 17,
-                                                  );
-                                                }
-
-                                                switch (normalizedExt) {
-                                                  case '.pdf':
-                                                    return Icon(
-                                                      Icons.picture_as_pdf,
-                                                      size: 17,
-                                                      color: Colors.red,
-                                                    );
-                                                  case '.doc':
-                                                  case '.docx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileWord,
-                                                      color: Colors.blue,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.ppt':
-                                                  case '.pptx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.filePowerpoint,
-                                                      color: Colors.deepOrangeAccent,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.xls':
-                                                  case '.xlsx':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileExcel,
-                                                      color: Colors.lightGreen,
-                                                      size: 15.5,
-                                                    );
-                                                  case '.csv':
-                                                    return FaIcon(
-                                                      FontAwesomeIcons.fileCsv,
-                                                      color: Colors.lightGreen,
-                                                      size: 18.5,
-                                                    );
-                                                  case '.mp4':
-                                                  case '.avi':
-                                                  case '.mov':
-                                                  case '.mkv':
-                                                    return Icon(
-                                                      Icons.movie,
-                                                      size: 17,
-                                                      color: Colors.orangeAccent
-                                                    );
-                                                }
-
-                                                return SizedBox(
-                                                  height: 17,
-                                                  width: 17,
-                                                  child:languages.firstWhere(
-                                                    (lang) => lang.extension.contains(normalizedExt.replaceFirst('.', '')),
-                                                    orElse: () => languages[0]).icon ?? langtxt.icon,
-                                                );
-                                              },
-                                              folderStyle: FolderStyle(
-                                                iconForCreateFolder: Icon(
-                                                  Icons.create_new_folder,
-                                                  color: appTheme.isDark
-                                                    ? Colors.grey
-                                                    : const Color(0xff2b2b2b),
-                                                ),
-                                                iconForCreateFile: FaIcon(
-                                                  FontAwesomeIcons.fileCirclePlus,
-                                                  size: 20,
-                                                  color: appTheme.isDark
-                                                    ? Colors.grey
-                                                    : const Color(0xff2b2b2b),
-                                                ),
-                                                rootFolderClosedIcon:
-                                                  const Icon(
-                                                    Icons.chevron_right_sharp,
-                                                    color: Colors.grey,
+                                                  fileIconBuilder: (fileName) {
+                                                    return SvgPicture(fileToIcon(fileName), height: 17, width: 17);
+                                                  },
+                                                  folderStyle: FolderStyle(
+                                                    iconForCreateFolder: Icon(
+                                                      Icons.create_new_folder,
+                                                      color: appTheme.isDark
+                                                        ? Colors.grey
+                                                        : const Color(0xff2b2b2b),
+                                                    ),
+                                                    iconForCreateFile: FaIcon(
+                                                      FontAwesomeIcons.fileCirclePlus,
+                                                      size: 20,
+                                                      color: appTheme.isDark
+                                                        ? Colors.grey
+                                                        : const Color(0xff2b2b2b),
+                                                    ),
+                                                    rootFolderClosedIcon:
+                                                      const Icon(
+                                                        Icons.chevron_right_sharp,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    rootFolderOpenedIcon: const Icon(
+                                                      Icons.keyboard_arrow_down_sharp,
+                                                      color: Colors.grey,
+                                                    ),
+                                                    folderNameStyle: TextStyle(
+                                                      color: appTheme.selectScreenCardTextColor,
+                                                      fontSize: 15.5,
+                                                      fontWeight: appTheme.isDark
+                                                        ? FontWeight.w400
+                                                        : FontWeight.w500,
+                                                    ),
                                                   ),
-                                                rootFolderOpenedIcon: const Icon(
-                                                  Icons.keyboard_arrow_down_sharp,
-                                                  color: Colors.grey,
+                                                  fileStyle: FileStyle(
+                                                    iconForDeleteFile: Icon(
+                                                      Icons.delete,
+                                                      size: 25,
+                                                      color: Colors.red[300],
+                                                    ),
+                                                    fileNameStyle: TextStyle(
+                                                      color: appTheme.selectScreenCardTextColor,
+                                                      fontSize: 15.5,
+                                                      fontWeight: appTheme.isDark
+                                                        ? FontWeight.w400
+                                                        : FontWeight.w400,
+                                                      height: 2,
+                                                    ),
+                                                  ),
+                                                  onFileTap: (f) async {
+                                                    final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                                    await _openFileInTabs(
+                                                      actionContext: context,
+                                                      currentState: currentState,
+                                                      file: f,
+                                                    );
+                                                  },
                                                 ),
-                                                folderNameStyle: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 15.5,
-                                                  fontWeight: appTheme.isDark
-                                                    ? FontWeight.w400
-                                                    : FontWeight.w500,
-                                                ),
-                                              ),
-                                              fileStyle: FileStyle(
-                                                iconForDeleteFile: Icon(
-                                                  Icons.delete,
-                                                  size: 25,
-                                                  color: Colors.red[300],
-                                                ),
-                                                fileNameStyle: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 15.5,
-                                                  fontWeight: appTheme.isDark
-                                                    ? FontWeight.w400
-                                                    : FontWeight.w400,
-                                                  height: 2,
-                                                ),
-                                              ),
-                                              onFileTap: (f) async {
-                                                final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                                await _openFileInTabs(
-                                                  actionContext: context,
-                                                  currentState: currentState,
-                                                  file: f,
-                                                );
-                                              },
+                                              ],
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                    FindWordWidget(
-                                      appTheme: appTheme,
-                                      findWordController: findWordController,
-                                      editorState: editorState,
-                                      replaceWordController: replaceWordController,
-                                      tabController: tabController,
-                                      workspacePath: widget.rootDir,
-                                      onFileOpen: (file, lineNumber, searchQuery) async {
-                                        final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                        await _openFileInTabs(
-                                          actionContext: context,
-                                          currentState: currentState,
-                                          file: file,
-                                          lineNumber: lineNumber,
-                                          searchQuery: searchQuery,
-                                        );
-                                      },
-                                    ),
-                                    BlocBuilder<DiagnosticsTickBloc, int>(
-                                      builder: (context, _) {
-                                        return _buildDiagnosticsPane(
-                                          appTheme,
-                                          editorState,
-                                        );
-                                      },
-                                    ),
-                                    SourceControl(
-                                      appTheme: appTheme,
-                                      workSpace: widget.rootDir,
-                                      isRepoThere: isRepoThere,
-                                      activeEditorsBloc:
-                                        BlocProvider.of<ActiveEditorBloc>(
-                                          context,
-                                          listen: false,
+                                        FindWordWidget(
+                                          appTheme: appTheme,
+                                          findWordController: findWordController,
+                                          editorState: editorState,
+                                          replaceWordController: replaceWordController,
+                                          tabController: tabController,
+                                          workspacePath: widget.rootDir,
+                                          onFileOpen: (file, lineNumber, searchQuery) async {
+                                            final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                            await _openFileInTabs(
+                                              actionContext: context,
+                                              currentState: currentState,
+                                              file: file,
+                                              lineNumber: lineNumber,
+                                              searchQuery: searchQuery,
+                                            );
+                                          },
                                         ),
-                                      onOpenDiffView:(fileName, workspacePath, bloc) async {
-                                        try {
-                                          final diffResult = await getGitDiff(fileName, workspacePath);
-                                          final file = File(path.join(workspacePath,fileName),
-                                          );
-                                          if (!await file.exists()) return;
-
-                                          final lang = languages.firstWhere(
-                                            (language) =>
-                                              language.extension.contains(
-                                                path.extension(file.path).replaceFirst(".", ""),
-                                              ),
-                                            orElse: () => languages[0],
-                                          );
-
-                                          final tempFile = File(
-                                            "$tempDir/(Working Tree)${path.basename(fileName)}",
-                                          );
-                                          if (!(await tempFile.exists())) {
-                                            await tempFile.create(
-                                              recursive: true,
+                                        BlocBuilder<DiagnosticsTickBloc, int>(
+                                          builder: (context, _) {
+                                            return _buildDiagnosticsPane(
+                                              appTheme,
+                                              editorState,
                                             );
-                                          }
-                                          await tempFile.writeAsString(
-                                            diffResult.diffText,
-                                          );
-
-                                          final currentState = List<ActiveEditor>.from(editorState.activeEditors);
-                                          final canonicalDiffPath = tempFile.absolute.path;
-                                          final existingIndex = currentState
-                                              .indexWhere((editor) => File(editor.file.path).absolute.path == canonicalDiffPath);
-
-                                          if (existingIndex >= 0) {
-                                            for (int i = 0; i < currentState.length; i++) {
-                                              currentState[i].isActive = i == existingIndex;
-                                            }
-
-                                            final existingEditor = currentState[existingIndex];
-                                            existingEditor.controller.readOnly = true;
-                                            existingEditor.controller.setGitDiffDecorations(
-                                              addedRanges:diffResult.addedRanges,
-                                              removedRanges: diffResult.removedRanges,
-                                              addedColor: const Color.fromARGB(255, 0, 255, 8),
-                                              removedColor: const Color.fromARGB(255, 255, 0, 0),
-                                              modifiedColor: const Color(0xFF2196F3),
-                                            );
-                                            existingEditor.controller.text = diffResult.diffText;
-
-                                            if (context.mounted) {
-                                              bloc.add(ActiveEditorEvent(currentState));
-                                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                                if (
-                                                  tabController != null &&
-                                                  existingIndex >= 0 &&
-                                                  existingIndex < tabController!.length
-                                                ) {
-                                                  tabController!.animateTo(existingIndex);
-                                                }
-                                                existingEditor.controller.notifyListeners();
-                                              });
-                                            }
-                                            return;
-                                          }
-
-                                          final newController = CodeForgeController();
-                                          newController.readOnly = true;
-
-                                          newController.setGitDiffDecorations(
-                                            addedRanges: diffResult.addedRanges,
-                                            removedRanges: diffResult.removedRanges,
-                                            addedColor: const Color.fromARGB(255, 0, 255, 8),
-                                            removedColor:const Color.fromARGB( 255, 255, 0, 0),
-                                            modifiedColor: const Color(0xFF2196F3),
-                                          );
-
-                                          final newEditor = ActiveEditor(
-                                            controller: newController,
-                                            undoRedoController: UndoRedoController(),
-                                            file: tempFile,
-                                            isActive: true,
-                                            languageDetails: lang,
-                                            findController: FindController(newController),
-                                            customTitle: '${path.basename(fileName)}(Working Tree)',
-                                            hscroll: ScrollController(),
-                                            vscroll: ScrollController(),
-                                          );
-
-                                          for (final editor in currentState) {
-                                            editor.isActive = false;
-                                          }
-                                          currentState.add(newEditor);
-
-                                          if (context.mounted) {
-                                            mruOrder.insert(0, currentState.length - 1);
-                                            bloc.add(ActiveEditorEvent(currentState),
-                                            );
-                                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                                              newEditor.controller.notifyListeners();
-                                              final newIndex = currentState.length - 1;
-                                              if (tabController != null && newIndex >= 0) {
-                                                tabController!.animateTo(newIndex);
-                                              }
-                                            });
-                                          }
-                                        } catch (e) {
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(
+                                          },
+                                        ),
+                                        SourceControl(
+                                          appTheme: appTheme,
+                                          workSpace: widget.rootDir,
+                                          isRepoThere: isRepoThere,
+                                          activeEditorsBloc:
+                                            BlocProvider.of<ActiveEditorBloc>(
                                               context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'Failed to open diff view: $e',
-                                                ),
-                                                backgroundColor: Colors.red,
-                                              ),
-                                            );
-                                          }
-                                        }
-                                      },
+                                              listen: false,
+                                            ),
+                                          onOpenDiffView:(fileName, workspacePath, bloc) async {
+                                            try {
+                                              final diffResult = await getGitDiff(fileName, workspacePath);
+                                              final file = File(path.join(workspacePath,fileName),
+                                              );
+                                              if (!await file.exists()) return;
+                            
+                                              final lang = languages.firstWhere(
+                                                (language) =>
+                                                  language.extensions.contains(
+                                                    path.extension(file.path).replaceFirst(".", ""),
+                                                  ),
+                                                orElse: () => languages[0],
+                                              );
+                            
+                                              final tempFile = File(
+                                                "$tempDir/(Working Tree)${path.basename(fileName)}",
+                                              );
+                                              if (!(await tempFile.exists())) {
+                                                await tempFile.create(
+                                                  recursive: true,
+                                                );
+                                              }
+                                              await tempFile.writeAsString(
+                                                diffResult.diffText,
+                                              );
+                            
+                                              final currentState = List<ActiveEditor>.from(editorState.activeEditors);
+                                              final canonicalDiffPath = tempFile.absolute.path;
+                                              final existingIndex = currentState
+                                                  .indexWhere((editor) => File(editor.file.path).absolute.path == canonicalDiffPath);
+                            
+                                              if (existingIndex >= 0) {
+                                                for (int i = 0; i < currentState.length; i++) {
+                                                  currentState[i].isActive = i == existingIndex;
+                                                }
+                            
+                                                final existingEditor = currentState[existingIndex];
+                                                existingEditor.controller.readOnly = true;
+                                                existingEditor.controller.setGitDiffDecorations(
+                                                  addedRanges:diffResult.addedRanges,
+                                                  removedRanges: diffResult.removedRanges,
+                                                  addedColor: const Color.fromARGB(255, 0, 255, 8),
+                                                  removedColor: const Color.fromARGB(255, 255, 0, 0),
+                                                  modifiedColor: const Color(0xFF2196F3),
+                                                );
+                                                existingEditor.controller.text = diffResult.diffText;
+                            
+                                                if (context.mounted) {
+                                                  bloc.add(ActiveEditorEvent(currentState));
+                                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                    if (
+                                                      tabController != null &&
+                                                      existingIndex >= 0 &&
+                                                      existingIndex < tabController!.length
+                                                    ) {
+                                                      tabController!.animateTo(existingIndex);
+                                                    }
+                                                    existingEditor.controller.notifyListeners();
+                                                  });
+                                                }
+                                                return;
+                                              }
+                            
+                                              final newController = CodeForgeController();
+                                              newController.readOnly = true;
+                            
+                                              newController.setGitDiffDecorations(
+                                                addedRanges: diffResult.addedRanges,
+                                                removedRanges: diffResult.removedRanges,
+                                                addedColor: const Color.fromARGB(255, 0, 255, 8),
+                                                removedColor:const Color.fromARGB( 255, 255, 0, 0),
+                                                modifiedColor: const Color(0xFF2196F3),
+                                              );
+                            
+                                              final newEditor = ActiveEditor(
+                                                controller: newController,
+                                                undoRedoController: UndoRedoController(),
+                                                file: tempFile,
+                                                isActive: true,
+                                                languageDetails: lang,
+                                                findController: FindController(newController),
+                                                customTitle: '${path.basename(fileName)}(Working Tree)',
+                                                hscroll: ScrollController(),
+                                                vscroll: ScrollController(),
+                                              );
+                            
+                                              for (final editor in currentState) {
+                                                editor.isActive = false;
+                                              }
+                                              currentState.add(newEditor);
+                            
+                                              if (context.mounted) {
+                                                mruOrder.insert(0, currentState.length - 1);
+                                                bloc.add(ActiveEditorEvent(currentState),
+                                                );
+                                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                  newEditor.controller.notifyListeners();
+                                                  final newIndex = currentState.length - 1;
+                                                  if (tabController != null && newIndex >= 0) {
+                                                    tabController!.animateTo(newIndex);
+                                                  }
+                                                });
+                                              }
+                                            } catch (e) {
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'Failed to open diff view: $e',
+                                                    ),
+                                                    backgroundColor: Colors.red,
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          },
+                                        ),
+                                        APITesting(
+                                          params: params,
+                                          headers: headers,
+                                          apiUrlController: apiUrlController,
+                                          appTheme: appTheme,
+                                          paramTabController: paramTabController,
+                                          apiTabController: apiTabController,
+                                        ),
+                                        AIChat(
+                                          filePath:
+                                            editorState.activeEditors.isNotEmpty
+                                            ? editorState
+                                                .activeEditors[(tabController != null
+                                                  ? tabController!.index
+                                                  : editorState.activeEditors.indexWhere((item) => item.isActive == true))]
+                                                .file.path
+                                            : '',
+                                          workspacePath: widget.rootDir,
+                                        ),
+                                        
+                                        for (final (i, panel) in panels.indexed)
+                                          LazyPanel(
+                                            key: ValueKey('panel:${panel.id}'),
+                                            active: state.stackIndex == _builtInPanelCount + i,
+                                            child: ExtensionWebView(
+                                              viewType: panel.id,
+                                              instanceId: '',
+                                              htmlPath: panel.htmlPath,
+                                              appTheme: appTheme,
+                                              extManager: extManager,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                    APITesting(
-                                      params: params,
-                                      headers: headers,
-                                      apiUrlController: apiUrlController,
-                                      appTheme: appTheme,
-                                      paramTabController: paramTabController,
-                                      apiTabController: apiTabController,
-                                    ),
-                                    AIChat(
-                                      filePath:
-                                        editorState.activeEditors.isNotEmpty
-                                        ? editorState
-                                            .activeEditors[(tabController != null
-                                              ? tabController!.index
-                                              : editorState.activeEditors.indexWhere((item) => item.isActive == true))]
-                                            .file.path
-                                        : '',
-                                      workspacePath: widget.rootDir,
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            );
+                          }
                         );
                       },
                     ),
@@ -2569,37 +2258,38 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                           );
                         },
                       ),
-                      title: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: tabController == null
-                          ? Text(
-                              editorState.activeEditors.isNotEmpty
-                                ? _displayFileName(
-                                    editorState.activeEditors[0],
-                                  )
+                      title: SizedBox(
+                        width: double.infinity,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: tabController == null
+                            ? Text(
+                                editorState.activeEditors.isNotEmpty
+                                ? _displayFileName(editorState.activeEditors[0])
                                 : '',
-                              style: TextStyle(
-                                color: appTheme.selectScreenCardTextColor,
+                                style: TextStyle(
+                                  color: appTheme.selectScreenCardTextColor,
+                                ),
+                              )
+                            : AnimatedBuilder(
+                                animation: tabController!,
+                                builder: (context, _) {
+                                  int idx = tabController!.index;
+                                  if (idx < 0 || idx >= editorState.activeEditors.length) {
+                                    idx = 0;
+                                  }
+                                  final fileName = editorState.activeEditors.isNotEmpty
+                                    ? _displayFileName(editorState.activeEditors[idx])
+                                    : '';
+                                  return Text(
+                                    fileName,
+                                    style: TextStyle(
+                                      color: appTheme.selectScreenCardTextColor,
+                                    ),
+                                  );
+                                },
                               ),
-                            )
-                          : AnimatedBuilder(
-                              animation: tabController!,
-                              builder: (context, _) {
-                                int idx = tabController!.index;
-                                if (idx < 0 || idx >= editorState.activeEditors.length) {
-                                  idx = 0;
-                                }
-                                final fileName = editorState.activeEditors.isNotEmpty
-                                  ? _displayFileName(editorState.activeEditors[idx])
-                                  : '';
-                                return Text(
-                                  fileName,
-                                  style: TextStyle(
-                                    color: appTheme.selectScreenCardTextColor,
-                                  ),
-                                );
-                              },
-                            ),
+                        ),
                       ),
                       bottom: editorState.activeEditors.isNotEmpty
                         ? TabBar(
@@ -2626,9 +2316,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                             ),
                           ),
                           labelColor: appTheme.selectScreenCardTextColor,
-                          unselectedLabelColor: appTheme.isDark
-                              ? null
-                              : Colors.grey[400],
+                          unselectedLabelColor: appTheme.isDark ? null: Colors.grey[400],
                           dividerColor: Colors.transparent,
                           controller: tabController,
                           isScrollable: true,
@@ -2679,6 +2367,11 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                         }
 
                                         try {
+                                          if (currentState[index].kind == EditorKind.webview) {
+                                            context.read<ExtensionCubit>().state.extManager.closeWebview(
+                                              currentState[index].webviewKey
+                                            );
+                                          }
                                           await currentState[index].dispose();
                                         } catch (e) {
                                           debugPrint('Error disposing editor: $e');
@@ -2693,28 +2386,19 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                         }
 
                                         final wasActive = currentState[index].isActive;
-                                        currentState.removeAt(index);
+                                        currentState.removeAt(index).controller.dispose();
                                         mruOrder.remove(index);
-                                        mruOrder = mruOrder
-                                            .map(
-                                              (i) => i > index ? i - 1 : i,
-                                            )
-                                            .toList();
-                                        if (currentState.isNotEmpty &&
-                                            wasActive) {
-                                          int newActive =
-                                              mruOrder.isNotEmpty
-                                              ? mruOrder[0]
-                                              : 0;
-                                          for (
-                                            int i = 0;
-                                            i < currentState.length;
-                                            i++
-                                          ) {
-                                            currentState[i].isActive =
-                                                i == newActive;
+                                        mruOrder = mruOrder.map((i) {
+                                          return i > index ? i - 1 : i;
+                                        }).toList();
+
+                                        if (currentState.isNotEmpty && wasActive) {
+                                          int newActive = mruOrder.isNotEmpty ? mruOrder[0] : 0;
+                                          for (int i = 0; i < currentState.length; i++) {
+                                            currentState[i].isActive = i == newActive;
                                           }
                                         }
+
                                         if (context.mounted) {
                                           context.read<ActiveEditorBloc>().add(ActiveEditorEvent(currentState));
                                         }
@@ -2727,6 +2411,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                                           }
                                         });
                                       },
+
                                       icon: Icon(Icons.close, size: 20),
                                     ),
                                   ],
@@ -2778,453 +2463,249 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
                               ),
                             ),
                           ),
-                        if (_hasViteProject)
-                          IconButton(
-                            tooltip: 'Open Vite Preview',
-                            onPressed: _isOpeningVitePreview
-                              ? null
-                              : () => _openVitePreview(),
-                            icon: _isOpeningVitePreview
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.slideshow),
-                          ),
                         BlocBuilder<SelectedRuntimeEnvironmentCubit, SelectedRunEnvironmentState>(
                           builder: (context, runtimeState) {
                             final cubitState = context.read<SelectedRuntimeEnvironmentCubit>();
-                            final currentlyRuntimeID = runtimeState.currentlyRuntimeID;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 7),
-                            child: Row(
-                              children: [
-                                InkWell(
-                                  onTap: () async {
-                                    if (editorState.activeEditors.isEmpty) return;
-                                    if (currentlyRuntimeID != null) {
-                                      final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
-                                      ? editorState.activeEditors[tabController!.index]
-                                      : editorState.activeEditors.firstWhere(
-                                          (item) => item.isActive == true,
-                                          orElse: () => editorState.activeEditors.first,
+                            final currentRuntimeID = runtimeState.currentRuntimeID;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: Row(
+                                mainAxisSize: .min,
+                                children: [
+                                  InkWell(
+                                    onTap: () async {
+                                      if (editorState.activeEditors.isEmpty) return;
+                                      if (currentRuntimeID != null) {
+                                        final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
+                                        ? editorState.activeEditors[tabController!.index]
+                                        : editorState.activeEditors.firstWhere(
+                                            (item) => item.isActive == true,
+                                            orElse: () => editorState.activeEditors.first,
+                                          );
+                                        final filePath = activeEditorForRun.file;
+                                        final ext = path.extension(filePath.path);
+                                        final lang = languages.firstWhere(
+                                          (l) => l.extensions.contains(ext.replaceFirst('.', '')),
+                                          orElse: () => languages.first,
                                         );
-                                      final filePath = activeEditorForRun.file;
-                                      final lang = languages.firstWhere(
-                                          (language) => language.extension.contains(path.extension(filePath.path).replaceFirst(".", "")),
-                                          orElse: () => languages[0],
-                                        );
-                                      final String command = lang.command ?? '';
+                                        final String command = lang.command ?? '';
 
-                                      final String extension = path.extension(
-                                        filePath.path,
-                                      );
-
-                                      switch (extension) {
-                                        case ".c":
-                                        case ".c++":
-                                        case ".cpp":
-                                        case ".cc":
-                                          runCodeInTermux(
+                                        if (!runtimeState.isTermux) {
+                                          await runOnSshServer(
                                             context,
-                                            "$command ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
-                                            widget.rootDir,
-                                            termuxInfo?.id
+                                            serverId: currentRuntimeID,
+                                            rootDir: widget.rootDir,
+                                            filePath: filePath.path,
+                                            extension: ext,
+                                            fallbackCommand: command,
+                                            isCargo: ext == '.rs' && File('${widget.rootDir}/Cargo.toml').existsSync(),
                                           );
-                                          break;
-                                        case '.java':
-                                          final String compileCommand = "javac ${filePath.path} -d .";
-                                          final String runCommand = "java ${path.basenameWithoutExtension(filePath.path)}";
-                                          runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
-                                          break;
-                                        case '.kts':
-                                          final String compileCommand = 'echo Compiling... && kotlinc ${filePath.path} -include-runtime -d ./temp.jar';
-                                          final String runCommand = 'java -jar ./temp.jar';
-                                          runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
-                                          break;
-                                        case '.ts':
-                                          final String compileCommand = "tsc ${filePath.path} --outDir .";
-                                          final String runCommand = "node ./${path.basenameWithoutExtension(filePath.path)}.js";
-                                          runCodeInTermux(context, "$compileCommand && $runCommand", widget.rootDir, termuxInfo?.id);
-                                          break;
-                                        case '.zig': 
-                                          final String runCommand = "zig run ${filePath.path}";
-                                          runCodeInTermux(context, runCommand, widget.rootDir, termuxInfo?.id);
-                                          break;
-                                        case ".rs":
-                                          final cargoFile = File("${widget.rootDir}/Cargo.toml");
-                                
-                                          if (cargoFile.existsSync()) {
-                                            final mainRs = File("${widget.rootDir}/src/main.rs");
-                                            final libRs = File("${widget.rootDir}/src/lib.rs");
-                                
-                                            final hasLibTarget = libRs.existsSync();
-                                
-                                            if (!hasLibTarget && !mainRs.existsSync()) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text("No src/main.rs or src/lib.rs found in this Cargo project."),
-                                                ),
-                                              );
-                                              return;
-                                            }
-                                            runCodeInTermux(context, "cargo run", widget.rootDir, termuxInfo?.id);
-                                            break;
-                                          }
-
-                                          runCodeInTermux(
-                                            context,
-                                            "rustc ${filePath.path} -o \$HOME/rox-bin.out && \$HOME/rox-bin.out",
-                                            widget.rootDir,
-                                            termuxInfo?.id
-                                          );
-                                          break;
-                                        default: 
-                                          Navigator.of(context).push(
-                                            PageRouteBuilder(
-                                              pageBuilder:(context, animation, scondaryAnimation) => SetupTerminal(
-                                                projectDir: widget.rootDir,
-                                                termuxId: termuxInfo?.id,
-                                                commandToExecuteInSSH: "$command ${filePath.path}",
-                                                isRun: true,
-                                              ),
-                                              transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                                return SizeTransition(
-                                                  sizeFactor: animation,
-                                                  child: child,
-                                                );
-                                              },
-                                            ),
-                                          );
-                                      }
-                                      return;
-                                    }
-
-                                    final temp = Directory(tempDir);
-                                    if (!temp.existsSync()) {
-                                      temp.createSync(recursive: true);
-                                    }
-                                    final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
-                                      ? editorState.activeEditors[tabController!.index]
-                                      : editorState.activeEditors.firstWhere(
-                                          (item) => item.isActive == true,
-                                          orElse: () => editorState.activeEditors.first,
-                                        );
-                                    final filePath = activeEditorForRun.file;
-                                    final viteTs = File(
-                                      path.join(widget.rootDir, 'vite.config.ts'),
-                                    );
-                                    final viteJs = File(
-                                      path.join(widget.rootDir, 'vite.config.js'),
-                                    );
-                                    final nextTs = File(
-                                      path.join(widget.rootDir, 'next.config.ts'),
-                                    );
-                                    final nextJs = File(
-                                      path.join(widget.rootDir, 'next.config.js'),
-                                    );
-                                
-                                    final packageJson = File(
-                                      path.join(widget.rootDir, 'package.json'),
-                                    );
-                                
-                                    final hasVite = await viteTs.exists() || await viteJs.exists();
-                                    final hasNext = await nextTs.exists() || await nextJs.exists();
-                                    final hasPkg = await packageJson.exists();
-                                
-                                    if (hasVite && hasPkg && context.mounted) {
-                                      runCode(
-                                        context,
-                                        "node node_modules/vite/bin/vite.js",
-                                        widget.rootDir,
-                                      );
-                                      return;
-                                    }
-                                
-                                    if (hasNext && hasPkg && context.mounted) {
-                                      runCode(
-                                        context,
-                                        "npm install --ignore-scripts && npm uninstall lightningcss && node node_modules/next/dist/bin/next dev --webpack",
-                                        widget.rootDir,
-                                      );
-                                      return;
-                                    }
-                                
-                                    if (isPreviewFilePath(filePath.path) && context.mounted) {
-                                      const message = 'Documents files can be previewed but are not executable.';
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(message)),
-                                      );
-                                      return;
-                                    }
-                                
-                                    final String extension = path.extension(filePath.path);
-
-                                    if (!context.mounted) return;
-                                    switch (extension) {
-                                      case '.html':
-                                        if (context.mounted) {
-                                          Navigator.of(context).push(
-                                            PageRouteBuilder(
-                                              pageBuilder: (context, animation, scondaryAnimation) => WebViewScreen(htmlFile: filePath),
-                                              transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                                return SizeTransition(
-                                                  sizeFactor: animation,
-                                                  child: child,
-                                                );
-                                              },
-                                            ),
-                                          );
+                                          return;
                                         }
-                                        break;
-                                      case '.c':
-                                      case '.cpp':
-                                      case '.c++':
-                                      case '.cc':
-                                        final bool isC = extension == '.c';
-                                        final String exePath = path.join(tempDir, isC ? '.roxum-c-run' : '.roxum-cpp-run');
-                                        final String compiler = isC ? 'clang' : 'clang++';
-                                        runCode(
-                                          context,
-                                          "trap 'rm -f \"$exePath\"' EXIT; "
-                                          "$compiler -fPIE -pie \"${filePath.path}\" -o \"$exePath\" "
-                                          "&& $linker64 \"$exePath\"",
-                                          widget.rootDir,
+
+                                        if (ext == '.rs' && File(path.join(widget.rootDir, 'Cargo.toml')).existsSync()) {
+                                          runCodeInServer(context, 'cd ${shellQuote(widget.rootDir)} && cargo run --release', widget.rootDir, true, termuxInfo?.id);
+                                          return;
+                                        }
+
+                                        final resolved = resolveLangCommand(lang, filePath.path);
+                                        if (resolved.isEmpty) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('${lang.name} is not supported.')),
+                                          );
+                                          return;
+                                        }
+                                        runCodeInServer(context, resolved, widget.rootDir, true, termuxInfo?.id);
+                                        return;
+                                      }
+
+                                      final activeEditorForRun = tabController != null && tabController!.index < editorState.activeEditors.length
+                                        ? editorState.activeEditors[tabController!.index]
+                                        : editorState.activeEditors.firstWhere(
+                                            (item) => item.isActive == true,
+                                            orElse: () => editorState.activeEditors.first,
+                                          );
+                                      final filePath = activeEditorForRun.file;
+                                      final ext = path.extension(filePath.path);
+
+                                      if (isPreviewFilePath(filePath.path)) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Documents files can be previewed but not executed.')),
                                         );
-                                        break;
-                                      case '.java':
-                                        final String compileCommand = "javac ${filePath.path} -d ${temp.path}";
-                                        final String runCommand = "cd ${temp.path} && java ${path.basenameWithoutExtension(filePath.path)}";
-                                        runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                        break;
-                                      case '.kt':
-                                      case '.kts':
-                                        final String compileCommand = 'echo Compiling... && kotlinc ${filePath.path} -include-runtime -d ${temp.path}/temp.jar';
-                                        final String runCommand = 'java -jar ${temp.path}/temp.jar';
-                                        runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                        break;
-                                      case '.ts':
-                                        final String compileCommand = "tsc ${filePath.path} --outDir ${temp.path}";
-                                        final String runCommand = "node ${temp.path}/${path.basenameWithoutExtension(filePath.path)}.js";
-                                        runCode(context, "$compileCommand && $runCommand", widget.rootDir);
-                                        break;
-                                      case '.zig':
-                                        final String zigExe = path.join(tempDir, '.roxum-zig-run');
-                                        final String zigObj = path.join(tempDir, '.roxum-zig-run.o');
-                                        final String tlsZig = path.join(tempDir, '.roxum-tls-align.zig');
-                                        final String tlsObj = path.join(tempDir, '.roxum-tls-align.o');
-                                        final String zigCommand =
-'''
-set -e
+                                        return;
+                                      }
+                                      if (ext == '.md') {
+                                        Navigator.of(context).push(PageRouteBuilder(
+                                          pageBuilder: (_, _, _) => MdView(data: filePath.readAsStringSync(), appTheme: appTheme),
+                                          transitionsBuilder: (_, a, _, child) => SizeTransition(sizeFactor: a, child: child),
+                                        ));
+                                        return;
+                                      }
+                                      if (ext == '.html') {
+                                        Navigator.of(context).push(PageRouteBuilder(
+                                          pageBuilder: (_, _, _) => WebViewScreen(htmlFile: filePath),
+                                          transitionsBuilder: (_, a, _, child) => SizeTransition(sizeFactor: a, child: child),
+                                        ));
+                                        return;
+                                      }
 
-cleanup() {
-    rm -f "$zigExe" "$zigObj" "$tlsZig" "$tlsObj"
-}
-trap cleanup EXIT
-
-cd "$tempDir"
-
-# 1. Create 64-byte TLS alignment object required by ARM64 Bionic
-cat << 'EOF' > "$tlsZig"
-export threadlocal var __bionic_tls_align: [64]u8 align(64) = [_]u8{0} ** 64;
-EOF
-
-zig build-obj "$tlsZig" \\
-    -fPIC \\
-    -target aarch64-linux-android \\
-    -femit-bin="$tlsObj"
-
-# 2. Compile user Zig code to an object file
-# -fstrip prevents Zig's debug runtime from trying to read /proc/self/exe (which is /system/bin/linker64)
-zig build-obj "${filePath.path}" \\
-    -fPIE \\
-    -fstrip \\
-    -target aarch64-linux-android \\
-    -lc \\
-    -femit-bin="$zigObj"
-
-# 3. Link with clang (same linker used by Go and Rust)
-clang -pie "$zigObj" "$tlsObj" -o "$zigExe" -lc -lm -ldl
-
-$linker64 "$zigExe"
-''';
-                                        runCode(context, zigCommand, widget.rootDir);
-                                        break;
-                                      case '.go':
-                                        final String goExe = path.join(tempDir, '.roxum-go-run');
-                                        final String goCommand =
-'''
-set -e
-export GOROOT="$runtimesDir/go"
-export PATH="\$GOROOT/bin:\$PATH"
-export CC=clang
-export GOOS=android
-export GOARCH=arm64
-export CGO_ENABLED=1
-trap 'rm -f "$goExe"' EXIT
-echo "Compiling..."
-go build -o "$goExe" "${filePath.path}"
-$linker64 "$goExe"
-''';
-                                        runCode(context, goCommand, widget.rootDir);
-                                        break;
-                                      case '.rs':
-                                        final cargoFile = File("${widget.rootDir}/Cargo.toml");
-                                        String rustCommand;
-
+                                      if (ext == '.rs') {
+                                        final cargoFile = File(path.join(widget.rootDir, 'Cargo.toml'));
                                         if (cargoFile.existsSync()) {
-                                          final hasMain = File("${widget.rootDir}/src/main.rs").existsSync();
-                                          final hasBinDir = Directory("${widget.rootDir}/src/bin").existsSync();
-                                          if (!hasMain && !hasBinDir) {
+                                          final hasMain = File(path.join(widget.rootDir, 'src/main.rs')).existsSync();
+                                          final hasLib  = File(path.join(widget.rootDir, 'src/lib.rs')).existsSync();
+                                          final hasBin  = Directory(path.join(widget.rootDir, 'src/bin')).existsSync();
+                                          if (!hasMain && !hasLib && !hasBin) {
                                             ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(
-                                                content: Text("No src/main.rs or src/bin found in this Cargo project."),
-                                              ),
+                                              const SnackBar(content: Text('No src/main.rs, src/lib.rs, or src/bin found.')),
                                             );
                                             return;
                                           }
-                                          
-                                          rustCommand =
-'''
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=clang
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER=$linker64
-cargo run --release
-''';
-                                        } else {
-                                          final String rustExe = path.join(tempDir, '.roxum-rust-run');
-                                          rustCommand =
-'''
-set -e
-trap 'rm -f "$rustExe"' EXIT
-rustc "${filePath.path}" -o "$rustExe" -C linker=clang --sysroot "$runtimesDir/rust"
-$linker64 "$rustExe"
-''';
+                                          final guestRoot = toAlpineGuestPath(widget.rootDir);
+                                          runCode(context, '''
+                                      if ! command -v cargo >/dev/null 2>&1; then
+                                        echo "Installing Rust + Cargo..." >&2
+                                        apk add --no-cache rust cargo || { echo "Install failed." >&2; exit 127; }
+                                      fi
+                                      cd ${shellQuote(guestRoot)}
+                                      cargo run --release
+                                      ''', widget.rootDir);
+                                          return;
                                         }
+                                        
+                                        runLanguageInAlpine(context, langrust, filePath.path, widget.rootDir);
+                                        return;
+                                      }
 
-                                        runCode(context, rustCommand, widget.rootDir);
-                                        break;
-                                      case '.md':
-                                        Navigator.of(context).push(
-                                          PageRouteBuilder(
-                                            pageBuilder:(context, animation, scondaryAnimation) => MdView(
-                                              data: filePath.readAsStringSync(),
-                                              appTheme: appTheme,
-                                            ),
-                                            transitionsBuilder:(context, animation, secondaryAnimation, child) {
-                                              return SizeTransition(
-                                                sizeFactor: animation,
-                                                child: child,
-                                              );
-                                            },
-                                          ),
-                                        );
-                                        break;
-                                      default:
-                                        final lang = languages.firstWhere(
-                                          (language) => language.extension.contains(path.extension(filePath.path).replaceFirst(".", "")),
-                                          orElse: () => languages[0],
-                                        );
-                                        final String command = lang.command ?? '';
-                                        Navigator.of(context).push(
-                                          PageRouteBuilder(
-                                            pageBuilder:(context, animation, scondaryAnimation) => SetupTerminal(
-                                              projectDir: widget.rootDir,
-                                              args: ["-c", "$command ${filePath.path}"],
-                                              isRun: true,
-                                            ),
-                                            transitionsBuilder:(context, animation, secondaryAnimation, child,) {
-                                              return SizeTransition(
-                                                sizeFactor: animation,
-                                                child: child,
-                                              );
-                                            },
-                                          ),
-                                        );
-                                    }
-                                  },
-                                  child: runtimeState.currentlyRuntimeID == null
-                                    ? Icon(Icons.play_arrow)
-                                    : Stack(
-                                      children: [
-                                        Icon(Icons.play_arrow),
-                                        Positioned(
-                                          bottom: 2,
-                                          right: 0,
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              border: BoxBorder.all(
-                                                color: appTheme.selectScreenCardTextColor,
-                                              )
-                                            ),
-                                            child: SvgPicture.asset(
-                                              "assets/icons/Termux.svg",
-                                              height: 11,
-                                              width: 11
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                ),
-                                if (termuxInfo != null && termuxInfo!.isConnected) 
-                                  MenuAnchor(
-                                    style: MenuStyle(
-                                      backgroundColor: WidgetStatePropertyAll(appTheme.selectScreenCardsBg),
-                                      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: .circular(6)))
-                                    ),
-                                    animated: true,
-                                    onAnimationStatusChanged: (status) {
-                                      _runtimeSelectionStatus = status;
+                                      final lang = languages.firstWhere(
+                                        (l) => l.extensions.contains(ext.replaceFirst('.', '')),
+                                        orElse: () => languages.first,
+                                      );
+
+                                      runLanguageInAlpine(context, lang, filePath.path, widget.rootDir);
                                     },
-                                    menuChildren: [
-                                      MenuItemButton(
-                                        onPressed: () => cubitState.updateId(null),
-                                        leadingIcon: Icon(
-                                          Icons.phone_android_outlined,
-                                          color: appTheme.selectScreenCardTextColor,
-                                        ),
-                                        trailingIcon: currentlyRuntimeID == null ? Icon(
-                                            Icons.check_circle,
-                                            color: Colors.green,
-                                            size: 16
-                                          )
-                                          : null,
-                                        child: Text(
-                                          "Roxum",
-                                          style: TextStyle(
-                                            color: appTheme.selectScreenCardTextColor
-                                          )
-                                        ),
-                                      ),
-                                      
-                                      MenuItemButton(
-                                        onPressed: () => cubitState.updateId(termuxInfo!.id),
-                                        leadingIcon: SvgPicture.asset(
-                                          "assets/icons/Termux.svg",
-                                          height: 20,
-                                          width: 20
-                                        ),
-                                        trailingIcon: currentlyRuntimeID == termuxInfo!.id ? Icon(
-                                            Icons.check_circle,
-                                            color: Colors.green,
-                                            size: 16
-                                          )
-                                          : null,
-                                        child: Text(
-                                          termuxInfo!.name,
-                                          style: TextStyle(
-                                            color: appTheme.selectScreenCardTextColor
-                                          )
-                                        ),
-                                      ),
+                                    child: editorState.activeEditors.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : runtimeState.currentRuntimeID == null
+                                          ? path.extension(
+                                              editorState.activeEditors.firstWhere(
+                                                (item) => item.isActive,
+                                                orElse: () => editorState.activeEditors.first,
+                                              ).file.path,
+                                            ) == '.md'
+                                              ? const Icon(Icons.preview_outlined, size: 35)
+                                              : (() {
+                                                  final activeEditorForRun = tabController != null &&
+                                                    tabController!.index >= 0 &&
+                                                    tabController!.index < editorState.activeEditors.length
+                                                  ? editorState.activeEditors[tabController!.index]
+                                                  : editorState.activeEditors.firstWhere((item) {
+                                                      return item.isActive;
+                                                    }, orElse: () {
+                                                        return editorState.activeEditors.first;
+                                                      },
+                                                    );
 
-                                      //TODO
-                                      Opacity(
-                                        opacity: 0.45,
-                                        child: MenuItemButton(
-                                          onPressed: null,
+                                                  final filePath = activeEditorForRun.file;
+                                                  final ext = path.extension(filePath.path);
 
+                                                  final lang = languages.firstWhere(
+                                                    (l) => l.extensions.contains(
+                                                      ext.replaceFirst('.', ''),
+                                                    ),
+                                                    orElse: () => languages.first,
+                                                  );
+
+                                                  if (lang.command == null || activeEditorForRun.kind == .webview) {
+                                                    return const SizedBox.shrink();
+                                                  }
+
+                                                  return const Icon(Icons.play_arrow, size: 35);
+                                                })()
+                                          : Stack(
+                                              children: [
+                                                const Icon(Icons.play_arrow),
+                                                Positioned(
+                                                  bottom: 2,
+                                                  right: 0,
+                                                  child: Container(
+                                                    decoration: BoxDecoration(
+                                                      border: runtimeState.isTermux
+                                                        ? BoxBorder.all(
+                                                            color: appTheme.selectScreenCardTextColor,
+                                                          )
+                                                        : null,
+                                                    ),
+                                                    child: runtimeState.isTermux
+                                                      ? SvgPicture.asset(
+                                                          'assets/icons/Termux.svg',
+                                                          height: 11,
+                                                          width: 11,
+                                                        )
+                                                      : const Icon(Icons.cloud, size: 12.5),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                  ),
+                                  if (sshServerList.isNotEmpty)
+                                    MenuAnchor(
+                                      style: MenuStyle(
+                                        backgroundColor: WidgetStatePropertyAll(appTheme.selectScreenCardsBg),
+                                        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: .circular(6)))
+                                      ),
+                                      animated: true,
+                                      onAnimationStatusChanged: (status) {
+                                        _runtimeSelectionStatus = status;
+                                      },
+                                      menuChildren: [
+                                        MenuItemButton(
+                                          onPressed: () => cubitState.updateId(null, false),
+                                          leadingIcon: SvgPicture.asset(
+                                            "assets/icons/tux.svg",
+                                            height: 20,
+                                            width: 20
+                                          ),
+                                          trailingIcon: currentRuntimeID == null ? Icon(
+                                              Icons.check_circle,
+                                              color: Colors.green,
+                                              size: 16
+                                            )
+                                            : null,
+                                          child: Text(
+                                            "Alpine",
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor
+                                            )
+                                          ),
+                                        ),
+                                        
+                                        if(termuxInfo != null && termuxInfo!.isConnected)
+                                        MenuItemButton(
+                                          onPressed: () => cubitState.updateId(termuxInfo!.id, true),
+                                          leadingIcon: SvgPicture.asset(
+                                            "assets/icons/Termux.svg",
+                                            height: 20,
+                                            width: 20
+                                          ),
+                                          trailingIcon: currentRuntimeID == termuxInfo!.id ? Icon(
+                                              Icons.check_circle,
+                                              color: Colors.green,
+                                              size: 16
+                                            )
+                                            : null,
+                                          child: Text(
+                                            termuxInfo!.name,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor
+                                            )
+                                          ),
+                                        ),
+
+                                        for (final server in sshServerList)
+                                        if(server.id != termuxInfo?.id)
+                                        MenuItemButton(
+                                          onPressed: () => cubitState.updateId(server.id, false),
                                           leadingIcon: Padding(
                                             padding: const EdgeInsets.only(left: 3),
                                             child: FaIcon(
@@ -3233,57 +2714,32 @@ $linker64 "$rustExe"
                                               size: 20,
                                             ),
                                           ),
-
-                                          child: Row(
-                                            children: [
-                                              Text(
-                                                "Remote server",
-                                                style: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                ),
-                                              ),
-
-                                              const SizedBox(width: 8),
-
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 6,
-                                                  vertical: 2,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.grey.withAlpha(40),
-                                                  borderRadius: BorderRadius.circular(6),
-                                                ),
-                                                child: const Text(
-                                                  "Coming Soon",
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              )
-                                            ],
+                                        
+                                          child: Text(
+                                            server.name,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor,
+                                            ),
                                           ),
-                                        ),
-                                      )
-                                    ],
-                                    builder: (context, controller, child) => InkWell(
-                                      onTap: () {
-                                        if(_runtimeSelectionStatus.isForwardOrCompleted){
-                                          controller.close();
-                                        } else {
-                                          controller.open();
-                                        }
-                                      },
-                                      child: Icon(
-                                        Icons.arrow_drop_down_rounded,
-                                        color: appTheme.selectScreenCardTextColor
-                                      )
-                                    ),
-                                  )
-                                ],
-                              ),
-                          );
+                                        )
+                                      ],
+                                      builder: (context, controller, child) => InkWell(
+                                        onTap: () {
+                                          if(_runtimeSelectionStatus.isForwardOrCompleted){
+                                            controller.close();
+                                          } else {
+                                            controller.open();
+                                          }
+                                        },
+                                        child: Icon(
+                                          Icons.arrow_drop_down_rounded,
+                                          color: appTheme.selectScreenCardTextColor
+                                        )
+                                      ),
+                                    )
+                                  ],
+                                ),
+                            );
                           }
                         ),
                         BlocBuilder<CurrentlySelectedTerminalCubit, SelectedTerminalState>(
@@ -3294,6 +2750,7 @@ $linker64 "$rustExe"
                             return Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: Row(
+                                mainAxisSize: .min,
                                 children: [
                                   InkWell(
                                     onTap: () {
@@ -3304,6 +2761,7 @@ $linker64 "$rustExe"
                                               projectDir: widget.rootDir,
                                               sshId: !isTermux ? currentlySelectedTerminalID : null,
                                               termuxId: isTermux ? currentlySelectedTerminalID : null,
+                                              nativeBash: currentlySelectedTerminalID == null && selectedTerminalState.isBash,
                                             ),
                                           transitionsBuilder:(context, animation, secondaryAnimation, child) {
                                             return SizeTransition(
@@ -3315,7 +2773,43 @@ $linker64 "$rustExe"
                                       );
                                     },
                                     child: currentlySelectedTerminalID == null
-                                      ? Icon(Icons.terminal)
+                                      ? selectedTerminalState.isBash
+                                      ? Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.android,
+                                              color: Colors.green,
+                                            ),
+                                            Positioned(
+                                              bottom: 1,
+                                              right: 0,
+                                              child: Container(
+                                                height: 16,
+                                                width: 16,
+                                                padding: .only(left: 1),
+                                                decoration: BoxDecoration(
+                                                  color: appTheme.scaffoldBg,
+                                                  borderRadius: .circular(3),
+                                                  border: BoxBorder.all(
+                                                    color: appTheme.selectScreenCardTextColor
+                                                  )
+                                                ),
+                                                child: FaIcon(
+                                                  FontAwesomeIcons.terminal,
+                                                  size: 12,
+                                                  color: appTheme.selectScreenCardTextColor
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ) : Padding(
+                                          padding: const EdgeInsets.only(right: 2.5),
+                                          child: Icon(
+                                            Icons.terminal,
+                                            color: appTheme.selectScreenCardTextColor,
+                                          )
+                                        )
                                       : isTermux
                                         ? SvgPicture.asset(
                                           "assets/icons/Termux.svg",
@@ -3327,20 +2821,20 @@ $linker64 "$rustExe"
                                           children: [
                                             Icon(
                                               Icons.cloud,
-                                              size: 32,
+                                              size: 34,
                                             ),
                                             Positioned(
                                               bottom: 2,
                                               child: Icon(
                                                 Icons.terminal,
-                                                size: 22,
+                                                size: 23,
                                                 color: appTheme.appBarTheme.backgroundColor
                                               ),
                                             ),
                                           ],
                                         )
                                   ),
-                                  if(sshServerList.isNotEmpty || (termuxInfo != null && termuxInfo!.isConnected)) MenuAnchor(
+                                  MenuAnchor(
                                     style: MenuStyle(
                                       backgroundColor: WidgetStatePropertyAll(appTheme.selectScreenCardsBg),
                                       shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: .circular(6)))
@@ -3351,12 +2845,37 @@ $linker64 "$rustExe"
                                     },
                                     menuChildren: [
                                       MenuItemButton(
-                                        onPressed: () => cubitState.updateId(null, false),
-                                        leadingIcon: Icon(
-                                          Icons.terminal,
-                                          color: appTheme.selectScreenCardTextColor
+                                        onPressed: () => cubitState.updateId(null, false, false),
+                                        leadingIcon: SvgPicture.asset(
+                                          "assets/icons/tux.svg",
+                                          height: 22,
+                                          width: 22
                                         ),
-                                        trailingIcon: currentlySelectedTerminalID == null ? Icon(
+                                        trailingIcon: currentlySelectedTerminalID == null && !selectedTerminalState.isBash ? Icon(
+                                            Icons.check_circle,
+                                            color: Colors.green,
+                                            size: 16
+                                          )
+                                          : null,
+                                        child: Text(
+                                          "Alpine terminal",
+                                          style: TextStyle(
+                                            color: appTheme.selectScreenCardTextColor
+                                          )
+                                        ),
+                                      ),
+                                      MenuItemButton(
+                                        onPressed: () => cubitState.updateId(null, false, true),
+                                        leadingIcon: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.android,
+                                              color: Colors.green,
+                                            ),
+                                          ],
+                                        ),
+                                        trailingIcon: currentlySelectedTerminalID == null && selectedTerminalState.isBash? Icon(
                                             Icons.check_circle,
                                             color: Colors.green,
                                             size: 16
@@ -3371,7 +2890,7 @@ $linker64 "$rustExe"
                                       ),
                                       ...sshServerList.map((server) {
                                         return MenuItemButton(
-                                          onPressed: () => cubitState.updateId(server.id, false),
+                                          onPressed: () => cubitState.updateId(server.id, false, false),
                                           leadingIcon: Padding(
                                             padding: const EdgeInsets.only(left: 3),
                                             child: FaIcon(
@@ -3398,7 +2917,7 @@ $linker64 "$rustExe"
                               
                                       if(termuxInfo != null && termuxInfo!.isConnected)
                                       MenuItemButton(
-                                        onPressed: () => cubitState.updateId(termuxInfo!.id, true),
+                                        onPressed: () => cubitState.updateId(termuxInfo!.id, true, false),
                                         leadingIcon: SvgPicture.asset(
                                           "assets/icons/Termux.svg",
                                           height: 20,
@@ -3443,11 +2962,25 @@ $linker64 "$rustExe"
                   ? TabBarView(
                       controller: tabController,
                       children: editorState.activeEditors.map((editor) {
+                        if (editor.kind == EditorKind.webview) {
+                          final ext = context.read<ExtensionCubit>().state.extManager;
+                          return ExtensionWebView(
+                            key: ObjectKey(editor),
+                            viewType: editor.viewType!,
+                            instanceId: editor.file.path,
+                            htmlPath: ext.viewerHtmlPath(editor.viewType!),
+                            appTheme: appTheme,
+                            extManager: ext,
+                          );
+                        }
                         if (isPreviewFilePath(editor.file.path)) {
-                          return _buildPreviewPane(editor, appTheme);
+                          return KeyedSubtree(
+                            key: ObjectKey(editor),
+                            child: _buildPreviewPane(editor, appTheme),
+                          );
                         }
                         return EditorArea(
-                          key: ValueKey(editor.file.path),
+                          key: ObjectKey(editor),
                           editor: editor,
                           appTheme: appTheme,
                           workspacePath: widget.rootDir,
@@ -3469,34 +3002,13 @@ $linker64 "$rustExe"
                             ),
                             Padding(
                               padding: const EdgeInsets.only(bottom: 15),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    isRepoThere
-                                      ? "Version control (.git) found \u2713"
-                                      : "No version control (.git) found on this folder/project",
-                                    style: TextStyle(
-                                      color: Colors.grey[appTheme.isDark ? 500 : 600],
-                                    ),
-                                  ),
-                                  if (!widget.isCloned)
-                                    Card(
-                                      child: Wrap(
-                                        children: [
-                                          Padding(
-                                            padding:
-                                              const EdgeInsets.only(left: 15,top: 8, bottom: 8),
-                                            child: Text(
-                                              "Note: This is a clone of the selected folder in Roxum's private directory. Modifications here will not affect the original folder.",
-                                              style: TextStyle(
-                                                color: Colors.grey[appTheme.isDark ? 500 : 600],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
+                              child: Text(
+                                isRepoThere
+                                  ? "Version control (.git) found \u2713"
+                                  : "No version control (.git) found on this folder/project",
+                                style: TextStyle(
+                                  color: Colors.grey[appTheme.isDark ? 500 : 600],
+                                ),
                               ),
                             ),
                           ],

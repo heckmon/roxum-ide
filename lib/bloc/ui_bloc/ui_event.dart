@@ -9,26 +9,6 @@ sealed class RestEvent extends UiEvent {}
 @immutable
 sealed class AIEvent extends UiEvent{}
 
-class StackIndexChange extends UiEvent {
-  final int stackValue;
-  StackIndexChange({required this.stackValue});
-}
-
-class SetFontSize extends UiEvent{
-  final double fontSize;
-  SetFontSize({required this.fontSize});
-}
-
-class ChangeConfigEvent extends UiEvent{
-  final Map<String, dynamic> codeForgeConfig;
-  ChangeConfigEvent(this.codeForgeConfig);
-}
-
-class Search extends UiEvent {
-  final List<Card> searchedLangs;
-  Search({required this.searchedLangs});
-}
-
 class FindWord extends UiEvent {
   final String word;
   final bool matchCase, matchWholeWord, isRegex;
@@ -86,12 +66,9 @@ class FileTreeEvent extends UiEvent{
   FileTreeEvent({required this.folderStates});
 }
 
-class AppThemeEvent extends UiEvent{
-  final AppTheme appTheme;
-  AppThemeEvent({required this.appTheme});
+sealed class EditorEvent {
+  const new();
 }
-
-class EditorEvent {}
 
 class ActiveEditorEvent extends EditorEvent{
   final List<ActiveEditor> activeEditors;
@@ -101,7 +78,21 @@ class ActiveEditorEvent extends EditorEvent{
 
 class OpenRecentActiveEditor extends EditorEvent {}
 
+class CloseEditorById extends EditorEvent {
+  final String id;
+  
+  new(this.id);
+}
+
 class CloseActiveEditor extends EditorEvent {}
+
+class OpenFileByPath extends EditorEvent {
+  final String filePath;
+  
+  new(this.filePath);
+}
+
+
 
 class AIConfigEvent extends AIEvent{
   final Map<String, dynamic> config;
@@ -131,12 +122,6 @@ class DownloadProgressEvent extends UiEvent{
   final Map<String, double>? downloadProgress;
 
   DownloadProgressEvent(this.downloadProgress);
-}
-
-class GeneralEvent extends UiEvent {
-  final Map<String, dynamic> generalSettings; 
-
-  GeneralEvent({required this.generalSettings});
 }
 
 class AIChatEvent extends UiEvent {
@@ -242,19 +227,22 @@ class CopilotInitialize extends CopilotEvent {
   });
 }
 
+class CopilotSignInCancel extends CopilotEvent {}
+
+class CopilotSignInCompleted extends CopilotEvent {
+  final String user;
+  CopilotSignInCompleted({required this.user});
+}
+
+class CopilotSignInFailed extends CopilotEvent {
+  final CopilotStatus status;
+  final String message;
+  CopilotSignInFailed(this.status, this.message);
+}
+
+class CopilotStopLsp extends CopilotEvent {}
+
 class CopilotSignInInitiate extends CopilotEvent {}
-
-class CopilotExecuteSignIn extends CopilotEvent {
-  final Map<String, dynamic> command;
-
-  CopilotExecuteSignIn(this.command);
-}
-
-class CopilotSignInConfirm extends CopilotEvent {
-  final String userCode;
-
-  CopilotSignInConfirm(this.userCode);
-}
 
 class CopilotSignOut extends CopilotEvent {}
 
@@ -323,6 +311,11 @@ class _CopilotChatInternalUpdateMessages extends CopilotChatEvent {
   _CopilotChatInternalUpdateMessages(this.messages);
 }
 
+class CopilotChatRefreshQuota extends CopilotChatEvent {
+  final bool force;
+  CopilotChatRefreshQuota({this.force = false});
+}
+
 sealed class LocalLlamaEvent {}
 class LocalLlamaLoadModel extends LocalLlamaEvent {
   final LocalLlama model;
@@ -330,9 +323,48 @@ class LocalLlamaLoadModel extends LocalLlamaEvent {
 }
 
 class LocalLlamaUnloadModel extends LocalLlamaEvent {}
-
 class LocalLlamaStopGeneration extends LocalLlamaEvent {}
-
 class LocalLlamaDetectGpu extends LocalLlamaEvent {}
-
 class LocalLlamaGenerationDone extends LocalLlamaEvent {}
+
+abstract class EditorSessionEvent {}
+
+class SessionLoad extends EditorSessionEvent {}
+
+class SessionSnapshotChanged extends EditorSessionEvent {
+  final String rootDir;
+  final List<TabDescriptor> tabs;
+  SessionSnapshotChanged(this.rootDir, this.tabs);
+}
+
+class SessionFlush extends EditorSessionEvent {}
+
+class EditorSessionState {
+  final bool loaded;
+  final Map<String, List<TabDescriptor>> sessions;
+
+  const EditorSessionState({this.loaded = false, this.sessions = const {}});
+
+  List<TabDescriptor> tabsFor(String rootDir) => sessions[rootDir] ?? const [];
+
+  EditorSessionState copyWith({
+    bool? loaded,
+    Map<String, List<TabDescriptor>>? sessions,
+  }) => EditorSessionState(
+    loaded: loaded ?? this.loaded,
+    sessions: sessions ?? this.sessions,
+  );
+}
+
+class OpenWebviewTab extends EditorEvent {
+  final String viewType;
+  final String filePath;
+  final String? title;
+  final String? iconPath;
+  const OpenWebviewTab({
+    required this.viewType,
+    required this.filePath,
+    this.title,
+    this.iconPath,
+  });
+}

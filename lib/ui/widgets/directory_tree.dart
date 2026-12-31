@@ -24,9 +24,10 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
   final FileStyle? fileStyle;
   final EditingFieldStyle? editingFieldStyle;
   final void Function(File)? onFileTap;
+  final List<PopupMenuEntry<dynamic>> Function(File file)? extraFileMenuItems;
   final List<Widget>? folderActions;
   final List<Widget>? fileActions;
-  final Widget Function(String fileExtension, String fileName)? fileIconBuilder;
+  final Widget Function(String fileName)? fileIconBuilder;
   final AppTheme appTheme;
   final ActiveEditorState? activeEditorState;
 
@@ -50,6 +51,7 @@ class DirectoryTreeViewerCustom extends StatefulWidget {
     this.enableGitFeatures = false,
     this.fileIconBuilder,
     this.activeEditorState,
+    this.extraFileMenuItems
   });
 
   @override
@@ -99,8 +101,8 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     return (defaultColor, null);
   }
 
-  bool isUnfolded(String dirPath) => context.read<FolderBloc>().state.folderStates[dirPath] ?? false;
-  void toggleFolder(String dirPath) => context.read<FolderBloc>().toggleFolder(dirPath);
+  bool isUnfolded(String dirPath) => context.read<FolderCubit>().state.folderStates[dirPath] ?? false;
+  void toggleFolder(String dirPath) => context.read<FolderCubit>().toggleFolder(dirPath);
 
   bool _isPathWithinRoot(String entityPath) {
     final normalizedRoot = path.normalize(widget.rootPath);
@@ -435,6 +437,8 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
             ),
             onTap: () => _showDeleteFileConfirmation(context, file),
           ),
+
+        ...?widget.extraFileMenuItems?.call(file),
       ],
     );
   }
@@ -744,15 +748,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
 
     final (color, letter) = _getFileColor(file, repoState, highlightedPath);
     final isHighlighted = highlightedPath != null && path.normalize(file.path) == path.normalize(highlightedPath);
-    final key = GlobalKey();
-    return InkWell(
-      key: key,
+    return GestureDetector(
       onTap: () => widget.onFileTap?.call(file),
-      onLongPress: () {
-        final renderBox = key.currentContext?.findRenderObject() as RenderBox?;
-        final position = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
-        _showFileContextMenu(context, file, position);
-      },
+      onLongPressStart: (details) => _showFileContextMenu(context, file, details.globalPosition),
       child: Container(
         height: _guideRowHeight,
         decoration: BoxDecoration(
@@ -762,7 +760,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
         child: Row(
           children: [
             prefix,
-            widget.fileIconBuilder?.call(path.extension(file.path).toLowerCase(), path.basename(file.path))
+            widget.fileIconBuilder?.call(path.basename(file.path))
             ?? widget.fileStyle?.fileIcon
             ?? FileStyle().fileIcon,
             const SizedBox(width: 8),
@@ -796,13 +794,13 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
   }
 
   void _expandAllFolders() {
-    final folderBloc = context.read<FolderBloc>();
+    final folderBloc = context.read<FolderCubit>();
     final allPaths = _getAllDirectoryPaths(Directory(widget.rootPath));
     folderBloc.setAllFoldersExpanded(allPaths, true);
   }
 
   void _collapseAllFolders() {
-    final folderBloc = context.read<FolderBloc>();
+    final folderBloc = context.read<FolderCubit>();
     final allPaths = _getAllDirectoryPaths(Directory(widget.rootPath));
     folderBloc.setAllFoldersExpanded(allPaths, false);
   }
@@ -886,9 +884,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
                       ),
                     ),
                     ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.of(dialogContext).pop();
-                        _performFolderDeletion(context, directory);
+                        await _performFolderDeletion(context, directory);
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red[400],
@@ -919,9 +917,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     );
   }
 
-  void _performFolderDeletion(BuildContext context, Directory directory) {
+  Future<void> _performFolderDeletion(BuildContext context, Directory directory) async {
     try {
-      directory.deleteSync(recursive: true);
+      await directory.delete(recursive: true);
       setState(() {});
       if (context.mounted) {
         try {
@@ -1003,9 +1001,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
                       ),
                     ),
                     ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.of(dialogContext).pop();
-                        _performFileDeletion(context, file);
+                        await _performFileDeletion(context, file);
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red[400],
@@ -1036,9 +1034,9 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     );
   }
 
-  void _performFileDeletion(BuildContext context, File file) {
+  Future<void> _performFileDeletion(BuildContext context, File file) async {
     try {
-      file.deleteSync();
+      await file.delete();
       setState(() {});
       if (context.mounted) {
         try {
@@ -1066,7 +1064,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
     if (widget.enableGitFeatures) {
       return BlocBuilder<RepoStatusBloc, RepoStatusState>(
         builder: (context, repoState) {
-          return BlocBuilder<FolderBloc, FolderState>(
+          return BlocBuilder<FolderCubit, FolderState>(
             builder: (context, folderState) {
               return SingleChildScrollView(
                 child: _buildDirectoryTree(
@@ -1080,7 +1078,7 @@ class _DirectoryTreeViewerState extends State<DirectoryTreeViewerCustom> {
         },
       );
     } else {
-      return BlocBuilder<FolderBloc, FolderState>(
+      return BlocBuilder<FolderCubit, FolderState>(
         builder: (context, folderState) {
           return SingleChildScrollView(
             child: _buildDirectoryTree(

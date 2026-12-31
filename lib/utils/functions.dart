@@ -8,19 +8,20 @@ import 'package:code_forge/code_forge.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:diff_match_patch/diff_match_patch.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_archive/flutter_archive.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
-import 'package:percent_indicator/percent_indicator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:roxum/utils/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
-import '../terminal/terminal.dart';
+import 'alpine/alpine.dart';
+import 'saf_write_back.dart';
+import 'terminal/remote_runner.dart';
+import 'terminal/terminal.dart';
 import '../utils/constants.dart';
 import '../utils/languages.dart';
 
@@ -259,41 +260,8 @@ Future<Directory> setupTempDir() async {
 
 Future<Directory> setupFilesDir() async {
   final target = Directory(filesDir);
-  if (!target.existsSync()) {
-    await target.create(recursive: true);
-  }
-  final ggufDir = Directory('${target.path}/gguf');
-  if (!ggufDir.existsSync()) await ggufDir.create(recursive: true);
-
-  final currentFiles = File('${target.path}/.current_files.json');
-
-  if (!await currentFiles.exists()) {
-    await currentFiles.writeAsString(jsonEncode({}));
-    return target;
-  }
-
-  try {
-    final raw = await currentFiles.readAsString();
-    if (raw.trim().isEmpty) {
-      await currentFiles.writeAsString(jsonEncode({}));
-      return target;
-    }
-
-    final Map<String, dynamic> data = jsonDecode(raw);
-    final Map<String, String> cleaned = {};
-
-    for (final entry in data.entries) {
-      final filePath = '${target.path}/${entry.key}';
-      if (await File(filePath).exists()) {
-        cleaned[entry.key] = entry.value.toString();
-      }
-    }
-
-    await currentFiles.writeAsString(jsonEncode(cleaned), flush: true);
-  } catch (e) {
-    await currentFiles.writeAsString(jsonEncode({}), flush: true);
-  }
-
+  await target.create(recursive: true);
+  await Directory('${target.path}/gguf').create(recursive: true);
   return target;
 }
 
@@ -323,7 +291,7 @@ Future<File> setTempFile(String extension) async {
     await target.create(recursive: true);
     await target.writeAsString(
       languages.firstWhere(
-        (lang) => lang.extension.contains(path.extension(target.path).replaceFirst(".", "")),
+        (lang) => lang.extensions.contains(path.extension(target.path).replaceFirst(".", "")),
         orElse: () => languages[0],
       ).helloWorld,
     );
@@ -337,7 +305,7 @@ Map<String, String> gitEnvs(String sharedPath) => {
   'HOME': homeDir,
   'GIT_EXEC_PATH': '$binDir/git-core',
   'GIT_SSL_CAINFO': '$certDir/cacert.pem',
-  'LD_LIBRARY_PATH': "$sharedPath:$libDir",
+  'LD_LIBRARY_PATH': [sharedPath, libDir].where((p) => p.isNotEmpty).join(':'),
   'ROXUM_SHARED_PATH': sharedPath,
 };
 
@@ -443,7 +411,7 @@ List<String> _getGitignorePatterns() {
     '*~',
     '.DS_Store',
     '',
-    '# Language Server Protocol (LSP) cache directories',
+    '# LanguageSpec Server Protocol (LSP) cache directories',
     '.ccls-cache/',
     'jdt.ls-java-project',
     '.clangd/',
@@ -649,11 +617,6 @@ Future<ProcessResult> gitCommit(
   return result;
 }
 
-/// Returns the commits of the checked-out branch, newest first.
-///
-/// Returns an empty list when HEAD is unborn. Throws if `git log` fails for a
-/// repository with a valid HEAD, so callers do not silently show an empty
-/// history.
 Future<List<CommitNode>> getGraph(String workspacePath) async {
   final sharedPath = await NativeChannel.getLibraryPath();
   return readCommitGraph(
@@ -663,10 +626,6 @@ Future<List<CommitNode>> getGraph(String workspacePath) async {
   );
 }
 
-/// Runs the graph queries and parses the result.
-///
-/// Exposed for tests so the command wiring can run against a real temporary
-/// repository without the app's native channel.
 @visibleForTesting
 Future<List<CommitNode>> readCommitGraph({
   required String workspacePath,
@@ -710,7 +669,6 @@ Future<List<CommitNode>> readCommitGraph({
   final onBranch = refResult.exitCode == 0;
 
   if (headHash == null || headHash.isEmpty) {
-    // An unborn branch has a symbolic HEAD but no commits yet.
     if (onBranch) return const [];
     throw GitGraphException(
       'git HEAD lookup failed: ${headResult.stderr.toString().trim()}',
@@ -721,15 +679,11 @@ Future<List<CommitNode>> readCommitGraph({
     gitExecutable,
     [
       "log",
-      // The checked-out branch and its configured upstream. Other branches,
-      // tags and backup refs are deliberately excluded.
       "HEAD",
       if (upstreamHash != null &&
           upstreamHash.isNotEmpty &&
           upstreamHash != headHash)
         upstreamHash,
-      // Children must always be listed before their parents, otherwise the
-      // lane algorithm cannot connect them (it draws top to bottom).
       "--topo-order",
       "--pretty=format:%H%x01%P%x01%an%x01%s",
     ],
@@ -1569,7 +1523,7 @@ Future<void> clearGitCredentials() async {
   final home = Directory(homeDir);
   final credsFile = File('${home.path}/.git-credentials');
   if (credsFile.existsSync()) {
-    credsFile.deleteSync();
+    await credsFile.delete();
   }
 }
 
@@ -1581,36 +1535,37 @@ String extractRepoName(String url) {
   if (repoName.endsWith('.git')) {
     repoName = repoName.substring(0, repoName.length - 4);
   }
-
   return repoName;
 }
 
+Future<String> safKeyFor(String uri) async {
+  return (await Sha1().hash(utf8.encode(uri))).bytes.join().substring(0, 16);
+}
+
 Future<File?> pickFile() async {
-  final picked = await FilePicker.pickFile(
-    type: FileType.custom,
-  );
+  const saf = MethodChannel('roxum/saf');
+  final res = await saf.invokeMapMethod<String, dynamic>('pickSafFile');
+  if (res == null) return null;
 
-  if (picked == null) return null;
-
+  final uri = res['uri'] as String;
+  final name = res['name'] as String;
   final projectDir = await setupFilesDir();
-  final currentFiles = File('${projectDir.path}/.current_files.json');
 
-  Map<String, String> fileMap = {};
+  final targetDir = Directory('${projectDir.path}/files/${await safKeyFor(uri)}');
+  await targetDir.create(recursive: true);
+  final targetFile = File('${targetDir.path}/$name');
 
-  if (currentFiles.existsSync() && currentFiles.lengthSync() > 0) {
-    fileMap = Map<String, String>.from(
-      jsonDecode(currentFiles.readAsStringSync()),
-    );
+  try {
+    await saf.invokeMethod('readSafFileToLocal', {
+      'uri': uri,
+      'localPath': targetFile.path,
+    });
+  } on PlatformException catch (e) {
+    debugPrint('readSafFileToLocal failed: ${e.code} ${e.message}');
+    rethrow;
   }
 
-  fileMap[picked.name] = picked.uri.toString();
-
-  await currentFiles.writeAsString(jsonEncode(fileMap), flush: true);
-
-  final targetFile = File('${projectDir.path}/${picked.name}');
-
-  await targetFile.writeAsBytes(await picked.readAsBytes(), flush: true);
-
+  await SafWriteBack.instance.register(targetFile.path, uri);
   return targetFile;
 }
 
@@ -1633,13 +1588,11 @@ Future<String?> selectDir({
   required String fileName,
   required Uint8List bytes,
 }) async {
-  final uri = await FilePicker.saveFile(
-    dialogTitle: dialogeTitle,
-    fileName: fileName,
-    initialDirectory: initialDirectory,
-    bytes: bytes,
-  );
-  return uri?.toString();
+  const saf = MethodChannel('roxum/saf');
+  return saf.invokeMethod<String>('createSafFile', {
+    'fileName': fileName,
+    'bytes': bytes,
+  });
 }
 
 Future<File?> createFile(
@@ -1762,7 +1715,8 @@ Future<String> getCodeForgeConfig() async {
     "theme": "vs2015",
     "terminalTheme": "classic-green",
     "fontFamily": "jetBrainsMono",
-    "terminalFontSize": 14.0,
+    "terminalFontSize": 10.5,
+    "editorFontSize": 15.0,
     "isAIEnabled": true,
     "manualCompletion": true,
     "autoSave": true,
@@ -1776,8 +1730,7 @@ Future<String> getCodeForgeConfig() async {
   }
   try {
     final Map<String, dynamic> storedConfig = jsonDecode(configString);
-    final mergedConfig = Map<String, dynamic>.from(defaultConfig)
-      ..addAll(storedConfig);
+    final mergedConfig = Map<String, dynamic>.from(defaultConfig)..addAll(storedConfig);
     return jsonEncode(mergedConfig);
   } catch (e) {
     return jsonEncode(defaultConfig);
@@ -1895,13 +1848,53 @@ Future<Map<String, dynamic>> sendRequest({
   }
 }
 
-void runCode(BuildContext context, String command, String rootDir) {
+String toAlpineGuestPath(String androidPath) => androidPath.replaceFirst(
+  '$externalDir/media/com.roxum',
+  '/mnt/roxum/media',
+);
+
+String resolveLangCommand(LanguageSpec spec, String targetFilePath, {String out = '/tmp/roxum-prog'}) {
+  final cmd = spec.command;
+  if (cmd == null || cmd.isEmpty) return '';
+  final name = targetFilePath.split('/').last;
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final dir = targetFilePath.contains('/') ? targetFilePath.substring(0, targetFilePath.lastIndexOf('/')) : '.';
+  return cmd
+    .replaceAll('{file}',  shellQuote(targetFilePath))
+    .replaceAll('{dir}',   shellQuote(dir))
+    .replaceAll('{stem}',  shellQuote(stem))
+    .replaceAll('{class}', shellQuote(stem))
+    .replaceAll('{out}',   out);
+}
+
+String buildAlpineScript(LanguageSpec spec, String androidFilePath) {
+  final guestFile = toAlpineGuestPath(androidFilePath);
+  final cmd = resolveLangCommand(spec, guestFile);
+  if (cmd.isEmpty) return '';
+
+  final checks = spec.binaries.map((b) => 'command -v ${shellQuote(b)} >/dev/null 2>&1').join(' && ');
+  final packages = spec.packages.map(shellQuote).join(' ');
+  final install = spec.installCommand ?? '';
+
+  return '''
+if ! ($checks); then
+  echo "Installing ${spec.name}..." >&2
+  ${packages.isNotEmpty ? 'apk add --no-cache $packages || { echo "Package install failed." >&2; exit 127; }' : ''}
+  $install
+fi
+echo "Running..." >&2
+$cmd
+''';
+}
+
+void runCode(BuildContext context, String command, String rootDir, {String? cwd}) {
   try {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, scondaryAnimation) => SetupTerminal(
-          projectDir: rootDir,
-          args: ["-c", command],
+          projectDir: cwd ?? rootDir,
+          commandToExecuteInAlpine: command,
           isRun: true,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -1913,18 +1906,37 @@ void runCode(BuildContext context, String command, String rootDir) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text("Execution failed: ${e.toString()}")),
     );
-    debugPrint(e.toString());
   }
 }
 
-void runCodeInTermux(BuildContext context, String command, String rootDir, int? id) {
+void runLanguageInAlpine(BuildContext context, LanguageSpec spec, String androidFilePath, String rootDir) {
+  final script = buildAlpineScript(spec, androidFilePath);
+  if (script.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${spec.name} is not supported in Alpine.')),
+    );
+    return;
+  }
+  runCode(context, script, rootDir);
+}
+
+void runCodeInServer(
+  BuildContext context,
+  String command,
+  String rootDir,
+  bool isTermux,
+  int? id, {
+  String? remoteDir,
+}) {
   try {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, scondaryAnimation) => SetupTerminal(
           projectDir: rootDir,
-          termuxId: id,
+          termuxId: isTermux ? id : null,
+          sshId: !isTermux ? id : null,
           commandToExecuteInSSH: command,
+          remoteDir: remoteDir,
           isRun: true,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -1938,14 +1950,6 @@ void runCodeInTermux(BuildContext context, String command, String rootDir, int? 
     );
     debugPrint(e.toString());
   }
-}
-
-String _resolveLspServerPath(String serverPath) {
-  final normalized = serverPath
-      .replaceAll('\$extensionDir', extensionDir)
-      .replaceAll('\${extensionDir}', extensionDir);
-  if (path.isAbsolute(normalized)) return normalized;
-  return path.join(extensionDir, normalized);
 }
 
 String lspLanguageIdForExtension({
@@ -1992,7 +1996,7 @@ String lspLanguageIdForExtension({
 }
 
 String lspLanguageIdForFile({
-  required Language language,
+  required LanguageSpec language,
   required String filePath,
 }) {
   final ext = path.extension(filePath);
@@ -2023,68 +2027,7 @@ bool isLspServerAvailable({
   required String? executable,
   required List<String> args,
 }) {
-  if (executable == null || executable.isEmpty) return false;
-  final executableExists = File(executable).existsSync();
-  if (!executableExists) return false;
-  final normalizedExt = ext.toLowerCase();
-
-  if (normalizedExt == 'dart') {
-    return File('$runtimesDir/dart/bin/dartaotruntime').existsSync() &&
-      File('$runtimesDir/dart/bin/snapshots/analysis_server_aot.dart.snapshot')
-        .existsSync();
-  }
-
-  if (normalizedExt == 'js' || normalizedExt == 'ts') {
-    return File(
-      '$runtimesDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs',
-    ).existsSync();
-  }
-
-  if (normalizedExt == 'c' ||
-      normalizedExt == 'cpp' ||
-      normalizedExt == 'cc' ||
-      normalizedExt == 'c++') {
-    return true;
-  }
-
-  String? serverFile;
-
-  if (['py', 'sh', 'bash', 'zsh'].contains(normalizedExt)) {
-    final matched = extensions.where(
-      (item) => item.fileExtension.contains(normalizedExt),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      serverFile = matched.first.serverFile.first;
-    }
-  } else if (normalizedExt == 'html') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'html'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-      serverFile = matched.first.serverFile[0];
-    }
-  } else if (normalizedExt == 'css') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'css'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-      serverFile = matched.first.serverFile[1];
-    }
-  } else if (normalizedExt == 'json') {
-    final matched = extensions.where(
-      (item) => item.fileExtension.any((ex) => ex == 'json'),
-    );
-    if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-      serverFile = matched.first.serverFile[2];
-    }
-  }
-
-  if (serverFile != null && serverFile.isNotEmpty) {
-    final resolved = _resolveLspServerPath(serverFile);
-    return File(resolved).existsSync();
-  }
-
-  return true;
+  return executable != null && executable.isNotEmpty;
 }
 
 Future<LspConfig?> startLspServer({
@@ -2095,250 +2038,39 @@ Future<LspConfig?> startLspServer({
   required String langId,
   Map<String, String>? environment,
   LspClientCapabilities? capabilities,
+  void Function(AlpineLspSession session)? onSessionCreated,
 }) async {
-  if (executable == null) return null;
+  if (executable == null || executable.isEmpty) return null;
   try {
-    final String sharedPath = await NativeChannel.getLibraryPath();
-    final String runtimeDir = runtimesDir;
-    final String normalizedExt = ext.toLowerCase();
-    final String dartRuntimeDir = '$runtimeDir/dart';
-    final String dartRuntimeExecutable = '$dartRuntimeDir/bin/dart';
-    final String dartAotRuntimeExecutable = '$dartRuntimeDir/bin/dartaotruntime';
-    final String dartAnalysisServerSnapshot = '$dartRuntimeDir/bin/snapshots/analysis_server_aot.dart.snapshot';
-    final String resolvedExecutable = normalizedExt == 'dart'
-      ? dartAotRuntimeExecutable
-      : executable;
-    List<String> resolveServerArgs(String ext, List<String> args) {
-      final normalizedExt = ext.toLowerCase();
+    final script = 'exec ${shellQuote(executable)} ${args.map(shellQuote).join(' ')}';
+    final lspSession = await AlpineLspSession.spawn(
+      argv: ['sh', '-c', script],
+      cwd: workspacePath,
+      env: {
+        'HOME': '/mnt/roxum/root/home',
+        'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:'
+            '/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
+        ...?environment,
+      },
+    );
 
-      if (['sh', 'bash', 'zsh'].contains(normalizedExt)) {
-        final matched = extensions.where(
-          (item) => item.fileExtension.contains(normalizedExt),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-          return [matched.first.serverFile.first, ...args];
-        }
-      }
+    onSessionCreated?.call(lspSession);
 
-      if (normalizedExt == 'html') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'html'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.isNotEmpty) {
-          return [matched.first.serverFile[0], ...args];
-        }
-      }
-
-      if (normalizedExt == 'css') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'css'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.length > 1) {
-          return [matched.first.serverFile[1], ...args];
-        }
-      }
-
-      if (normalizedExt == 'json') {
-        final matched = extensions.where(
-          (item) => item.fileExtension.any((ex) => ex == 'json'),
-        );
-        if (matched.isNotEmpty && matched.first.serverFile.length > 2) {
-          return [matched.first.serverFile[2], ...args];
-        }
-      }
-
-      return args;
-    }
-
-    final resolvedArgs = (() {
-      if (normalizedExt == 'ts' || normalizedExt == 'js') {
-        return [
-          "$runtimeDir/node/lib/node_modules/typescript-language-server/lib/cli.mjs",
-          ...args,
-        ];
-      } else if (normalizedExt == 'py' || normalizedExt == 'pyi') {
-        return ["server"];
-      } else if (normalizedExt == 'c' ||
-          normalizedExt == 'cpp' ||
-          normalizedExt == 'cc' ||
-          normalizedExt == 'c++' ||
-          normalizedExt == 'h' ||
-          normalizedExt == 'hpp' ||
-          normalizedExt == 'hh' ||
-          normalizedExt == 'hxx') {
-        return [
-          '--init={"cache":{"directory":"$tempDir/.ccls-cache"}, "clang":{"extraArgs":["-isystem","$runtimeDir/clang/sysroot/usr/include/c++/v1","-isystem","$runtimeDir/clang/sysroot/usr/include","-isystem","$runtimeDir/clang/lib/clang/21/include"],"resourceDir":"$runtimeDir/clang/lib/clang/21"}}',
-        ];
-      } else if (normalizedExt == 'dart') {
-        return [
-          dartAnalysisServerSnapshot,
-          "--protocol=lsp",
-          "--dart-sdk=$dartRuntimeDir",
-        ];
-      }
-      return resolveServerArgs(ext, args);
-    })();
-
-    final resolvedEnvironment = {
-      ...environment ?? {},
-      'PATH': '$binDir:$runtimeDir/dart/bin:/bin:/usr/bin:${Platform.environment['PATH'] ?? ''}',
-      'ROXUM_SHARED_PATH': sharedPath,
-      'LD_LIBRARY_PATH': '${normalizedExt == 'dart' ? '$sharedPath:$libDir' : '$libDir:$runtimeDir/clang:$runtimeDir/node/lib:$sharedPath'}:${Platform.environment['LD_LIBRARY_PATH'] ?? ''}',
-      if (normalizedExt == 'dart') 'DART_ROOT': dartRuntimeDir,
-      'JAVA_HOME': '$runtimeDir/java-21-openjdk',
-    };
-
-    if (normalizedExt == 'dart') {
-      try {
-        final config = await LspStdioConfig.start(
-          executable: resolvedExecutable,
-          capabilities: capabilities ?? const LspClientCapabilities(),
-          args: resolvedArgs,
-          environment: resolvedEnvironment,
-          workspacePath: workspacePath,
-          languageId: langId.toLowerCase(),
-        );
-        debugPrint('Dart LSP started with AOT runtime executable: $resolvedExecutable');
-        return config;
-      } catch (primaryError) {
-        debugPrint(
-          'Primary Dart LSP startup failed with $resolvedExecutable: $primaryError',
-        );
-        final fallbackExecutable = dartRuntimeExecutable;
-        final fallbackConfig = await LspStdioConfig.start(
-          executable: fallbackExecutable,
-          capabilities: capabilities ?? const LspClientCapabilities(),
-          args: [
-            'language-server',
-            '--protocol=lsp',
-            '--sdk=$dartRuntimeDir',
-          ],
-          environment: resolvedEnvironment,
-          workspacePath: workspacePath,
-          languageId: langId.toLowerCase(),
-        );
-        debugPrint('Dart LSP started with fallback executable: $fallbackExecutable');
-        return fallbackConfig;
-      }
-    }
-
-    final initializationOptions = normalizedExt == 'zig'
-      ? {
-          'zig_exe_path': '$binDir/zig',
-        }
-      : <String, dynamic>{};
-
-    final config = await LspStdioConfig.start(
-      executable: resolvedExecutable,
-      capabilities: capabilities ?? const LspClientCapabilities(),
-      args: resolvedArgs,
-      environment: resolvedEnvironment,
+    return LspStreamConfig(
+      channel: lspSession.jsonChannel,
       workspacePath: workspacePath,
       languageId: langId.toLowerCase(),
-      initializationOptions: initializationOptions
+      capabilities: capabilities ?? LspClientCapabilities(),
+      responseTimeout: const Duration(seconds: 60),
     );
-    return config;
   } catch (e) {
-    debugPrint('LSP Initialization failed: $e');
-  }
-  return null;
-}
-
-class Extractor {
-  static Future<void> extractZip(
-    BuildContext context,
-    String inputPath,
-    String outputDir, {
-    String? archiveName,
-  }) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final progressNotifier = ValueNotifier<double>(0.0);
-
-    final snackbar = SnackBar(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(days: 1),
-      content: ValueListenableBuilder<double>(
-        valueListenable: progressNotifier,
-        builder: (context, value, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Extracting${archiveName == null ? "" : " "}${archiveName ?? "..."}',
-              style: const TextStyle(color: Colors.white),
-            ),
-            const SizedBox(height: 6),
-            LinearPercentIndicator(
-              percent: value.clamp(0.0, 1.0),
-              progressColor: Colors.greenAccent,
-              backgroundColor: Colors.white24,
-              barRadius: const Radius.circular(20),
-              lineHeight: 8,
-              trailing: Padding(
-                padding: const EdgeInsets.only(left: 10),
-                child: Text(
-                  "${(value * 100).toStringAsFixed(1)}%",
-                  style: const TextStyle(color: Colors.white70),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-          ],
-        ),
-      ),
-    );
-
-    messenger.showSnackBar(snackbar);
-
-    try {
-      await ZipFile.extractToDirectory(
-        zipFile: File(inputPath),
-        destinationDir: Directory(outputDir),
-        onExtracting: (entry, rawProgress) {
-          progressNotifier.value = rawProgress / 100.0;
-          return ZipFileOperation.includeItem;
-        },
-      );
-
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('🎉 Extraction complete!')),
-      );
-    } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        const SnackBar(content: Text('❌ Extraction failed')),
-      );
-      debugPrint('Extraction error: $e');
-    }
-  }
-
-  static Future<void> extractZipBackground(
-    String inputPath,
-    String outputDir, {
-    String? archiveName,
-    Function(double)? onProgress,
-  }) async {
-    try {
-      await ZipFile.extractToDirectory(
-        zipFile: File(inputPath),
-        destinationDir: Directory(outputDir),
-        onExtracting: (entry, rawProgress) {
-          onProgress?.call(rawProgress);
-          return ZipFileOperation.includeItem;
-        },
-      );
-    } catch (e) {
-      debugPrint('Extraction error for $archiveName: $e');
-    }
+    debugPrint('LSP startup failed for $langId: $e');
+    return null;
   }
 }
 
 class NativeChannel {
   static const MethodChannel _channel = MethodChannel('com.roxum');
-  static const MethodChannel _pfdMethodChannel = MethodChannel('roxum/pfd');
-  static const EventChannel _pfdEventChannel = EventChannel('roxum/pfd_events');
 
   static Future<String> getLibraryPath() async {
     try {
@@ -2358,6 +2090,15 @@ class NativeChannel {
     }
   }
 
+  static Future<String> getExternalFilesDir() async {
+      try {
+        final String result = await _channel.invokeMethod('getExtFilePath');
+        return result;
+      } catch (e) {
+        return "Error $e";
+      }
+    }
+
   static Future<List<String>> consumePendingOpenFiles() async {
     try {
       final List<dynamic>? raw = await _channel.invokeMethod<List<dynamic>>(
@@ -2369,48 +2110,6 @@ class NativeChannel {
       debugPrint('Failed to read pending open files: ${e.message}');
       return const [];
     }
-  }
-
-  static Future<bool> isModuleInstalled(String moduleName) async {
-    try {
-      final bool? installed = await _pfdMethodChannel.invokeMethod<bool>(
-        'isModuleInstalled',
-        {'moduleName': moduleName},
-      );
-      return installed ?? false;
-    } on PlatformException catch (e) {
-      debugPrint('Failed to check module install state: ${e.message}');
-      return false;
-    }
-  }
-
-  static Future<void> installModule(String moduleName) async {
-    await _pfdMethodChannel.invokeMethod(
-      'installModule',
-      {'moduleName': moduleName},
-    );
-  }
-
-  static Future<void> uninstallModule(String moduleName) async {
-    await _pfdMethodChannel.invokeMethod(
-      'uninstallModule',
-      {'moduleName': moduleName},
-    );
-  }
-
-  static Future<void> copyModuleAssetToPath({
-    required String moduleName,
-    required String assetName,
-    required String targetPath,
-  }) async {
-    await _pfdMethodChannel.invokeMethod(
-      'copyModuleAssetToPath',
-      {
-        'moduleName': moduleName,
-        'assetName': assetName,
-        'targetPath': targetPath,
-      },
-    );
   }
 
   static Future<bool> syncImportedItem({
@@ -2433,26 +2132,79 @@ class NativeChannel {
       return false;
     }
   }
+}
 
-  static Stream<Map<String, dynamic>> moduleInstallEvents() {
-    return _pfdEventChannel.receiveBroadcastStream().map((event) {
-      if (event is Map) {
-        return Map<String, dynamic>.from(event);
-      }
-      return <String, dynamic>{};
-    }).where((event) => event.isNotEmpty);
-  }
+enum EditorKind {
+  text,
+  webview
+}
+
+class TabDescriptor {
+  final EditorKind kind;
+  final String filePath;
+  final String? viewType;
+  final String? title;
+  final String? iconPath;
+  final String languageName;
+  final bool isActive;
+  final String? unsavedText;
+  final double hscroll;
+  final double vscroll;
+
+  const TabDescriptor({
+    required this.kind,
+    required this.filePath,
+    this.viewType,
+    this.title,
+    this.iconPath,
+    required this.languageName,
+    required this.isActive,
+    this.unsavedText,
+    this.hscroll = 0,
+    this.vscroll = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    'filePath': filePath,
+    'viewType': viewType,
+    'title': title,
+    'iconPath': iconPath,
+    'languageName': languageName,
+    'isActive': isActive,
+    'unsavedText': unsavedText,
+    'hscroll': hscroll,
+    'vscroll': vscroll,
+  };
+
+  factory TabDescriptor.fromJson(Map<String, dynamic> j) => TabDescriptor(
+    kind: EditorKind.values.byName(j['kind'] as String),
+    filePath: j['filePath'] as String,
+    viewType: j['viewType'] as String?,
+    title: j['title'] as String?,
+    iconPath: j['iconPath'] as String?,
+    languageName: j['languageName'] as String? ?? '',
+    isActive: j['isActive'] as bool? ?? false,
+    unsavedText: j['unsavedText'] as String?,
+    hscroll: (j['hscroll'] as num?)?.toDouble() ?? 0,
+    vscroll: (j['vscroll'] as num?)?.toDouble() ?? 0,
+  );
 }
 
 class ActiveEditor {
   final File file;
   final CodeForgeController controller;
-  final Language languageDetails;
+  final LanguageSpec languageDetails;
   final UndoRedoController undoRedoController;
   final ScrollController hscroll, vscroll;
+  final EditorKind kind;
+  final String? viewType;
+  final String? iconPath;
   bool isActive;
   FindController? findController;
   String? customTitle;
+
+  String get webviewKey => '${viewType ?? ''}::${file.path}';
 
   ActiveEditor({
     required this.file,
@@ -2464,7 +2216,32 @@ class ActiveEditor {
     required this.isActive,
     this.findController,
     this.customTitle,
+    this.kind = .text,
+    this.viewType,
+    this.iconPath,
   });
+
+  factory ActiveEditor.webview({
+    required String viewType,
+    required File file,
+    String? customTitle,
+    String? iconPath,
+    bool isActive = true,
+  }) {
+    return ActiveEditor(
+      kind: EditorKind.webview,
+      viewType: viewType,
+      iconPath: iconPath,
+      file: file,
+      controller: CodeForgeController()..readOnly = true,
+      undoRedoController: UndoRedoController(),
+      languageDetails: languages[0],
+      isActive: isActive,
+      customTitle: customTitle,
+      hscroll: ScrollController(),
+      vscroll: ScrollController(),
+    );
+  }
 
   Map<String, dynamic> toJsonMap() {
     final json = {
@@ -4372,4 +4149,38 @@ class CustomEditorTheme {
         : null,
     );
   }
+}
+
+class NativeDownloader {
+  static const _methods = MethodChannel('roxum/downloader');
+  static const _events = EventChannel('roxum/downloader/events');
+
+  static Stream<Map<String, dynamic>> get updates {
+    return _events.receiveBroadcastStream().map((e) => Map<String, dynamic>.from(e as Map));
+  }
+
+  static Future<bool> ensureNotificationPermission() async {
+    final status = await Permission.notification.status;
+    if (status.isGranted) return true;
+
+    final result = await Permission.notification.request();
+    return result.isGranted;
+  }
+
+  static Future<void> start({
+    required String taskId,
+    required String url,
+    required String path,
+    required String name,
+  }) async {
+    await ensureNotificationPermission();
+    return _methods.invokeMethod('start', {
+      'taskId': taskId,
+      'url': url,
+      'path': path,
+      'name': name,
+    });
+  }
+
+  static Future<void> cancel(String taskId) => _methods.invokeMethod('cancel', {'taskId': taskId});
 }

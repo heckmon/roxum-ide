@@ -1,0 +1,60 @@
+---
+title: commands
+sidebar_position: 2
+description: Register and run commands, including context-menu actions.
+---
+
+# commands
+
+Commands are the main entry point for extension behavior. The context menu, webviews, and other extensions can run them.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Register a command
+
+```ts
+roxum.commands.registerCommand(command: string, callback: (...args: any[]) => unknown): Disposable
+```
+
+Returns a `Disposable`. Add it to `context.subscriptions` so it is removed when the extension unloads.
+
+```ts
+export function activate(context: roxum.ExtensionContext) {
+  context.subscriptions.push(
+    roxum.commands.registerCommand("my-extension.count", (...args) => args.length),
+  );
+}
+```
+
+The callback can return a value or a promise. Whatever it returns is sent back to the caller.
+
+Command ids must be unique across the app. Prefix them with your extension name, such as `my-extension.preview`.
+
+## Run a command
+
+```ts
+await roxum.commands.executeCommand<T>(command: string, ...args: unknown[]): Promise<T>
+```
+
+```ts
+const count = await roxum.commands.executeCommand<number>("my-extension.count", "a", "b");
+```
+
+Commands time out after 10 seconds. Return quickly, and do long work in the background.
+
+## Context-menu commands
+
+Entries under `fileContextMenu` run their command with one argument, the file:
+
+```ts
+roxum.commands.registerCommand("my-extension.preview", async (file: { path: string; name: string }) => {
+  await roxum.window.openWebview("my-extension.viewer", file.path, file.name);
+});
+```
+
+## Related
+
+- [window](./window) for showing results to the user.
+- [Working on an extension](../working) for the manifest entry.

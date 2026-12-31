@@ -1,0 +1,47 @@
+---
+title: window
+sidebar_position: 1
+description: Show messages and manage webviews from an extension.
+---
+
+# window
+
+Messages and webview control.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Messages
+
+Each message appears as a snackbar with an icon for its level.
+
+```ts
+await roxum.window.showInformationMessage(message: string, persisting?: boolean): Promise<void>
+await roxum.window.showWarningMessage(message: string, persisting?: boolean): Promise<void>
+await roxum.window.showErrorMessage(message: string, persisting?: boolean): Promise<void>
+await roxum.window.showLoadingMessage(message: string, progress?: number): Promise<void>
+```
+
+- `persisting` defaults to `false`. When `true`, the message stays until the user dismisses it.
+- `progress` is a value from 0 to 100 shown as a bar. `showLoadingMessage` stays on screen until the app replaces it, so use it for long jobs only.
+
+```ts
+await roxum.window.showInformationMessage("Export finished", false);
+await roxum.window.showErrorMessage("Could not parse file", true);
+```
+
+## Webviews
+
+```ts
+await roxum.window.openWebview(viewType: string, filePath: string, title?: string): Promise<void>
+await roxum.window.postWebviewMessage(viewType: string, filePath: string, message: string): Promise<void>
+roxum.window.onDidReceiveWebviewMessage(viewType: string, callback: (instanceId: string, message: string) => void): Disposable
+```
+
+See [Webviews](./webviews) for the full flow, including the `ready` handshake.
+
+## Related
+
+- [Commands](./commands) for the context-menu entries that call `openWebview`.
+- [Events](./events) for registering listeners.

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:re_highlight/styles/all.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:xterm2/xterm.dart';
+import 'package:flterm/flterm.dart';
 
 final Map<String, Map<String, TextStyle>> highlightThemes = builtinAllThemes..removeWhere(
   (k, v) => v['root']?.backgroundColor == null || v['root']?.color == null
@@ -22,10 +22,41 @@ final fonts = [
 const String defaultTerminalThemeId = 'classic-green';
 
 @immutable
+class TerminalPalette {
+  final Color background, foreground, cursor, selection;
+  final List<Color> ansi;
+
+  const TerminalPalette({
+    required this.background,
+    required this.foreground,
+    required this.cursor,
+    required this.selection,
+    required this.ansi,
+  });
+
+  TerminalTheme toTheme({double fontSize = 14, String? fontFamily}) => TerminalTheme(
+    palette: ColorPalette(
+      ansiColors: ansi,
+      background: background,
+      foreground: foreground,
+    ),
+    fontSize: fontSize,
+    hyperlink: HyperlinkTheme(
+      idle: HyperlinkStyle(
+        underline: .single,
+        textColor: Colors.lightBlue.shade200
+      )
+    ),
+    cursor: CursorTheme(shape: CursorShape.block),
+    fontFamily: fontFamily ?? 'jetBrainsMono'
+  );
+}
+
+@immutable
 class TerminalThemePreset {
   final String id;
   final String name;
-  final TerminalTheme theme;
+  final TerminalPalette theme;
 
   const TerminalThemePreset({
     required this.id,
@@ -37,68 +68,34 @@ class TerminalThemePreset {
   Color get foregroundColor => theme.foreground;
 }
 
-TerminalTheme _terminalPalette({
+TerminalPalette _terminalPalette({
   required Color background,
   required Color foreground,
   required List<Color> normal,
   required List<Color> bright,
   Color? cursor,
   Color? selection,
-  Color? searchHitBackground,
-  Color? searchHitBackgroundCurrent,
-  Color? searchHitForeground,
 }) {
-  return TerminalTheme(
+  return TerminalPalette(
+    background: background,
+    foreground: foreground,
     cursor: cursor ?? foreground,
     selection: selection ?? foreground.withValues(alpha: 0.22),
-    foreground: foreground,
-    background: background,
-    black: normal[0],
-    red: normal[1],
-    green: normal[2],
-    yellow: normal[3],
-    blue: normal[4],
-    magenta: normal[5],
-    cyan: normal[6],
-    white: normal[7],
-    brightBlack: bright[0],
-    brightRed: bright[1],
-    brightGreen: bright[2],
-    brightYellow: bright[3],
-    brightBlue: bright[4],
-    brightMagenta: bright[5],
-    brightCyan: bright[6],
-    brightWhite: bright[7],
-    searchHitBackground: searchHitBackground ?? foreground.withValues(alpha: 0.14),
-    searchHitBackgroundCurrent: searchHitBackgroundCurrent ?? foreground.withValues(alpha: 0.26),
-    searchHitForeground: searchHitForeground ?? foreground,
+    ansi: [...normal, ...bright],
   );
 }
 
-const terminalTheme = TerminalTheme(
+const terminalTheme = TerminalPalette(
+  background: Colors.black,
+  foreground: Colors.white,
   cursor: Colors.grey,
   selection: Color.fromARGB(134, 170, 191, 211),
-  foreground: Colors.white,
-  background: Colors.black,
-  black: Color(0xff000000),
-  white: Color(0xffffffff),
-  red: Color(0xffff0000),
-  green: Color(0xff00ff00),
-  yellow: Color(0xffffff00),
-  blue: Color(0xff0000ff),
-  magenta: Color(0xffff00ff),
-  cyan: Color(0xff00ffff),
-  brightBlack: Color(0xff808080),
-  brightRed: Color(0xffff5f5f),
-  brightGreen: Color(0xff5fff5f),
-  brightYellow: Color(0xffffff87),
-  brightBlue: Color(0xff5f5fff),
-  brightMagenta: Color(0xffff5fff),
-  brightCyan: Color(0xff5fffff),
-  brightWhite: Color(0xffffffff),
-  searchHitBackground: Color(0xff444444),
-  searchHitBackgroundCurrent: Color(0xff555555),
-  searchHitForeground: Color(0xffffffff),
+  ansi: [
+    Color(0xff000000), Color(0xffff0000), Color(0xff00ff00), Color(0xffffff00),
+    Color(0xff0000ff), Color(0xffff00ff), Color(0xff00ffff), Color(0xffffffff),
+    Color(0xff808080), Color(0xffff5f5f), Color(0xff5fff5f), Color(0xffffff87),
+    Color(0xff5f5fff), Color(0xffff5fff), Color(0xff5fffff), Color(0xffffffff),
+  ],
 );
 
 final Map<String, TerminalThemePreset> terminalThemePresets = {
@@ -807,6 +804,7 @@ class EditingFieldStyle {
 
 abstract class AppTheme{
   bool get isDark;
+  String get text;
   Color get scaffoldBg;
   Color get selectScreenCardsBg;
   Color get selectScreenCardTextColor;
@@ -827,6 +825,8 @@ abstract class AppTheme{
 class DarkTheme extends AppTheme{
   @override
   bool get isDark => true;
+  @override
+  String get text => "dark";
   @override
   Color get scaffoldBg => const Color(0xff181818);
   @override
@@ -861,9 +861,11 @@ class LightTheme extends AppTheme{
   @override
   bool get isDark => false;
   @override
+  String get text => "light";
+  @override
   Color get scaffoldBg => Colors.white;
   @override
-  Color get selectScreenCardTextColor => const Color.fromARGB(255, 47, 47, 47);
+  Color get selectScreenCardTextColor => const Color.fromARGB(255, 30, 30, 30);
   @override
   Color get selectScreenCardsBg => const Color.fromARGB(255, 232, 232, 232);
   @override
@@ -871,7 +873,7 @@ class LightTheme extends AppTheme{
   @override
   Color get editorPageToolSelectedColor => const Color.fromARGB(255, 37, 37, 37);
   @override
-  Color get editorPageToolSelectedBgColor => const Color.fromARGB(255, 186, 186, 186);
+  Color get editorPageToolSelectedBgColor => const Color.fromARGB(255, 209, 209, 209);
   @override
   Color get editorPageDrawerBg => const Color.fromARGB(255, 230, 230, 230);
   @override
@@ -891,3 +893,58 @@ class LightTheme extends AppTheme{
 }
 
 final Map<String, AppTheme> themeMap = {"dark": DarkTheme(), "light": LightTheme()};
+
+const List<String> asciiArts = [
+'''
+ /\$\$\$\$\$\$\$   /\$\$\$\$\$\$  /\$\$   /\$\$ /\$\$   /\$\$ /\$\$      /\$\$
+| \$\$__  \$\$ /\$\$__  \$\$| \$\$  / \$\$| \$\$  | \$\$| \$\$\$    /\$\$\$
+| \$\$  \\ \$\$| \$\$  \\ \$\$|  \$\$/ \$\$/| \$\$  | \$\$| \$\$\$\$  /\$\$\$\$
+| \$\$\$\$\$\$\$/| \$\$  | \$\$ \\  \$\$\$\$/ | \$\$  | \$\$| \$\$ \$\$/\$\$ \$\$
+| \$\$__  \$\$| \$\$  | \$\$  >\$\$  \$\$ | \$\$  | \$\$| \$\$  \$\$\$| \$\$
+| \$\$  \\ \$\$| \$\$  | \$\$ /\$\$/\\  \$\$| \$\$  | \$\$| \$\$  \$  | \$\$
+| \$\$  | \$\$|  \$\$\$\$\$\$/| \$\$  \\ \$\$|  \$\$\$\$\$\$/| \$\$ \\/  | \$\$
+|__/  |__/ \\______/ |__/  |__/ \\______/ |__/     |__/
+''',
+'''
+'########:::'#######::'##::::'##:'##::::'##:'##::::'##:
+ ##.... ##:'##.... ##:. ##::'##:: ##:::: ##: ###::'###:
+ ##:::: ##: ##:::: ##::. ##'##::: ##:::: ##: ####'####:
+ ########:: ##:::: ##:::. ###:::: ##:::: ##: ## ### ##:
+ ##.. ##::: ##:::: ##::: ## ##::: ##:::: ##: ##. #: ##:
+ ##::. ##:: ##:::: ##:: ##:. ##:: ##:::: ##: ##:.:: ##:
+ ##:::. ##:. #######:: ##:::. ##:. #######:: ##:::: ##:
+..:::::..:::.......:::..:::::..:::.......:::..:::::..::
+''',
+'''
+=========================================
+=       =================================
+=  ====  ================================
+=  ====  ================================
+=  ===   ===   ===  =  ==  =  ==  =  = ==
+=      ====     ==  =  ==  =  ==        =
+=  ====  ==  =  ===   ===  =  ==  =  =  =
+=  ====  ==  =  ===   ===  =  ==  =  =  =
+=  ====  ==  =  ==  =  ==  =  ==  =  =  =
+=  ====  ===   ===  =  ===    ==  =  =  =
+=========================================
+''',
+'''
+ /░░░░    /░░░    /░ /░    /░/░    /░░░░░
+│_▒ /▒   │_▒/▒   │//▒▒/   │ ▒ ▒   │ ▒ ▒ ▒
+│ ▓▓▓/   │ ▓ ▓    │ ▓▓    │ ▓ ▓   │ ▓ ▓ ▓
+│ █_/█   │ ███    /█ /█   │ ███   │ █ █ █
+│// //   │/__/   │//│//   │/__/   │//////
+''',
+'''
+`MMMMMMMb.                                               
+ MM    `Mb                                               
+ MM     MM   _____  ____   ___ ___   ___ ___  __    __   
+ MM     MM  6MMMMMb `MM(   )P' `MM    MM `MM 6MMb  6MMb  
+ MM    .M9 6M'   `Mb `MM` ,P    MM    MM  MM69 `MM69 `Mb 
+ MMMMMMM9' MM     MM  `MM,P     MM    MM  MM'   MM'   MM 
+ MM  \\M\\   MM     MM   `MM.     MM    MM  MM    MM    MM 
+ MM   \\M\\  MM     MM   d`MM.    MM    MM  MM    MM    MM 
+ MM    \\M\\ YM.   ,M9  d' `MM.   YM.   MM  MM    MM    MM 
+_MM_    \\M\\_YMMMMM9 _d_  _)MM_   YMMM9MM__MM_  _MM_  _MM_                                                         
+''',
+];

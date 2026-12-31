@@ -5,12 +5,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/ui/pages/editor_page.dart';
-import 'package:roxum/utils/proj_temps.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/constants.dart';
 import '../../utils/functions.dart';
 import '../../utils/themes.dart';
-import 'downloads.dart';
 import '../widgets/small_widgets.dart';
 
 class ProjectScreen extends StatefulWidget {
@@ -22,11 +20,9 @@ class ProjectScreen extends StatefulWidget {
 
 class _ProjectScreenState extends State<ProjectScreen> {
   final TextEditingController _projectNameController = TextEditingController();
-  final _projectCreationKey = GlobalKey<FormState>();
-  bool _yourProjectsExpanded = false;
-  bool _templatesExpanded = false, _generating = true;
-  Future<List<Directory>>? _existingProjectsFuture;
   late final Future<Directory> _projectDirFuture;
+  bool _yourProjectsExpanded = false, _deleting = false;
+  Future<List<Directory>>? _existingProjectsFuture;
   StreamSubscription<FileSystemEvent>? _projectDirWatcher;
 
   @override
@@ -78,60 +74,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
     } catch (e) {
       return [];
     }
-  }
-
-  List<TemplateRequirement> _missingTemplateRequirements(CLITemplates template) {
-    return template.requirements
-        .where((requirement) => !File(requirement.binaryPath).existsSync())
-        .toList();
-  }
-
-  Future<void> _showTemplatePrerequisiteDialog(
-    BuildContext context,
-    AppTheme appTheme,
-    List<TemplateRequirement> missing,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final missingNames = missing.map((item) => item.title).join(' and ');
-
-    await showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: appTheme.isDark
-              ? const Color(0xff2b2b2b)
-              : const Color.fromARGB(255, 240, 240, 240),
-          title: Text(
-            l10n.runtimeSetupRequired,
-            style: TextStyle(color: appTheme.selectScreenCardTextColor),
-          ),
-          content: Text(
-            '${l10n.beforeCreatingTemplateInstall(missingNames)}\n\n${l10n.openDownloadsToInstallFirst}',
-            style: TextStyle(color: appTheme.selectScreenCardTextColor),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).push(
-                  PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
-                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                      return SizeTransition(sizeFactor: animation, child: child);
-                    },
-                  ),
-                );
-              },
-              child: Text(l10n.openDownloads),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   void _showNewProjectDialog(BuildContext context, AppTheme appTheme) {
@@ -362,7 +304,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return BlocBuilder<AppThemeBloc, AppThemeState>(
+    return BlocBuilder<AppThemeCubit, AppThemeState>(
       builder: (context, appThemestate) {
         final appTheme = appThemestate.appTheme;
         return Scaffold(
@@ -446,61 +388,73 @@ class _ProjectScreenState extends State<ProjectScreen> {
                                 onPressed: () {
                                   showDialog(
                                     context: context,
-                                    builder: (_) => AlertDialog(
-                                      backgroundColor: appTheme.isDark
-                                        ? const Color(0xff2b2b2b)
-                                        : const Color.fromARGB(255, 250, 250, 250),
-                                      title: Text(
-                                        l10n.areYouSureDeleteProject,
-                                        style: TextStyle(
-                                          color: appTheme.selectScreenCardTextColor,
-                                          fontSize: 20
-                                        ),
-                                      ),
-                                      content: Text(
-                                        l10n.actionCannotBeUndone,
-                                        style: TextStyle(
-                                          color: appTheme.selectScreenCardTextColor.withAlpha(150),
-                                          fontSize: 16
-                                        ),
-                                      ),
-                                      actions: [
-                                        ElevatedButton(
-                                          onPressed: ()=> Navigator.of(context).pop(),
-                                          style: ElevatedButton.styleFrom(
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
+                                    builder: (_) => StatefulBuilder(
+                                      builder: (context, _) {
+                                        return AlertDialog(
+                                          backgroundColor: appTheme.isDark
+                                            ? const Color(0xff2b2b2b)
+                                            : const Color.fromARGB(255, 250, 250, 250),
+                                          title: Text(
+                                            l10n.areYouSureDeleteProject,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor,
+                                              fontSize: 20
                                             ),
-                                            elevation: 2,
                                           ),
-                                          child: Text(l10n.cancel)
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () {
-                                            dir.deleteSync(recursive: true);
-                                            setState(() {
-                                              _existingProjectsFuture = null;
-                                            });
-                                            Navigator.of(context).pop(true);
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.red,
-                                            foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
+                                          content: Text(
+                                            l10n.actionCannotBeUndone,
+                                            style: TextStyle(
+                                              color: appTheme.selectScreenCardTextColor.withAlpha(150),
+                                              fontSize: 16
                                             ),
-                                            elevation: 2,
                                           ),
-                                          child: Text(l10n.delete, style: const TextStyle(color: Colors.white))
-                                        )
-                                      ],
+                                          actions: [
+                                            ElevatedButton(
+                                              onPressed: ()=> Navigator.of(context).pop(),
+                                              style: ElevatedButton.styleFrom(
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                elevation: 2,
+                                              ),
+                                              child: Text(l10n.cancel)
+                                            ),
+                                            ElevatedButton(
+                                              onPressed: () async {
+                                                if(context.mounted) Navigator.of(context).pop(true);
+                                                setState(() {
+                                                  _deleting = true;
+                                                });
+                                                await dir.delete(recursive: true);
+                                                setState(() {
+                                                  _deleting = false;
+                                                  _existingProjectsFuture = null;
+                                                });
+                                              },
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: Colors.red,
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                elevation: 2,
+                                              ),
+                                              child: Text(l10n.delete, style: const TextStyle(color: Colors.white))
+                                            )
+                                          ],
+                                        );
+                                      }
                                     )
                                   );
                                 },
-                                icon: Icon(
+                                icon: _deleting ? SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(color: Colors.red.withAlpha(180))
+                                  ) : Icon(
                                   Icons.delete,
-                                    color: Colors.red.withAlpha(180)
+                                  color: Colors.red.withAlpha(180)
                                 ),
                                 style: ButtonStyle(
                                   backgroundColor: WidgetStatePropertyAll(appTheme.editorPageToolSelectedBgColor.withAlpha(170)),
@@ -524,224 +478,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     ),
                     
                     const SizedBox(height: 10),
-                    
-                    (() {
-                      final pts = projTemps(context);
-                      return _buildCollapsibleSection(
-                        title: l10n.projectTemplates,
-                        isExpanded: _templatesExpanded,
-                        onToggle: () => setState(() => _templatesExpanded = !_templatesExpanded),
-                        itemCount: pts.length,
-                        appTheme: appTheme,
-                        children: pts.map(
-                          (item) => projectTile(
-                            item.title,
-                            item.subtitle,
-                            item.icon,
-                            appTheme.selectScreenCardsBg,
-                            (){
-                              showDialog(
-                                context: context,
-                                builder: (ctx) => Dialog(
-                                  backgroundColor: Colors.transparent,
-                                  child: Container(
-                                    width: 320,
-                                    padding: const EdgeInsets.all(24),
-                                    decoration: BoxDecoration(
-                                      color: appTheme.isDark ? const Color(0xff2b2b2b) : const Color.fromARGB(255, 240, 240, 240),
-                                      borderRadius: BorderRadius.circular(20),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.3),
-                                          blurRadius: 20,
-                                          offset: const Offset(0, 10),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(12),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xffffc928).withValues(alpha: 0.1),
-                                                borderRadius: BorderRadius.circular(12),
-                                              ),
-                                              child: item.icon,
-                                            ),
-                                            const SizedBox(width: 16),
-                                            Expanded(
-                                              child: Text(
-                                                "New Project",
-                                                style: TextStyle(
-                                                  color: appTheme.selectScreenCardTextColor,
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 24),
-                                        Form(
-                                          key: _projectCreationKey,
-                                          child: TextFormField(
-                                            controller: _projectNameController,
-                                            validator: (value) {
-                                              if (value == null || value.isEmpty) {
-                                                return l10n.validFilenameRequired;
-                                              }
-                                              return null;
-                                            },
-                                            style: TextStyle(
-                                              color: appTheme.selectScreenCardTextColor,
-                                            ),
-                                            cursorColor: const Color(0xff5090c8),
-                                            decoration: InputDecoration(
-                                              hintStyle: TextStyle(color: Colors.grey[500]),
-                                              hintText: "Project name",
-                                              filled: true,
-                                              fillColor: appTheme.isDark
-                                                ? Colors.white.withValues(alpha: 0.05)
-                                                : Colors.black.withValues(alpha: 0.05),
-                                              focusedBorder: OutlineInputBorder(
-                                                borderRadius: BorderRadius.circular(15),
-                                                borderSide: const BorderSide(color: Color(0xff5090c8), width: 2),
-                                              ),
-                                              border: OutlineInputBorder(
-                                                borderRadius: BorderRadius.circular(15),
-                                              ),
-                                              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 24),
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.end,
-                                          children: [
-                                            TextButton(
-                                              onPressed: () => Navigator.of(context).pop(),
-                                              style: TextButton.styleFrom(
-                                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                              child: Text(
-                                                "Cancel",
-                                                style: TextStyle(
-                                                  color: Colors.grey[600],
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            ElevatedButton(
-                                              onPressed: () async {
-                                                if(!_projectCreationKey.currentState!.validate()) return;
-                                                if(item is PlainTemplates){
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(_generating ? l10n.generate : l10n.generated),
-                                                      persist: true,
-                                                      elevation: 50,
-                                                    )
-                                                  );
-                                                  await item.generateContent(_projectNameController.text.trim());
-                                                  setState(() {
-                                                    _generating = false;
-                                                    Future.delayed(
-                                                      Duration(milliseconds: 500),
-                                                      (){
-                                                        if(context.mounted){
-                                                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                                                        } 
-                                                      }
-                                                    );
-                                                  });
-                                                  if(context.mounted){
-                                                    final dir = Directory("$projectDir/${_projectNameController.text}");
-                                                    Navigator.pop(context);
-                                                    Navigator.of(context).push(
-                                                      PageRouteBuilder(
-                                                        pageBuilder: (context, animation, secondaryAnimation) =>
-                                                          EditorPage(rootDir: dir.path, isCloned: true, isProject: true, languageDetails: null),
-                                                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                                                          return SizeTransition(sizeFactor: animation, child: child);
-                                                        },
-                                                      ),
-                                                    );
-                                                  }
-
-                                                } else if(item is CLITemplates) {
-                                                  final missing = _missingTemplateRequirements(item);
-                                                  if (missing.isNotEmpty) {
-                                                    await _showTemplatePrerequisiteDialog(context, appTheme, missing);
-                                                    return;
-                                                  }
-
-                                                  Navigator.pop(context);
-                                                  item.name = _projectNameController.text.trim();
-                                                  await showDialog(
-                                                    context: context,
-                                                    builder: (ctx) => item.runCommand(),
-                                                  );
-
-                                                  if (item.openAfterCreate && context.mounted) {
-                                                    final newDir = Directory("$projectDir/${_projectNameController.text.trim()}");
-                                                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                                                      if (!context.mounted) return;
-                                                      try {
-                                                        Navigator.of(context).push(
-                                                          PageRouteBuilder(
-                                                            pageBuilder: (context, animation, secondaryAnimation) =>
-                                                              EditorPage(rootDir: newDir.path, isCloned: true, isProject: true, languageDetails: null),
-                                                            transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                                                              return SizeTransition(sizeFactor: animation, child: child);
-                                                            },
-                                                          ),
-                                                        );
-                                                      } catch (e) {
-                                                        if (!context.mounted) return;
-                                                        ScaffoldMessenger.of(context).showSnackBar(
-                                                          SnackBar(content: Text(l10n.failedToOpenTheProject(e.toString()))),
-                                                        );
-                                                        debugPrint(e.toString());
-                                                      }
-                                                    });
-                                                  }
-                                                }
-                                              },
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: const Color(0xff5090c8),
-                                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                              child: const Text(
-                                                "Create",
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }
-                          )
-                        ).toList()
-                      );
-                    })(),
-                    const SizedBox(height: 20),
                   ],
                 ),
               );

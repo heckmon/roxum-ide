@@ -1,0 +1,185 @@
+---
+title: Working on an extension
+sidebar_position: 1
+description: Create, run, and test a Roxum extension with the roxum-dev CLI.
+---
+
+# Working on an extension
+
+This page covers the development loop: create a project, write code, run it on a device, and publish.
+
+:::info[Where code runs]
+Your extension runs inside the Roxum app, in a [txiki.js](https://github.com/saghul/txiki.js) runtime on the device. Your editor runs the TypeScript server on your computer. [`@roxum/extension-sdk`](https://www.npmjs.com/package/@roxum/extension-sdk) gives your editor the types for the `roxum` API and the `tjs:*` modules. It contains no implementation.
+:::
+
+## Requirements
+
+- Node.js 20 or later, or Bun
+- The Roxum app with the **Extension debugger** page
+- Your laptop and phone on the same network
+
+## Create a project
+
+```bash
+npx -y @roxum/extension-sdk@latest init my-extension
+cd my-extension
+npm install
+npm run typecheck
+```
+
+`init` creates:
+
+```
+my-extension/
+├─ package.json        # manifest: id, entry point, contributions
+├─ tsconfig.json       # type-checks src/ against the Roxum API
+├─ src/
+│  └─ extension.ts     # entry point
+└─ panels/
+   ├─ index.html       # sidebar panel
+   ├─ styles.css
+   ├─ main.js
+   └─ tsconfig.json
+```
+
+If `typecheck` fails right after `init`, confirm `npm install` finished, then restart the TypeScript server in your editor.  
+If you have an icon for your extension, include it in the project repo and make sure to set the `icon` path in the manifest.
+
+:::note
+The icon should be in either `svg` or `png` format.
+:::
+
+## The manifest
+
+`package.json` describes the extension and what it adds to the app.
+
+```json
+// example of a csv viewer that renders html in roxum.
+{
+  "name": "csv-viewer",
+  "publisher": "jhon",
+  "displayName": "My Extension",
+  "version": "0.1.0",
+  "main": "dist/extension.js",
+  "icon": "assets/icon.svg", //The icon of your extension.
+  "roxum": { // The roxum specific section.
+    "category": "utils", // The category of your extension.
+    "contributes": {
+      "fileContextMenu": [ // Add context menus on holding a specific file in the directory
+        { 
+          "command": "csv-preview.preview", "title": "Preview", // Register a command, eg `csv-preview.preview` here.
+          "when": { "extensions": [".csv"] } // The file type where the context menu is shown.
+        }
+      ],
+      "viewers": [ // Render custom index.html inside roxum editor section.
+        { "viewType": "my-extension.viewer", "html": "webview/index.html" } 
+      ],
+      "sidebarPanels": [ // Render custom html in the editor sidebar
+        { "id": "your-name.my-extension.panel", "title": "My Extension",
+          "html": "panels/index.html" }
+      ]
+    }
+  }
+}
+```
+
+| Field | Purpose |
+| --- | --- |
+| `name`, `publisher` | The extension id is `publisher.name`. The marketplace uses the registry author, so keep these consistent with it. |
+| `displayName` | Prefix for context-menu entries. |
+| `main` | Entry file relative to the project, usually `dist/extension.js`. |
+| `roxum.category` | The category of your extension. Available categories are `lsp`, `utils`, `theme`, `iconTheme`, `terminal`. If null, defaults to `utils`. |
+| `contributes.fileContextMenu` | Long-press entries in the explorer. |
+| `contributes.viewers` | Webviews that open as editor tabs. See [Webviews](./APIs/webviews). |
+| `contributes.sidebarPanels` | Webviews that appear as drawer buttons. Each `id` must be unique across all extensions. |
+
+Icons are SVG or PNG files inside the project. A missing icon falls back to a default.
+
+## Activation
+
+The host loads your module and calls `activate(context)` once.
+
+```ts title="src/extension.ts"
+import * as roxum from "roxum";
+
+export function activate(context: roxum.ExtensionContext) {
+  context.subscriptions.push(
+    roxum.commands.registerCommand("my-extension.hello", () => "hello"),
+  );
+
+  roxum.window.showInformationMessage("My Extension is active", false);
+}
+
+export function deactivate() {}
+```
+
+Push every disposable onto `context.subscriptions`. The host disposes them when the extension unloads. See [Commands](./APIs/commands) and [Events](./APIs/events).
+
+## The development loop
+
+Start the dev server from the project folder:
+
+```bash
+npm run dev
+```
+
+It prints a token and listens on port 7878:
+
+```
+[roxum-dev] built your-name.my-extension (4 files)
+[roxum-dev] listening on ws://0.0.0.0:7878
+[roxum-dev] token:   3f9a1c2b7d4e8a10
+[roxum-dev] watching for changes (Ctrl+C to stop)
+```
+
+Connect the app from **Marketplace → Install Dev Extension → Extension debugger**:
+
+1. Enter your laptop's LAN address, such as `192.168.1.20`, and port `7878`.  
+To get the ip:
+```bash
+# windows
+ipconfig
+
+# linux
+ifconfig
+```
+2. Enter the token from the app.
+3. Press **Connect**.
+
+Over USB, forward the port and use `127.0.0.1`:
+
+```bash
+adb reverse tcp:7878 tcp:7878
+```
+
+Save any file. The server rebuilds and pushes the new version, and the app reloads the extension without restarting:
+
+```
+[roxum-dev] changed src/extension.ts
+[roxum-dev] pushed your-name.my-extension to 1 device(s)
+[roxum-dev] ✓ your-name.my-extension loaded on device
+```
+
+Dev extensions load only while the server is connected. Installed marketplace extensions load when the app starts.
+
+## Publishing
+
+Before you submit an extension:
+
+- `npm run typecheck` passes.
+- The extension loads on a device with no errors in the debugger log.
+- The manifest `name` matches the registry `name`, and the `publisher` matches your GitHub account.
+- `main`, every `html`, and every `icon` exist in the repository.
+
+Keep the extension in a public GitHub repository and submit its entry to the registry.  
+See the [publishing](../publishing) section for details.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| `Cannot find module 'roxum'` | Run `npm install`, then restart the TypeScript server. |
+| `Cannot find module 'tjs:path'` | The SDK is older than the scaffold expects. Update `@roxum/extension-sdk`. |
+| Extension missing from the menu | The manifest is invalid, or the extension has not reloaded. Check the debugger log. |
+| `Command timed out` | A callback never returned. Await your async work. |
+| Runtime stops after an error | An async handler threw without catching. Wrap handler bodies in `try`/`catch`. |

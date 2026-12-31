@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:code_forge/code_forge.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:flterm/flterm.dart' hide Scrollbar;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -13,15 +13,17 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:re_highlight/styles/vs2015.dart';
 import 'package:roxum/ui/widgets/flutter_switch.dart';
 import 'package:roxum/ui/widgets/gguf_manager.dart';
+import 'package:roxum/utils/extension_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:xterm2/xterm.dart';
+import '../../utils/ai.dart' show GmiCloud;
+import '../../utils/alpine/disk_usage.dart';
 import '../../utils/constants.dart';
 import '../../bloc/ui_bloc/ui_bloc.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
+import '../../utils/alpine/alpine.dart';
 import '../../utils/themes.dart';
-import 'downloads.dart';
 import '../widgets/small_widgets.dart';
 
 class Settings extends StatefulWidget {
@@ -32,7 +34,7 @@ class Settings extends StatefulWidget {
 }
 
 class _SettingsState extends State<Settings> {
-  late final Terminal terminal;
+  late final TerminalController terminal;
   late final SshKeygen sshKeygen;
   final apiController = TextEditingController();
   final modelNameController = TextEditingController(), modelIdController = TextEditingController();
@@ -138,9 +140,24 @@ int main() {
     "Perplexity",
     "OpenRouter",
     "FireWorks",
+    "Hopscotch",
+    "MartLLM",
+    "TrustedRouter",
+    "Infer",
+    GmiCloud.providerName,
+    "bf16.ai",
     "Custom",
     "LocalLlama"
   ];
+
+  final thirdParties = {
+    "Hopscotch": "71",
+    "MartLLM": "72",
+    "TrustedRouter": "73",
+    "Infer": "76",
+    GmiCloud.providerName: "77",
+    "bf16.ai": "75",
+  };
 
   @override
   void initState() {
@@ -153,21 +170,21 @@ int main() {
     if(SshKeygen.publicKeyFilelocation.existsSync() && SshKeygen.privateKeyFilelocation.existsSync()){
       _isGeneratedKey = true;
     }
-    terminal = Terminal(platform: TerminalTargetPlatform.android);
+    terminal = TerminalController();
     _seedTerminalPreview();
     _initializeCopilotForSettingsWhenDisabled();
   }
 
   void _seedTerminalPreview() {
-    terminal.write(
+    terminal.write(utf8.encode(
       '\x1b[1;32mroxum\x1b[0m@\x1b[1;34mdevice\x1b[0m:\x1b[36m~/workspace\x1b[0m\$ '
-      'git status\r\n',
+      'git status\r\n'),
     );
-    terminal.write('On branch playstore-version\r\n');
-    terminal.write('nothing to commit, working tree clean\r\n\r\n');
-    terminal.write('status: \x1b[32mOK\x1b[0m  ');
-    terminal.write('warn: \x1b[33m2\x1b[0m  ');
-    terminal.write('errors: \x1b[31m0\x1b[0m\r\n');
+    terminal.write(utf8.encode('On branch playstore-version\r\n'));
+    terminal.write(utf8.encode('nothing to commit, working tree clean\r\n\r\n'));
+    terminal.write(utf8.encode('status: \x1b[32mOK\x1b[0m  '));
+    terminal.write(utf8.encode('warn: \x1b[33m2\x1b[0m  '));
+    terminal.write(utf8.encode('errors: \x1b[31m0\x1b[0m\r\n'));
   }
 
   Future<void> _initializeCopilotForSettingsWhenDisabled() async {
@@ -279,128 +296,9 @@ int main() {
     );
   }
 
-  List<String> _missingCopilotPrerequisites() {
-    final missing = <String>[];
-    if (!Directory('$extensionDir/copilot-language-server').existsSync()) {
-      missing.add('GitHub Copilot extension');
-    }
-    if (!File('$binDir/node').existsSync()) {
-      missing.add('Node runtime');
-    }
-    return missing;
-  }
-
-  void _showCopilotPrerequisiteDialog(
-    BuildContext context,
-    AppThemeState appThemeState,
-    List<String> missing,
-  ) {
-    final l10n = AppLocalizations.of(context)!;
-    final textColor = appThemeState.appTheme.selectScreenCardTextColor;
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: appThemeState.appTheme.isDark
-            ? const Color(0xff2b2b2b)
-            : const Color.fromARGB(255, 240, 240, 240),
-          title: Text(l10n.copilotSetupRequired, style: TextStyle(color: textColor)),
-          content: Text(
-            'Before signing in, please install: ${missing.join(' and ')}.\n\nOpen Downloads to install them.',
-            style: TextStyle(color: textColor),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).push(
-                  PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
-                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                      return SizeTransition(sizeFactor: animation, child: child);
-                    },
-                  ),
-                );
-              },
-              child: Text(l10n.openDownloads),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showNodeRuntimeRequiredDialog(
-    BuildContext context,
-    AppThemeState appThemeState,
-  ) {
-    final l10n = AppLocalizations.of(context)!;
-    final textColor = appThemeState.appTheme.selectScreenCardTextColor;
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: appThemeState.appTheme.isDark
-            ? const Color(0xff2b2b2b)
-            : const Color.fromARGB(255, 240, 240, 240),
-          title: Text(l10n.nodeRuntimeRequired, style: TextStyle(color: textColor)),
-          content: Text(
-            'GitHub Copilot sign-in requires the Node.js runtime.\n\nPlease install Node.js from Downloads before continuing.',
-            style: TextStyle(color: textColor),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(l10n.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).push(
-                  PageRouteBuilder(
-                    pageBuilder: (context, animation, secondaryAnimation) => const DownloadManager(),
-                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                      return SizeTransition(sizeFactor: animation, child: child);
-                    },
-                  ),
-                );
-              },
-              child: Text(l10n.openDownloads),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _startCopilotSignIn(BuildContext context, AppThemeState appThemeState) async {
-    final missing = _missingCopilotPrerequisites();
-    if (missing.isNotEmpty) {
-      if (missing.length == 1 && missing.first == 'Node runtime') {
-        _showNodeRuntimeRequiredDialog(context, appThemeState);
-      } else {
-        _showCopilotPrerequisiteDialog(context, appThemeState, missing);
-      }
-      return;
-    }
-
-    final copilotBloc = context.read<CopilotBloc>();
-
-    if (copilotBloc.state.status == CopilotStatus.notInitialized) {
-      copilotBloc.add(CopilotInitialize(configPath: filesDir));
-
-      await Future.delayed(const Duration(seconds: 2));
-    }
-
-    copilotBloc.add(CopilotSignInInitiate());
-
-    if (context.mounted) {
-      _showSignInDialog(context, appThemeState);
-    }
+  void _startCopilotSignIn(BuildContext context, AppThemeState appThemeState) {
+    context.read<CopilotBloc>().add(CopilotSignInInitiate());
+    _showSignInDialog(context, appThemeState);
   }
 
   void _showSignInDialog(BuildContext context, AppThemeState appThemeState) {
@@ -502,7 +400,10 @@ int main() {
                           ),
                         ),
                         IconButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          onPressed: () {
+                            context.read<CopilotBloc>().add(CopilotSignInCancel());
+                            Navigator.of(dialogContext).pop();
+                          },
                           icon: Icon(
                             Icons.close,
                             color: textColor.withValues(alpha: 0.5),
@@ -537,10 +438,10 @@ int main() {
             await Clipboard.setData(ClipboardData(text: code));
           }
 
-          const url = 'https://github.com/login/device';
+          final url = state.signInPayload!.verificationUri ?? 'https://github.com/login/device';
           final uri = Uri.parse(url);
           try {
-            await launchUrl(uri, mode: LaunchMode.inAppWebView);
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
           } catch (e) {
             debugPrint('Failed to launch URL: $e');
           }
@@ -613,13 +514,13 @@ int main() {
             padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
             decoration: BoxDecoration(
               color: isDark
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.black.withValues(alpha: 0.05),
+                ? Colors.white.withValues(alpha: 0.05)
+                : Colors.black.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: isDark
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.black.withValues(alpha: 0.1),
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : Colors.black.withValues(alpha: 0.1),
               ),
             ),
             child: Column(
@@ -698,7 +599,7 @@ int main() {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Click the button below to open GitHub.\nPaste the code when prompted.',
+                    'Click the button below to open GitHub and paste the code when prompted.',
                     style: TextStyle(
                       fontSize: 12,
                       color: textColor.withValues(alpha: 0.8),
@@ -731,11 +632,24 @@ int main() {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            TextButton(
+            ElevatedButton.icon(
               onPressed: () {
                 context.read<CopilotBloc>().add(CopilotSignInInitiate());
               },
-              child: Text(AppLocalizations.of(context)!.tryAgain),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: .circular(8),
+                )
+              ),
+              icon: Icon(Icons.refresh),
+              label: Text(
+                AppLocalizations.of(context)!.tryAgain,
+                style: TextStyle(
+                  fontWeight: .w600
+                ),
+              ),
             ),
           ],
         ),
@@ -777,7 +691,6 @@ int main() {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header
                 Row(
                   children: [
                     Container(
@@ -845,7 +758,6 @@ int main() {
                 ),
                 const SizedBox(height: 24),
 
-                // User info
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
@@ -1090,6 +1002,18 @@ int main() {
     modelIdController.clear();
   }
 
+  void _updateGmiFields(String? previous, String? next) {
+    final wasGmi = previous == GmiCloud.providerName;
+    final isGmi = next == GmiCloud.providerName;
+    if (wasGmi == isGmi) return;
+    if (previous != null) apiController.clear();
+    if (isGmi && modelNameController.text.trim().isEmpty) {
+      modelNameController.text = GmiCloud.defaultModel;
+    } else if (wasGmi && modelNameController.text == GmiCloud.defaultModel) {
+      modelNameController.clear();
+    }
+  }
+
   Future<void> _showModelDialog({
     required BuildContext context,
     required AIState aiState,
@@ -1113,6 +1037,7 @@ int main() {
         : '';
     apiController.text = isEditing ? (existingConfig['apiKey']?.toString() ?? '') : '';
     modelIdController.text = isEditing ? editingModelId : '';
+    _updateGmiFields(null, provider);
 
     final customUrlController = TextEditingController(
       text: isEditing ? (existingConfig['url']?.toString() ?? '') : '',
@@ -1130,7 +1055,7 @@ int main() {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 backgroundColor: appThemeState.appTheme.isDark
-                    ? const Color(0xff181A26)
+                    ? const Color.fromARGB(255, 32, 32, 32)
                     : Colors.white,
                 child: Container(
                   width: 400,
@@ -1139,7 +1064,7 @@ int main() {
                     borderRadius: BorderRadius.circular(20),
                     gradient: LinearGradient(
                       colors: appThemeState.appTheme.isDark
-                          ? [const Color(0xff181A26), const Color(0xff1e1f2b)]
+                          ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
                           : [Colors.white, Colors.grey[100]!],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -1170,7 +1095,7 @@ int main() {
                             DropdownButtonFormField<String>(
                               initialValue: provider,
                               dropdownColor: appThemeState.appTheme.isDark
-                                  ? const Color(0xff181A26)
+                                  ? const Color.fromARGB(255, 32, 32, 32)
                                   : Colors.white,
                               hint: Text(
                                 'Select a Provider',
@@ -1205,6 +1130,7 @@ int main() {
                               ),
                               onChanged: (val) {
                                 setDialogState(() {
+                                  _updateGmiFields(provider, val);
                                   provider = val;
                                 });
                               },
@@ -1276,7 +1202,7 @@ int main() {
                                 if (isCustomProvider) {
                                   return null;
                                 }
-                                return value == null || value.isEmpty
+                                return value == null || value.trim().isEmpty
                                     ? 'Enter a valid API key'
                                     : null;
                               },
@@ -1325,7 +1251,7 @@ int main() {
                               DropdownButtonFormField<String>(
                                 initialValue: customHttpMethod,
                                 dropdownColor: appThemeState.appTheme.isDark
-                                    ? const Color(0xff181A26)
+                                    ? const Color.fromARGB(255, 32, 32, 32)
                                     : Colors.white,
                                 decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.http, color: Colors.lightBlue),
@@ -1361,7 +1287,7 @@ int main() {
                               DropdownButtonFormField<String>(
                                 initialValue: customToolCallingMethod,
                                 dropdownColor: appThemeState.appTheme.isDark
-                                    ? const Color(0xff181A26)
+                                    ? const Color.fromARGB(255, 32, 32, 32)
                                     : Colors.white,
                                 decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.hub_outlined, color: Colors.lightBlue),
@@ -1578,7 +1504,7 @@ int main() {
         return StatefulBuilder(
           builder: (context, setDstate) {
             return Dialog(
-              backgroundColor: appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+              backgroundColor: appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
               constraints: BoxConstraints(maxHeight: 600),
               child: Container(
                 padding: EdgeInsets.all(20),
@@ -1803,18 +1729,23 @@ int main() {
   }
 
   Future<void> _loadLocalGgufModel(BuildContext context, AppThemeState appThemeState) async {
-    final file = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['gguf'],
-    );
-    final path = file?.path;
-    final fileName = file?.name;
+    const saf = MethodChannel('roxum/saf');
+    final res = await saf.invokeMapMethod<String, dynamic>('pickSafFile');
+    if (res == null) return;
 
-    if (fileName == null || path == null) return;
+    final uri = res['uri'] as String;
+    final fileName = res['name'] as String;
+    if (!fileName.toLowerCase().endsWith('.gguf')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please select a .gguf file')),
+        );
+      }
+      return;
+    }
 
     final nameController = TextEditingController(text: fileName.replaceAll('.gguf', ''));
-    
-    if(!context.mounted) return;
+    if (!context.mounted) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1823,70 +1754,60 @@ int main() {
         title: const Text('Configure Local LLM'),
         content: Form(
           key: _ggufKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Display name')),
-              settingsTextField(
-                nameController,
-                Icons.abc,
-                "Display name",
-                appThemeState.appTheme.selectScreenCardTextColor,
-                null,
-                (val) => val == null || val.isEmpty ? "Display name cannot be empty" : null
-              ),
-            ],
+          child: settingsTextField(
+            nameController,
+            Icons.abc,
+            "Display name",
+            appThemeState.appTheme.selectScreenCardTextColor,
+            null,
+            (val) => val == null || val.isEmpty ? "Display name cannot be empty" : null,
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () {
-            if(_ggufKey.currentState!.validate()){
-              Navigator.pop(ctx, false);
-            }
-          }, child: const Text('Add')),
+          TextButton(
+            onPressed: () {
+              if (_ggufKey.currentState!.validate()) Navigator.pop(ctx, true);
+            },
+            child: const Text('Add'),
+          ),
         ],
       ),
     );
-
     if (confirmed != true) return;
 
     final prefs = await SharedPreferences.getInstance();
-    final aiConfigStr = await getAiConfig();
-    Map<String, dynamic> aiConfig = jsonDecode(aiConfigStr);
+    final aiConfig = jsonDecode(await getAiConfig()) as Map<String, dynamic>;
     final modelId = 'LocalLlama-${DateTime.now().millisecondsSinceEpoch}';
     aiConfig[modelId] = {
       'provider': 'LocalLlama',
       'apiProvider': 'LocalLlama',
       'modelName': nameController.text,
       'model': nameController.text,
-      'modelPath': path,
+      'modelUri': uri,
       'threads': 4,
       'contextSize': 4096,
       'gpuLayers': 0,
     };
     await prefs.setString('aiConfig', jsonEncode(aiConfig));
-    if (context.mounted) {
-      context.read<AIBloc>().add(AIConfigEvent(aiConfig));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Model "${nameController.text}" added to AI models')),
-      );
 
-      final modelSelectedStr = await getModelSelected();
-      Map<String, dynamic> modelSelected = jsonDecode(modelSelectedStr);
-      if ((modelSelected['chat'] as String? ?? '').isEmpty) {
-        modelSelected['chat'] = modelId;
-        await prefs.setString('modelSelected', jsonEncode(modelSelected));
-        if(context.mounted) context.read<AIBloc>().add(ModelSelectEvent(modelSelected));
-      }
+    if (!context.mounted) return;
+    context.read<AIBloc>().add(AIConfigEvent(aiConfig));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Model "${nameController.text}" added to AI models')),
+    );
+
+    final modelSelected = jsonDecode(await getModelSelected()) as Map<String, dynamic>;
+    if ((modelSelected['chat'] as String? ?? '').isEmpty) {
+      modelSelected['chat'] = modelId;
+      await prefs.setString('modelSelected', jsonEncode(modelSelected));
+      if (context.mounted) context.read<AIBloc>().add(ModelSelectEvent(modelSelected));
     }
-  }
+}
 
   Future<void> _saveCodeForgeConfig(Map<String, dynamic> currentState) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('codeForgeConfig', jsonEncode(currentState));
     if (mounted) {
-      context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+      context.read<ConfigCubit>().updateConfig(currentState);
     }
   }
 
@@ -2309,7 +2230,15 @@ int main() {
     return null;
   }
 
-  @override void dispose() {
+  Future<void> _showAlpineDiskDialog(BuildContext context, AppTheme theme) {
+    return showDialog(
+      context: context,
+      builder: (ctx) => AlpineDiskDialog(theme: theme),
+    );
+  }
+
+  @override
+  void dispose() {
     apiController.dispose();
     modelNameController.dispose();
     modelIdController.dispose();
@@ -2317,12 +2246,13 @@ int main() {
     terminalThemeScroll.dispose();
     themeScroll.dispose();
     fontScroll.dispose();
+    terminal.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ConfigBloc, ConfigState>(
+    return BlocBuilder<ConfigCubit, ConfigState>(
       builder: (context, configState) {
         final theme = configState.codeForgeConfig['theme'];
         final fontFamily = configState.codeForgeConfig['fontFamily'];
@@ -2333,7 +2263,7 @@ int main() {
         final tabSize = configState.codeForgeConfig['tabSize'] ?? 2;
         final terminalThemeId = (configState.codeForgeConfig['terminalTheme'] ?? defaultTerminalThemeId).toString();
         final selectedTerminalThemePreset = terminalThemePresetById(terminalThemeId);
-        return BlocBuilder<AppThemeBloc, AppThemeState>(
+        return BlocBuilder<AppThemeCubit, AppThemeState>(
           builder: (context, appThemeState) {
             return Scaffold(
               appBar: AppBar(
@@ -2359,36 +2289,25 @@ int main() {
                         "Auto Save",
                         Icon(Icons.save, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
                         appThemeState.appTheme.isDark,
-                        trailing: BlocBuilder<GeneralBloc, GeneralState>(
-                          builder: (context, generalState) {
-                            return FlutterSwitch(
-                              borderRadius: 5,
-                              width: 65,
-                              height: 26,
-                              toggleSize: 32,
-                              toggleColor: Color(0xff007ACC),
-                              inactiveToggleColor: Colors.white,
-                              activeColor: appThemeState.appTheme.isDark ? Color(0xff303030) : Color(0xffb0c6fe),
-                              activeIcon: Text("On", style: TextStyle(color: Colors.white)),
-                              inactiveIcon: Text("Off", style: TextStyle(color: Colors.grey)),
-                              toggleShape: BoxShape.rectangle,
-                              toggleBorderRadius: .circular(4),
-                              padding: 2,
-                              value: generalState.generalSettings['autoSave'] ?? true,
-                              onToggle: (value) async{
-                                final prefs = await SharedPreferences.getInstance();
-                                final currentState = configState.codeForgeConfig;
-                                currentState['autoSave'] = value;
-                                await prefs.setString('codeForgeConfig', jsonEncode(currentState));
-                                prefs.setInt("fontSize", value ? 20 : 15);
-                                if(context.mounted) {
-                                  final currentval = context.read<GeneralBloc>().state.generalSettings;
-                                  currentval['autoSave'] = value;
-                                  context.read<GeneralBloc>().add(GeneralEvent(generalSettings: currentval));
-                                }
-                              }
-                            );
-                          },
+                        trailing: FlutterSwitch(
+                          borderRadius: 5,
+                          width: 65,
+                          height: 26,
+                          toggleSize: 32,
+                          toggleColor: Color(0xff007ACC),
+                          inactiveToggleColor: Colors.white,
+                          activeColor: appThemeState.appTheme.isDark ? Color(0xff303030) : Color(0xffb0c6fe),
+                          activeIcon: Text("On", style: TextStyle(color: Colors.white)),
+                          inactiveIcon: Text("Off", style: TextStyle(color: Colors.grey)),
+                          toggleShape: BoxShape.rectangle,
+                          toggleBorderRadius: .circular(4),
+                          padding: 2,
+                          value: configState.codeForgeConfig['autoSave'] ?? true,
+                          onToggle: (value) {
+                            final Map<String, dynamic> currentState = Map.from(configState.codeForgeConfig);
+                            currentState['autoSave'] = value;
+                            context.read<ConfigCubit>().updateConfig(currentState);
+                          }
                         ),
                       ),
                       settingsDivider,
@@ -2418,15 +2337,12 @@ int main() {
                           activeIcon: Icon(Icons.dark_mode, color: Colors.white,),
                           inactiveIcon: Icon(Icons.light_mode),
                           value: appThemeState.appTheme.isDark,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
-                            if(value){
-                              if(context.mounted) context.read<AppThemeBloc>().add(AppThemeEvent(appTheme: DarkTheme()));
-                              prefs.setString("savedAppTheme", "dark");
-                            }
-                            else{
-                              if(context.mounted) context.read<AppThemeBloc>().add(AppThemeEvent(appTheme: LightTheme()));
-                              prefs.setString("savedAppTheme", "light");
+                          onToggle: (value) {
+                            final appThemeCubit = context.read<AppThemeCubit>();
+                            if (appThemeCubit.state.appTheme.isDark) {
+                              context.read<AppThemeCubit>().changeAppTheme(LightTheme());
+                            } else {
+                              context.read<AppThemeCubit>().changeAppTheme(DarkTheme());
                             }
                           }
                         )
@@ -2581,14 +2497,12 @@ int main() {
                                                   color: Colors.transparent,
                                                   child: InkWell(
                                                     borderRadius: BorderRadius.circular(12),
-                                                    onTap: () async {
+                                                    onTap: () {
                                                       setDialogState(() => selectedTheme = themeName);
-                                                      final prefs = await SharedPreferences.getInstance();
                                                       final currentState = configState.codeForgeConfig;
                                                       currentState['theme'] = themeName;
-                                                      await prefs.setString('codeForgeConfig', jsonEncode(currentState));
                                                       if (context.mounted) {
-                                                        context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                                                        context.read<ConfigCubit>().updateConfig(currentState);
                                                         Navigator.of(dialogContext).pop();
                                                       }
                                                     },
@@ -2661,7 +2575,7 @@ int main() {
                                                                 if (!context.mounted) {
                                                                   return;
                                                                 }
-                                                                final refreshedConfigState = context.read<ConfigBloc>().state;
+                                                                final refreshedConfigState = context.read<ConfigCubit>().state;
                                                                 setDialogState(() {
                                                                   mergedThemes
                                                                     ..clear()
@@ -2681,7 +2595,7 @@ int main() {
                                                                 await showDialog(
                                                                   context: context,
                                                                   builder: (context) => AlertDialog(
-                                                                    backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                                    backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                                     title: Text(
                                                                       'Delete theme $themeName?',
                                                                       style: TextStyle(
@@ -2895,14 +2809,12 @@ int main() {
                                               color: Colors.transparent,
                                               child: InkWell(
                                                 borderRadius: BorderRadius.circular(12),
-                                                onTap: () async {
+                                                onTap: () {
                                                   setDialogState(() => selectedFont = fontName);
                                                   final currentState = configState.codeForgeConfig;
                                                   currentState['fontFamily'] = fontName;
-                                                  final prefs = await SharedPreferences.getInstance();
-                                                  await prefs.setString('codeForgeConfig', jsonEncode(currentState));
                                                   if (context.mounted) {
-                                                    context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                                                    context.read<ConfigCubit>().updateConfig(currentState);
                                                     Navigator.of(dialogContext).pop();
                                                   }
                                                 },
@@ -3024,12 +2936,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: isIndentEnabled,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['indentLineStatus'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            if(context.mounted) context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -3056,13 +2966,11 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: useSpaceAsTab,
-                          onToggle: (value) async {
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = Map<String, dynamic>.from(configState.codeForgeConfig)
                               ..['useSpaceAsTab'] = value;
-                            await prefs.setString("codeForgeConfig", jsonEncode(currentState));
                             if (context.mounted) {
-                              context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
+                              if(context.mounted) context.read<ConfigCubit>().updateConfig(currentState);
                             }
                           },
                         ),
@@ -3102,11 +3010,7 @@ int main() {
                           if (selectedSize == null || !context.mounted) return;
                           final currentState = Map<String, dynamic>.from(configState.codeForgeConfig)
                             ..['tabSize'] = selectedSize;
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString("codeForgeConfig", jsonEncode(currentState));
-                          if (context.mounted) {
-                            context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                          }
+                          context.read<ConfigCubit>().updateConfig(currentState);
                         },
                         "Tab size",
                         Icon(
@@ -3140,12 +3044,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: lineWrap,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['lineWrap'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -3172,12 +3074,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: enableFolding,
-                          onToggle: (value) async{
-                            final prefs = await SharedPreferences.getInstance();
+                          onToggle: (value) {
                             final currentState = configState.codeForgeConfig;
                             currentState['enableFolding'] = value;
-                            if(context.mounted) context.read<ConfigBloc>().add(ChangeConfigEvent(currentState));
-                            prefs.setString("codeForgeConfig", jsonEncode(currentState));
+                            context.read<ConfigCubit>().updateConfig(currentState);
                           }
                         ),
                       ),
@@ -3440,16 +3340,99 @@ int main() {
                               minHeight: 160,
                             ),
                             child: TerminalView(
-                              terminal,
-                              padding: EdgeInsets.all(7),
-                              readOnly: true,
-                              theme: selectedTerminalThemePreset.theme,
-                              textStyle: TerminalStyle(fontSize: 13),
+                              controller: terminal,
+                              showKeyboard: false,
+                              linkSettings: LinkSettings(types: {}),
+                              theme: selectedTerminalThemePreset.theme.toTheme(
+                                fontSize: 14,
+                                fontFamily: configState.codeForgeConfig['fontFamily']
+                              ),
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 35),
+                      settingsDivider,
+                      const SizedBox(height: 20),
+
+                      settingsType("Alpine Linux", appThemeState.appTheme.isDark),
+                      settingsTile(
+                        () => showDialog(context: context, builder:(ctx) => AlertDialog(
+                          backgroundColor: appThemeState.appTheme.editorPageDrawerBg,
+                          titleTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor,
+                            fontSize: 25
+                          ),
+                          contentTextStyle: TextStyle(
+                            color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(200),
+                            fontSize: 15
+                          ),
+                          titlePadding: .only(top: 15, bottom: 10),
+                          title: Padding(
+                            padding: const .only(left: 20),
+                            child: Text("Are you sure?"),
+                          ),
+                          content: Text("All installed packages will be removed."),
+                          actions: [
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                padding: .symmetric(horizontal: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: .circular(8)
+                                )
+                              ),
+                              child: Text('Cancel')
+                            ),
+                            Padding(
+                              padding: const .only(left: 5),
+                              child: ElevatedButton(
+                                onPressed: () async {
+                                  await Alpine.install();
+                                  ExtensionManager.showInfoMessage("Reinstalling alpine...");
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.red.shade700,
+                                  foregroundColor: Colors.white,
+                                  padding: .symmetric(horizontal: 8),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: .circular(8)
+                                  )
+                                ),
+                                child: Text('Reinstall')
+                              ),
+                            )
+                          ],
+                        )),
+                        // ,
+                        "Reinstall",
+                        Icon(Icons.refresh, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'Reinstall the alpine OS in case you messed it up.\nNote: all installed packages will be lost.'
+                      ),
+
+                      settingsTile(
+                        () async {
+                          await _showAlpineDiskDialog(context, appThemeState.appTheme);
+                          if (context.mounted) setState(() {});
+                        },
+                        "Alpine disk",
+                        Icon(Icons.storage, color: appThemeState.appTheme.selectScreenCardTextColor, size: 19),
+                        appThemeState.appTheme.isDark,
+                        subTitle: 'View disk usage and expand the Alpine filesystem.',
+                        trailing: FutureBuilder<DiskUsage>(
+                          future: Alpine.readDiskUsage(),
+                          builder: (context, snap) {
+                            if (!snap.hasData) return const SizedBox.shrink();
+                            final gb = (snap.data!.totalBytes / (1 << 30)).toStringAsFixed(1);
+                            return Text('$gb GB', style: TextStyle(
+                              color: appThemeState.appTheme.selectScreenCardTextColor,
+                            ));
+                          },
+                        ),
+                      ),
+
                       settingsDivider,
                       const SizedBox(height: 20),
                       if (_remoteSettingsPage == null) ...[
@@ -4123,7 +4106,7 @@ int main() {
                                                       context: context,
                                                       builder:(context) => StatefulBuilder(
                                                         builder: (context, setTempState) => Dialog(
-                                                          backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                          backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                           constraints: BoxConstraints(maxHeight: 580),
                                                           child: DefaultTextStyle.merge(
                                                             style: TextStyle(
@@ -4985,7 +4968,7 @@ int main() {
                                                                     await showDialog(
                                                                       context: context,
                                                                       builder:(context) => AlertDialog(
-                                                                        backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                                        backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                                         icon: Icon(Icons.error, size: 30),
                                                                         iconColor: Colors.red,
                                                                         title: Text("Failed to connect !"),
@@ -5115,6 +5098,7 @@ int main() {
                                 height: 45,
                                 child: ElevatedButton(
                                   onPressed: (){
+                                    _clearModelDialogControllers();
                                     String? provider;
                                     String customHttpMethod = 'POST';
                                     String customToolCallingMethod = 'openAiCompatible';
@@ -5129,7 +5113,7 @@ int main() {
                                               shape: RoundedRectangleBorder(
                                                 borderRadius: BorderRadius.circular(20),
                                               ),
-                                              backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                              backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                               child: Container(
                                                 width: 400,
                                                 padding: const EdgeInsets.all(20),
@@ -5137,7 +5121,7 @@ int main() {
                                                   borderRadius: BorderRadius.circular(20),
                                                   gradient: LinearGradient(
                                                     colors: appThemeState.appTheme.isDark
-                                                      ? [const Color(0xff181A26), const Color(0xff1e1f2b)]
+                                                      ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
                                                       : [Colors.white, Colors.grey[100]!],
                                                     begin: Alignment.topLeft,
                                                     end: Alignment.bottomRight,
@@ -5167,7 +5151,7 @@ int main() {
                                                         children: [
                                                           DropdownButtonFormField<String>(
                                                             initialValue: provider,
-                                                            dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                            dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                             hint: Text(
                                                               "Select a Provider",
                                                               style: TextStyle(
@@ -5189,18 +5173,86 @@ int main() {
                                                             ),
                                                             items: List.generate(
                                                               models.length,
-                                                              (index) => DropdownMenuItem(
-                                                                value: models[index],
-                                                                child: Text(
-                                                                  models[index],
-                                                                  style: TextStyle(
-                                                                    color: appThemeState.appTheme.selectScreenCardTextColor
-                                                                  ),
-                                                                )
-                                                              )
+                                                              (index) {
+                                                                final appTheme = appThemeState.appTheme;
+                                                                return DropdownMenuItem(
+                                                                  value: models[index],
+                                                                  child: thirdParties.keys.contains(models[index])
+                                                                  ? Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text(
+                                                                        models[index],
+                                                                        style: TextStyle(
+                                                                          color: appThemeState.appTheme.selectScreenCardTextColor
+                                                                        ),
+                                                                      ),
+                                                                      Padding(
+                                                                        padding: const .symmetric(horizontal: 6.5),
+                                                                        child: IconButton(
+                                                                          onPressed: (){
+                                                                            showDialog(
+                                                                              context: context,
+                                                                              builder:(_) => Padding(
+                                                                                padding: const .all(5.0),
+                                                                                child: Dialog(
+                                                                                  shape: RoundedRectangleBorder(
+                                                                                    borderRadius: .circular(10)
+                                                                                  ),
+                                                                                  insetPadding: const .all(5),
+                                                                                  child: Container(
+                                                                                    color: appTheme.editorPageDrawerBg,
+                                                                                    child: Padding(
+                                                                                      padding: const .all(8.0),
+                                                                                      child: RichText(
+                                                                                        text: TextSpan(
+                                                                                          style: TextStyle(
+                                                                                            color: appTheme.selectScreenCardTextColor
+                                                                                          ),
+                                                                                          children: [
+                                                                                            TextSpan(text: 'This is a third party model added to Roxum on the PR '),
+                                                                                            TextSpan(
+                                                                                              text: '#${thirdParties[models[index]]}',
+                                                                                              style: TextStyle(color: Colors.blue, decoration: .underline),
+                                                                                              recognizer: TapGestureRecognizer()..onTap = () => launchUrl(
+                                                                                                Uri.parse("https://github.com/heckmon/roxum-ide/pull/${thirdParties[models[index]]}")
+                                                                                              )
+                                                                                            ),
+                                                                                            TextSpan(text: '.\nPlease verify it yourself before using.')
+                                                                                          ]
+                                                                                        )
+                                                                                      ),
+                                                                                    ),
+                                                                                  ),
+                                                                                ),
+                                                                              ),
+                                                                            );
+                                                                          },
+                                                                          style: IconButton.styleFrom(
+                                                                            foregroundColor: Colors.blue,
+                                                                            visualDensity: .compact,
+                                                                            backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
+                                                                            shape: RoundedRectangleBorder(
+                                                                              borderRadius: .circular(6)
+                                                                            )
+                                                                          ),
+                                                                          icon: Icon(Icons.info_outline)
+                                                                        ),
+                                                                      )
+                                                                    ],
+                                                                  )
+                                                                  : Text(
+                                                                      models[index],
+                                                                      style: TextStyle(
+                                                                        color: appThemeState.appTheme.selectScreenCardTextColor
+                                                                      ),
+                                                                  )
+                                                                );
+                                                              }
                                                             ),
                                                             onChanged: (val){
                                                               setDialogState(() {
+                                                                _updateGmiFields(provider, val);
                                                                 provider = val;
                                                               });
                                                             },
@@ -5228,8 +5280,9 @@ int main() {
                                                               if (isCustomProvider) {
                                                                 return null;
                                                               }
-                                                              return value == null || value.isEmpty ? "Enter a valid API key" : null;
-                                                            }
+                                                              return value == null || value.trim().isEmpty ? "Enter a valid API key" : null;
+                                                            },
+                                                            true,
                                                           ),
                                                           if (isCustomProvider) ...[
                                                             const SizedBox(height: 15),
@@ -5254,7 +5307,7 @@ int main() {
                                                             const SizedBox(height: 15),
                                                             DropdownButtonFormField<String>(
                                                               initialValue: customHttpMethod,
-                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                               decoration: InputDecoration(
                                                                 prefixIcon: Icon(Icons.http, color: Colors.lightBlue),
                                                                 border: OutlineInputBorder(
@@ -5282,7 +5335,7 @@ int main() {
                                                             const SizedBox(height: 15),
                                                             DropdownButtonFormField<String>(
                                                               initialValue: customToolCallingMethod,
-                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                               decoration: InputDecoration(
                                                                 prefixIcon: Icon(Icons.hub_outlined, color: Colors.lightBlue),
                                                                 labelText: 'Agentic Tool Protocol',
@@ -5409,10 +5462,11 @@ int main() {
                                                               };
                                                               final newConfig = Map<String, dynamic>.from(aiState.config)..addAll(aiConfig);
                                                               await prefs.setString('aiConfig', jsonEncode(newConfig));
+                                                              final currentModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
+                                                              currentModelSelected['chat'] = modelId;
+                                                              await prefs.setString('modelSelected', jsonEncode(currentModelSelected));
                                                               if (context.mounted) {
                                                                 context.read<AIBloc>().add(AIConfigEvent(newConfig));
-                                                                final currentModelSelected = Map<String, dynamic>.from(newConfig);
-                                                                currentModelSelected['chat'] = modelId;
                                                                 context.read<AIBloc>().add(ModelSelectEvent(currentModelSelected));
                                                                 ScaffoldMessenger.of(context).showSnackBar(
                                                                   SnackBar(content: Text("Successfully created model $modelName"))
@@ -5584,7 +5638,15 @@ int main() {
                                               color: appThemeState.appTheme.isDark ? appThemeState.appTheme.selectScreenCardsBg : Colors.grey[200],
                                               child: ListTile(
                                                 dense: true,
-                                                leading: Icon(Icons.cloud, color: appThemeState.appTheme.selectScreenCardTextColor),
+                                                leading: SvgPicture.asset(
+                                                  'assets/icons/github-copilot-icon.svg',
+                                                  height: 20,
+                                                  width: 20,
+                                                  colorFilter: ColorFilter.mode(
+                                                    appThemeState.appTheme.selectScreenCardTextColor,
+                                                    BlendMode.srcIn
+                                                  ),
+                                                ),
                                                 title: Text('Copilot', style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor)),
                                                 subtitle: Text('Copilot service (signed in)', style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150))),
                                                 trailing: null,
@@ -5599,7 +5661,11 @@ int main() {
                                               color: appThemeState.appTheme.isDark ? appThemeState.appTheme.selectScreenCardsBg : Colors.grey[200],
                                               child: ListTile(
                                                 dense: true,
-                                                leading: Icon(Icons.model_training_outlined, color: appThemeState.appTheme.selectScreenCardTextColor),
+                                                leading: Icon(
+                                                  Icons.model_training_outlined,
+                                                  color: appThemeState.appTheme.selectScreenCardTextColor,
+                                                  size: 30
+                                                ),
                                                 title: Text(
                                                   config['modelName']?.toString() ?? config['model']?.toString() ?? 'Unknown',
                                                   style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor)
@@ -5633,7 +5699,7 @@ int main() {
                                                         await showDialog(
                                                           context: context,
                                                           builder: (context) => AlertDialog(
-                                                            backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                            backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                             title: Text(
                                                               'Delete model ${e.key}?',
                                                               style: TextStyle(
@@ -5807,7 +5873,7 @@ int main() {
                                     showDialog(
                                       context: context,
                                       builder: (contex) => AlertDialog(
-                                        backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                        backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                         title: Card(
                                           color: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 35, 37, 54) : Colors.grey[400],
                                           child: Padding(
@@ -5852,12 +5918,12 @@ int main() {
                                                       value: 'copilot',
                                                       title: Text('Copilot'),
                                                       subtitle: Text('Copilot service'),
-                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color(0xff181a26),
+                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color.fromARGB(255, 32, 32, 32),
                                                     ),
                                                   ...aiState.config.entries.map((entry) => RadioListTile<String>(
                                                       value: entry.key,
                                                       title: Text(entry.key),
-                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color(0xff181a26),
+                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color.fromARGB(255, 32, 32, 32),
                                                     )),
                                                 ],
                                               ),
@@ -5907,14 +5973,10 @@ int main() {
                           toggleBorderRadius: .circular(4),
                           padding: 2,
                           value: configState.codeForgeConfig['enableLSP'] ?? true,
-                          onToggle: (val) async {
-                            final prefs = await SharedPreferences.getInstance();
-                            if(context.mounted){
-                              final currentConfig = configState.codeForgeConfig;
-                              currentConfig['enableLSP'] = val;
-                              context.read<ConfigBloc>().add(ChangeConfigEvent(currentConfig));
-                              prefs.setString('codeForgeConfig', jsonEncode(currentConfig));
-                            }
+                          onToggle: (val) {
+                            final currentConfig = configState.codeForgeConfig;
+                            currentConfig['enableLSP'] = val;
+                            context.read<ConfigCubit>().updateConfig(currentConfig);
                           }
                         ),
                       ),
@@ -5955,7 +6017,7 @@ int main() {
                               builder: (context, setState) {
                                 final excludeScrollCtrl = ScrollController();
                                 return AlertDialog(
-                                  backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                  backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                   title: Text(
                                     "Configure LSP Features",
                                     style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor),
@@ -6053,15 +6115,11 @@ int main() {
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: () async {
-                                        final prefs = await SharedPreferences.getInstance();
+                                      onPressed: () {
                                         final currentConfig = configState.codeForgeConfig;
                                         currentConfig["LSPFeatureToggle"] = currentFeatureToggle;
-                                        await prefs.setString('codeForgeConfig', jsonEncode(currentConfig));
-                                        if (context.mounted) {
-                                          context.read<ConfigBloc>().add(ChangeConfigEvent(currentConfig));
-                                          Navigator.pop(context);
-                                        }
+                                        context.read<ConfigCubit>().updateConfig(currentConfig);
+                                        Navigator.pop(context);
                                       },
                                       child: Text(
                                         "OK",

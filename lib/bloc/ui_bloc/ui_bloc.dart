@@ -5,56 +5,55 @@ import 'dart:isolate';
 import 'dart:ui';
 import 'package:bloc/bloc.dart';
 import 'package:code_forge/code_forge.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_file_downloader/flutter_file_downloader.dart';
-import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as path;
 import 'package:llama_flutter_android/llama_flutter_android.dart';
+import 'package:roxum/utils/extension_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roxum/utils/constants.dart';
 import '../../utils/ai.dart';
 import '../../utils/agentic_tool_catalog.dart';
-import '../../utils/copilot_chat.dart';
-import '../../utils/copilot_lsp.dart';
+import '../../utils/alpine/alpine.dart';
+import '../../utils/copilot/copilot_auth.dart';
+import '../../utils/copilot/copilot_chat.dart';
+import '../../utils/copilot/copilot_lsp.dart';
 import '../../utils/functions.dart';
 import '../../utils/languages.dart';
-import '../../utils/package_catalog.dart';
 import '../../utils/themes.dart';
 
 part 'ui_event.dart';
 part 'ui_state.dart';
 
-class StackBloc extends Bloc<StackIndexChange, StackState> {
-  StackBloc() : super(const StackState(stackIndex: 0)) {
-    on<StackIndexChange>((event, emit)=>emit(StackState(stackIndex: event.stackValue)));
+class StackCubit extends Cubit<StackState> {
+  StackCubit() : super(const StackState(stackIndex: 0));
+
+  void updateIndex(int index) {
+    emit(StackState(stackIndex: index));
   }
 }
 
-class ConfigBloc extends Bloc<UiEvent, ConfigState>{
+class ConfigCubit extends Cubit<ConfigState>{
   final Map<String, dynamic> codeForgeConfig;
-  ConfigBloc({
-    required this.codeForgeConfig
-  })
-    :super(
-      ConfigState(
-        fontSize: 15,
-        codeForgeConfig: codeForgeConfig
-      )
-    ){
-    on<SetFontSize>((event, emit)=>emit(state.copyWith(fontSize: event.fontSize)));
-    on<ChangeConfigEvent>((event, emit) => emit(state.copyWith(codeForgeConfig: event.codeForgeConfig)));
+  Timer? _updateTimer;
+
+  ConfigCubit(this.codeForgeConfig) : super(ConfigState(codeForgeConfig: codeForgeConfig));
+
+  void updateConfig(Map<String, dynamic> newConfig) {
+    emit(state.copyWith(codeForgeConfig: newConfig));
+    _updateTimer?.cancel();
+    _updateTimer = Timer(const Duration(milliseconds: 550), () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('codeForgeConfig', jsonEncode(newConfig));
+    });
   }
 }
 
-class GeneralBloc extends Bloc<GeneralEvent, GeneralState> {
-  final Map<String, dynamic> generalSettings;
-  GeneralBloc(this.generalSettings) : super(GeneralState(generalSettings: generalSettings)) {
-    on<GeneralEvent>((event, emit) => emit(GeneralState(generalSettings: event.generalSettings)));
-  }
-}
+class MenuSearchCubit extends Cubit<MenuSearchState>{
+  MenuSearchCubit():super(const MenuSearchState([]));
 
-class MenuSearchBloc extends Bloc<Search, MenuSearchState>{
-  MenuSearchBloc():super(const MenuSearchState(searchedLangs: <Card>[])){
-    on<Search>((event, emit)=>emit(MenuSearchState(searchedLangs: event.searchedLangs)));
+  void updateSearch(List<LanguageSpec> searchedLang) {
+    emit(MenuSearchState(searchedLang));
   }
 }
 
@@ -96,8 +95,8 @@ class ApiBloc extends Bloc<RestEvent, ApiState>{
   }
 }
 
-class FolderBloc extends Cubit<FolderState> {
-  FolderBloc() : super(FolderState({}));
+class FolderCubit extends Cubit<FolderState> {
+  FolderCubit() : super(FolderState({}));
 
   void toggleFolder(String dirPath) {
     final currentState = state.folderStates;
@@ -139,20 +138,128 @@ class RecentCubit extends Cubit<RecentState>{
   
 }
 
-class AppThemeBloc extends Bloc<AppThemeEvent, AppThemeState>{
+class AppThemeCubit extends Cubit<AppThemeState>{
   final AppTheme appTheme;
-  AppThemeBloc({required this.appTheme}):super(AppThemeState(appTheme: appTheme)){
-    on<AppThemeEvent>((event, emit) => emit(AppThemeState(appTheme: event.appTheme)));
+  new(this.appTheme):super(AppThemeState(appTheme: appTheme));
+
+  Future<void> changeAppTheme(AppTheme newTheme) async{
+    emit(AppThemeState(appTheme: newTheme));
+    final prefs = await SharedPreferences.getInstance();
+    prefs.setString('savedAppTheme', newTheme.text);
+  }
+}
+
+class ExtensionCubit extends Cubit<ExtensionManagerState> {
+  new(super.state);
+}
+
+class EditorSessionBloc extends Bloc<EditorSessionEvent, EditorSessionState> {
+  static const _storageKey = 'editorSessions';
+  static const _debounce = Duration(milliseconds: 400);
+  Timer? _timer;
+
+  EditorSessionBloc() : super(const EditorSessionState()) {
+    on<SessionLoad>(_onLoad);
+    on<SessionSnapshotChanged>(_onSnapshot);
+    on<SessionFlush>((event, emit) => _persist());
+  }
+
+  Future<void> _onLoad(SessionLoad e, Emitter<EditorSessionState> emit) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    final decoded =
+        raw == null ? <String, dynamic>{} : jsonDecode(raw) as Map<String, dynamic>;
+    final sessions = decoded.map(
+      (root, list) => MapEntry(
+        root,
+        (list as List)
+          .map((j) => TabDescriptor.fromJson(j as Map<String, dynamic>))
+          .toList(),
+      ),
+    );
+    emit(state.copyWith(loaded: true, sessions: sessions));
+  }
+
+  void _onSnapshot(SessionSnapshotChanged e, Emitter<EditorSessionState> emit) {
+    emit(state.copyWith(sessions: {...state.sessions, e.rootDir: e.tabs}));
+    _timer?.cancel();
+    _timer = Timer(_debounce, _persist);
+  }
+
+  Future<void> _persist() async {
+    _timer?.cancel();
+    if (!state.loaded) return;
+    final prefs = await SharedPreferences.getInstance();
+    final data = state.sessions.map(
+      (root, tabs) => MapEntry(root, tabs.map((t) => t.toJson()).toList()),
+    );
+    await prefs.setString(_storageKey, jsonEncode(data));
+  }
+
+  @override
+  Future<void> close() async {
+    await _persist();
+    return super.close();
   }
 }
 
 class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
   final String rootDir;
+  final ExtensionManager extManager;
   final Map<String, dynamic> config;
   static final Map<String, LspConfig?> _globalLspConfigs = {};
   static final Map<String, Future<LspConfig?>> _lspStartupFutures = {};
+  static final Map<String, AlpineLspSession> _lspSessions = {}; 
   final Map<String, LspConfig?> _lspConfigs = _globalLspConfigs;
+  final Set<CodeForgeController> _watched = {};
+  final Map<CodeForgeController, VoidCallback> _listenerMap = {};
+  final EditorSessionBloc sessionBloc;
+  final bool persistSession;
+  bool _sessionReady = false;
   Map<String, LspConfig?> get sharedLspConfigs => _lspConfigs;
+
+  new(
+    this.rootDir,
+    this.config,
+    this.extManager,
+    this.sessionBloc,
+    {this.persistSession = false}
+    ) : super(ActiveEditorState([])){
+    extManager.currentProjectRoot = rootDir;
+    extManager.closeEditorHandler = (id) async => add(CloseEditorById(id));
+    extManager.openFileHandler = (path) async => add(OpenFileByPath(path));
+    extManager.webviewOpenHandler = (viewType, filePath, title, iconPath) async {
+      if (!path.isWithin(rootDir, filePath)) return;
+      add(OpenWebviewTab(
+        viewType: viewType,
+        filePath: filePath,
+        title: title,
+        iconPath: iconPath,
+      ));
+    };
+
+    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
+    on<CloseEditorById>(_onCloseFile);
+    on<OpenFileByPath>(_onOpenFile);
+    on<OpenWebviewTab>(_onOpenWebview);
+    on<OpenRecentActiveEditor>(_onRestore);
+    on<CloseActiveEditor>((event, emit) async {
+      if (persistSession && _sessionReady) sessionBloc.add(SessionFlush());
+      final prefs = await SharedPreferences.getInstance();
+      final projState = state.activeEditors.map((editor) => editor.toJsonMap()).toList();
+      final data = jsonDecode(prefs.getString("projects") ?? "{}") as Map<String, dynamic>;
+      data[rootDir] = projState;
+      await prefs.setString("projects", jsonEncode(data));
+    });
+  }
+
+  ActiveEditor? get currentEditor {
+    final editors = state.activeEditors;
+    for (final e in editors) {
+      if (e.isActive) return e;
+    }
+    return null;
+  }
 
   static String buildLspCacheKey({
     required String workspacePath,
@@ -195,6 +302,9 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
       workspacePath: rootDir,
       langId: languageId,
       capabilities: capabilities,
+      onSessionCreated: (session) {
+        _lspSessions[key] = session;
+      },
     ).then((config) {
       _lspConfigs[key] = config;
       return config;
@@ -206,80 +316,241 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     return startup;
   }
 
-  ActiveEditorBloc(this.rootDir, this.config):super(ActiveEditorState([])){
-    on<ActiveEditorEvent>((event, emit) => emit(ActiveEditorState(event.activeEditors)));
+  @override
+  void onChange(Change<ActiveEditorState> change) {
+    super.onChange(change);
+    final editors = change.nextState.activeEditors;
+    extManager.activeEditors = editors;
+    _watchEditors(editors);
+    extManager.publishEditorState();
 
-    on<OpenRecentActiveEditor>((event, emit) async {
-      final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString("projects");
-      final Map<String, dynamic> recentEditors = jsonDecode(stored ?? "{}");
-      final list = (recentEditors[rootDir] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>) ?? [];
-      final editors = <ActiveEditor>[];
-      for (final editorJson in list) {
-        final lang = languages.singleWhere((lang) => lang.name == editorJson["lang"]);
-        final filePath = editorJson["file"]?.toString() ?? '';
-        final isPreviewFile = filePath.isNotEmpty && isPreviewFilePath(filePath);
-        LspConfig? lspConfig;
-        if (!isPreviewFile) {
-          final languageId = lspLanguageIdForFile(
-            language: lang,
-            filePath: filePath,
-          );
-          final key = buildLspCacheKey(
-            workspacePath: rootDir,
-            languageId: languageId,
-          );
-          if (config['enableLSP'] && _lspConfigs[key] == null) {
-            _lspConfigs[key] = await getOrStartSharedLspConfig(
-              languageId: languageId,
-              ext: lspServerExtForFilePath(filePath),
-              executable: lang.lspExecutable,
-              args: lang.args ?? [],
-            );
-          }
-          lspConfig = _lspConfigs[key];
-        }
-        final controller = CodeForgeController(lspConfig: lspConfig)
-          ..text = isPreviewFile ? '' : editorJson["text"];
-        if (isPreviewFile) {
-          controller.readOnly = true;
-        }
+    if (persistSession && _sessionReady) {
+      sessionBloc.add(SessionSnapshotChanged(
+        rootDir,
+        [
+          for (final e in editors) if (e.customTitle?.contains('(Working Tree)') != true) _descriptorFor(e),
+        ],
+      ));
+    }
+  }
 
-        if (!isPreviewFile) {
-          final canonicalPath = File(editorJson["file"]).absolute.path;
-          final pendingEdit = await PendingEditFile.getForFile(canonicalPath);
-          if (pendingEdit != null && pendingEdit.editHunks.isNotEmpty) {
-            pendingEdit.applyDecorations(controller);
-          }
-        }
+  @override
+  Future<void> close() async {
+    for (final c in _watched) {
+      c.removeListener(_listenerMap[c]!);
+    }
+    _watched.clear();
 
-        final editor = ActiveEditor(
-          file: File(editorJson["file"]),
-          controller: controller,
-          languageDetails: lang,
-          undoRedoController: UndoRedoController(),
-          findController: isPreviewFile ? null : FindController(controller),
-          hscroll: ScrollController(initialScrollOffset: editorJson["hscroll"] ?? 0.0),
-          vscroll: ScrollController(initialScrollOffset: editorJson["vscroll"] ?? 0.0),
-          isActive: editorJson["isActive"],
-          customTitle: editorJson["customTitle"]
-        );
-        editors.add(editor);
+    final prefix = '${Directory(rootDir).absolute.path.toLowerCase()}::';
+    final keys = _lspConfigs.keys.where((k) => k.startsWith(prefix)).toList();
+
+    for (final k in keys) {
+      final config = _lspConfigs.remove(k);
+      final session = _lspSessions.remove(k);
+
+      if (config != null) {
+        try { await config.shutdown().timeout(const Duration(seconds: 5)); }
+        catch (_) {}
+        try { await config.exitServer().timeout(const Duration(seconds: 2)); }
+        catch (_) {}
       }
-      emit(ActiveEditorState(editors));
-    });
 
-    on<CloseActiveEditor>((event, emit) async {
-      final prefs = await SharedPreferences.getInstance();
-      final projState = state.activeEditors.map((editor) => editor.toJsonMap()).toList();
-      final newData = {
-        rootDir: projState
-      };
-      final alreadyStored = prefs.getString("projects");
-      final data = jsonDecode(alreadyStored ?? "{}") as Map<String, dynamic>;
-      data.addAll(newData);
-      prefs.setString("projects", jsonEncode(data));
-    });
+      if (session != null) {
+        try {
+          await session.exitCode.timeout(const Duration(seconds: 3));
+        } on TimeoutException {
+          debugPrint('[LSP] $k did not exit gracefully; forcing stdin close');
+          session.dispose();
+        }
+      }
+    }
+
+    return super.close();
+  }
+
+  TabDescriptor _descriptorFor(ActiveEditor e) {
+    final isWebview = e.kind == EditorKind.webview;
+    return TabDescriptor(
+      kind: isWebview ? EditorKind.webview : EditorKind.text,
+      filePath: e.file.path,
+      viewType: e.viewType,
+      title: e.customTitle,
+      iconPath: e.iconPath,
+      languageName: e.languageDetails.name,
+      isActive: e.isActive,
+      unsavedText: (isWebview || e.controller.readOnly) ? null : e.controller.text,
+      hscroll: e.hscroll.hasClients ? e.hscroll.offset : 0,
+      vscroll: e.vscroll.hasClients ? e.vscroll.offset : 0,
+    );
+  }
+
+
+  void _onOpenWebview(OpenWebviewTab e, Emitter<ActiveEditorState> emit) {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    for (final editor in current) {
+      editor.isActive = false;
+    }
+    final i = current.indexWhere((x) =>
+        x.kind == EditorKind.webview &&
+        x.viewType == e.viewType &&
+        x.file.path == e.filePath);
+
+    if (i >= 0) {
+      current[i].isActive = true;
+    } else {
+      current.add(ActiveEditor.webview(
+        viewType: e.viewType,
+        file: File(e.filePath),
+        customTitle: e.title,
+        iconPath: e.iconPath,
+      ));
+    }
+    emit(ActiveEditorState(current));
+  }
+
+  Future<void> _onRestore(OpenRecentActiveEditor event, Emitter<ActiveEditorState> emit) async {
+    if (!sessionBloc.state.loaded) {
+      await sessionBloc.stream.firstWhere((s) => s.loaded);
+    }
+
+    final editors = <ActiveEditor>[];
+    for (final tab in sessionBloc.state.tabsFor(rootDir)) {
+      if (tab.kind == EditorKind.webview) {
+        editors.add(ActiveEditor.webview(
+          viewType: tab.viewType!,
+          file: File(tab.filePath),
+          customTitle: tab.title,
+          iconPath: tab.iconPath,
+          isActive: tab.isActive,
+        ));
+        continue;
+      }
+
+      final lang = languages.firstWhere(
+        (l) => l.name == tab.languageName,
+        orElse: () => languages[0],
+      );
+      final isPreviewFile = isPreviewFilePath(tab.filePath);
+
+      LspConfig? lspConfig;
+      if (!isPreviewFile && config['enableLSP'] == true) {
+        lspConfig = await getOrStartSharedLspConfig(
+          languageId: lspLanguageIdForFile(language: lang, filePath: tab.filePath),
+          ext: lspServerExtForFilePath(tab.filePath),
+          executable: lang.lspExecutable,
+          args: lang.args,
+        );
+      }
+
+      final controller = CodeForgeController(lspConfig: lspConfig)
+        ..text = isPreviewFile ? '' : (tab.unsavedText ?? '');
+      if (isPreviewFile) controller.readOnly = true;
+
+      if (!isPreviewFile) {
+        final pendingEdit = await PendingEditFile.getForFile(File(tab.filePath).absolute.path);
+        if (pendingEdit != null && pendingEdit.editHunks.isNotEmpty) {
+          pendingEdit.applyDecorations(controller);
+        }
+      }
+
+      editors.add(ActiveEditor(
+        file: File(tab.filePath),
+        controller: controller,
+        languageDetails: lang,
+        undoRedoController: UndoRedoController(),
+        findController: isPreviewFile ? null : FindController(controller),
+        hscroll: ScrollController(initialScrollOffset: tab.hscroll),
+        vscroll: ScrollController(initialScrollOffset: tab.vscroll),
+        isActive: tab.isActive,
+        customTitle: tab.title,
+      ));
+    }
+
+    _sessionReady = true;
+    emit(ActiveEditorState(editors));
+  }
+
+  void _onCloseFile(CloseEditorById event, Emitter<ActiveEditorState> emit) {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    final closing = current.where((e) => e.file.path == event.id).toList();
+    if (closing.isEmpty) return;
+
+    for (final e in closing) {
+      if (e.kind == EditorKind.webview) {
+        extManager.closeWebview(e.webviewKey);
+      }
+      final listener = _listenerMap.remove(e.controller);
+      if (listener != null) e.controller.removeListener(listener);
+      _watched.remove(e.controller);
+    }
+
+    final remaining = current.where((e) => !closing.contains(e)).toList();
+    if (closing.any((e) => e.isActive) && remaining.isNotEmpty) {
+      remaining.last.isActive = true;
+    }
+    emit(ActiveEditorState(remaining));
+  }
+
+  Future<void> _onOpenFile(OpenFileByPath event, Emitter<ActiveEditorState> emit) async {
+    final current = List<ActiveEditor>.from(state.activeEditors);
+    for (final e in current) {
+      e.isActive = false;
+    }
+
+    final i = current.indexWhere((e) => e.kind == EditorKind.text && e.file.path == event.filePath);
+    if (i >= 0) {
+      current[i].isActive = true;
+      emit(ActiveEditorState(current));
+      return;
+    }
+
+    final text = await File(event.filePath).readAsString();
+    final ext = path.extension(event.filePath).replaceFirst('.', '');
+    final lang = languages.firstWhere(
+      (l) => l.extensions.contains(ext),
+      orElse: () => languages[0]
+    );
+
+    current.add(ActiveEditor(
+      file: File(event.filePath),
+      controller: CodeForgeController()..text = text,
+      languageDetails: lang,
+      undoRedoController: UndoRedoController(),
+      hscroll: ScrollController(),
+      vscroll: ScrollController(),
+      isActive: true,
+    ));
+    emit(ActiveEditorState(current));
+  }
+
+  void _watchEditors(List<ActiveEditor> editors) {
+    for (final editor in editors) {
+      if (!_watched.add(editor.controller)) continue;
+
+      String lastText = editor.controller.text;
+      void listener() {
+        if (!editor.isActive) return;
+        final text = editor.controller.text;
+        if (text == lastText) return;
+        lastText = text;
+
+        if (extManager.applyingEdit) return;
+        if (!extManager.hasSubscribers('workspace.textDocumentChanged')) return;
+
+        unawaited(extManager.emitEvent('workspace.textDocumentChanged', {
+          'document': {
+            'path': editor.file.path,
+            'parent': editor.file.parent.path,
+          },
+          'contentChanges': [
+            {'text': text},
+          ],
+        }));
+      }
+
+      editor.controller.addListener(listener);
+      _listenerMap.putIfAbsent(editor.controller, () => listener);
+    }
   }
 }
 
@@ -610,11 +881,11 @@ class ChatSessionBloc extends Bloc<ChatSessionEvent, ChatSessionState> {
   }
 }
 
-class DownloadPortBloc extends Cubit<ReceivePort?> {
+class DownloadPortCubit extends Cubit<ReceivePort?> {
   static const String portName = 'downloader_send_port';
   late final Stream<dynamic> broadcastStream;
 
-  DownloadPortBloc() : super(null) {
+  DownloadPortCubit() : super(null) {
     final rp = ReceivePort();
     IsolateNameServer.registerPortWithName(rp.sendPort, portName);
     broadcastStream = rp.asBroadcastStream();
@@ -658,8 +929,8 @@ class WorkspaceSearchBloc extends Bloc<WorkspaceSearchEvent, WorkspaceSearchStat
   }
 }
 
-class DownloadManagerBloc extends Cubit<DownloadManagerState> {
-  DownloadManagerBloc() : super(DownloadManagerState(
+class DownloadManagerCubit extends Cubit<DownloadManagerState> {
+  DownloadManagerCubit() : super(DownloadManagerState(
     downloadProgress: {}, 
     extractionProgress: {},
     extractingItems: {},
@@ -724,65 +995,27 @@ class DownloadManagerBloc extends Cubit<DownloadManagerState> {
   }
 }
 
-class PackageCatalogCubit extends Cubit<PackageCatalogState> {
-  bool _didInitialSync = false;
-
-  PackageCatalogCubit() : super(PackageCatalogState.initial());
-
-  Future<void> syncOnStartup() async {
-    if (_didInitialSync) return;
-    _didInitialSync = true;
-    await refreshCatalog();
-  }
-
-  Future<void> refreshCatalog() async {
-    emit(state.copyWith(isSyncing: true, remoteFetchFailed: false));
-
-    final result = await PackageCatalogService.syncOnStartup();
-    emit(
-      state.copyWith(
-        runtimes: result.runtimes,
-        extensions: result.extensions,
-        runtimeUpdates: result.runtimeUpdates,
-        extensionUpdates: result.extensionUpdates,
-        isSyncing: false,
-        remoteFetchFailed: result.remoteFetchFailed,
-        usedRemote: result.usedRemote,
-      ),
-    );
-  }
-
-  Future<void> refreshInstalledStatusOnly() async {
-    final result = await PackageCatalogService.refreshInstalledStatusOnly(
-      runtimes: state.runtimes,
-      extensions: state.extensions,
-    );
-    emit(
-      state.copyWith(
-        runtimeUpdates: result.runtimeUpdates,
-        extensionUpdates: result.extensionUpdates,
-      ),
-    );
-  }
-}
-
 class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
   CopilotLsp? _client;
   CopilotCompletionManager? _completionManager;
-  StreamSubscription? _notificationSubscription;
-  bool _expectingSignIn = false;
-  
+  Timer? _idleTimer;
+  bool _signInCancelled = false;
+
   static const String _storageKey = 'copilot_config';
+  static const Duration _lspIdleTimeout = Duration(minutes: 10);
 
   CopilotBloc() : super(CopilotState.initial()) {
     on<CopilotAutoInit>(_onAutoInit);
-    on<CopilotInitialize>(_onInitialize);
-    on<CopilotSignInInitiate>(_onSignInInitiate);
-    on<CopilotSignInConfirm>(_onSignInConfirm);
-    on<CopilotSignOut>(_onSignOut);
     on<CopilotCheckStatus>(_onCheckStatus);
-    on<CopilotUpdateStatus>(_onUpdateStatus);
+    on<CopilotSignInInitiate>(_onSignInInitiate);
+    on<CopilotSignInCancel>(_onSignInCancel);
+    on<CopilotSignInCompleted>(_onSignInCompleted);
+    on<CopilotSignInFailed>(_onSignInFailed);
+    on<CopilotSignOut>(_onSignOut);
+    on<CopilotUpdateStatus>((e, emit) => emit(state.copyWith(status: e.status)));
     on<CopilotSetEnabled>(_onSetEnabled);
+    on<CopilotInitialize>(_onInitialize);
+    on<CopilotStopLsp>(_onStopLsp);
     on<CopilotSetCompletion>(_onSetCompletion);
     on<CopilotClearCompletion>(_onClearCompletion);
     on<CopilotAcceptCompletion>(_onAcceptCompletion);
@@ -794,42 +1027,145 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
   CopilotLsp? get client => _client;
   CopilotCompletionManager? get completionManager => _completionManager;
 
-  void _onAutoInit(CopilotAutoInit event, Emitter<CopilotState> emit) {
-    final configPath = filesDir;
-    final copilotPath = '$extensionDir/copilot-language-server';
-    
-    if (!Directory(copilotPath).existsSync()) {
-      debugPrint('Copilot extension not installed, skipping auto-init');
-      return;
-    }
-    add(CopilotInitialize(configPath: configPath));
+  bool _lspInstalled() =>
+      Directory('$extensionDir/copilot-language-server').existsSync() &&
+      File('$binDir/node').existsSync();
+
+  Future<void> _onAutoInit(CopilotAutoInit e, Emitter<CopilotState> emit) async {
+    await _loadConfig(emit);
+    add(CopilotCheckStatus());
   }
 
-  Future<void> _onInitialize(CopilotInitialize event, Emitter<CopilotState> emit) async {
-    if (state.status == CopilotStatus.initializing) return;
-    
-    emit(state.copyWith(status: CopilotStatus.initializing));
-    
+  Future<void> _onCheckStatus(CopilotCheckStatus e, Emitter<CopilotState> emit) async {
+    final status = await CopilotAuth.checkStatus();
+    switch (status) {
+      case AuthStatus.signedIn:
+        final user = await CopilotAuth.readUser();
+        emit(state.copyWith(status: CopilotStatus.signedIn, user: user));
+      case AuthStatus.notSignedIn:
+        emit(state.copyWith(status: CopilotStatus.notSignedIn, clearUser: true));
+      case AuthStatus.notAuthorized:
+        emit(state.copyWith(status: CopilotStatus.notAuthorized, clearUser: true));
+      case AuthStatus.unknown:
+        return;
+    }
+    await _saveConfig(state.status == CopilotStatus.signedIn);
+  }
+
+  Future<void> _onSignInInitiate(CopilotSignInInitiate e, Emitter<CopilotState> emit) async {
+    _signInCancelled = false;
+    emit(state.copyWith(status: CopilotStatus.signingIn, clearSignInPayload: true));
     try {
-      await _loadConfig(emit);
-      
-      _client = await CopilotLsp.start(
-        configPath: event.configPath,
-        workspacePath: event.workspacePath ?? '',
+      final code = await CopilotAuth.requestDeviceCode();
+      emit(state.copyWith(
+        signInPayload: CopilotSignInPayload(
+          status: 'pending',
+          userCode: code.userCode,
+          verificationUri: code.verificationUri,
+          expiresIn: code.expiresIn,
+          interval: code.interval,
+        ),
+      ));
+      unawaited(_pollSignIn(code));
+    } catch (err) {
+      emit(state.copyWith(
+        status: CopilotStatus.error,
+        error: err.toString(),
+        clearSignInPayload: true,
+      ));
+    }
+  }
+
+  Future<void> _pollSignIn(DeviceCode code) async {
+    try {
+      final oauth = await CopilotAuth.pollForOAuthToken(
+        code,
+        isCancelled: () => _signInCancelled || isClosed,
       );
+      await CopilotAuth.exchangeForCopilotToken(oauth);
+      final user = await CopilotAuth.fetchLogin(oauth);
+      await CopilotAuth.saveSignIn(oauthToken: oauth, user: user);
+      await CopilotAuth.writeLspConfig(configDir: filesDir, user: user, oauthToken: oauth);
+      if (!isClosed) add(CopilotSignInCompleted(user: user));
+    } on CopilotAuthException catch (err) {
+      if (isClosed || _signInCancelled) return;
+      add(CopilotSignInFailed(
+        err.code == 'notAuthorized' ? CopilotStatus.notAuthorized : CopilotStatus.error,
+        err.message,
+      ));
+    } catch (err) {
+      if (!isClosed && !_signInCancelled) {
+        add(CopilotSignInFailed(CopilotStatus.error, err.toString()));
+      }
+    }
+  }
 
-      await _client!.initialize();
+  void _onSignInCancel(CopilotSignInCancel e, Emitter<CopilotState> emit) {
+    if (state.status != CopilotStatus.signingIn) return;
+    _signInCancelled = true;
+    emit(state.copyWith(status: CopilotStatus.notSignedIn, clearSignInPayload: true));
+  }
 
-      _client!.notificationStream.listen((response) {
-        if (_expectingSignIn && (response['type'] == 'statusNotification' || response['type'] == 'didChangeStatus')) {
-          _expectingSignIn = false;
-          add(CopilotCheckStatus());
-        }
-      });
-      
+  Future<void> _onSignInCompleted(CopilotSignInCompleted e, Emitter<CopilotState> emit) async {
+    emit(state.copyWith(
+      status: CopilotStatus.signedIn,
+      user: e.user,
+      clearSignInPayload: true,
+    ));
+    await _saveConfig(true);
+  }
+
+  void _onSignInFailed(CopilotSignInFailed e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(
+      status: e.status,
+      error: e.message,
+      clearSignInPayload: true,
+    ));
+  }
+
+  Future<void> _onSignOut(CopilotSignOut e, Emitter<CopilotState> emit) async {
+    _stopLspNow();
+    await CopilotAuth.clearSignIn(configDir: filesDir);
+    emit(state.copyWith(
+      status: CopilotStatus.notSignedIn,
+      clearUser: true,
+      clearSignInPayload: true,
+      isLspRunning: false,
+    ));
+    await _saveConfig(false);
+  }
+
+  Future<void> _onSetEnabled(CopilotSetEnabled e, Emitter<CopilotState> emit) async {
+    emit(state.copyWith(isEnabled: e.isEnabled));
+    await _saveConfig(state.status == CopilotStatus.signedIn);
+    if (!e.isEnabled) _completionManager?.cancel();
+  }
+
+  Future<void> _onInitialize(CopilotInitialize e, Emitter<CopilotState> emit) async {
+    if (_client != null || state.isLspStarting) return;
+    if (state.status != CopilotStatus.signedIn) return;
+    if (!_lspInstalled()) {
+      emit(state.copyWith(error: 'Copilot completion server is not installed'));
+      return;
+    }
+
+    emit(state.copyWith(isLspStarting: true));
+    CopilotLsp? client;
+    try {
+      client = await CopilotLsp.start(
+        configPath: e.configPath,
+        workspacePath: e.workspacePath ?? '',
+      );
+      await client.initialize();
+
+      if (client.accountStatus != CopilotAccountStatus.signedIn) {
+        throw Exception('Completion server could not read sign-in (apps.json)');
+      }
+
+      _client = client;
       _completionManager = CopilotCompletionManager(
-        client: _client!,
-        debounceDelay: Duration(milliseconds: event.debounceMs),
+        client: client,
+        debounceDelay: Duration(milliseconds: e.debounceMs),
         onCompletionReady: (completion) {
           if (completion != null) {
             add(CopilotSetCompletion(
@@ -841,223 +1177,88 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
             add(CopilotClearCompletion());
           }
         },
-        onCompletionCleared: () {
-          add(CopilotClearCompletion());
-        },
+        onCompletionCleared: () => add(CopilotClearCompletion()),
       );
-      
-      final statusPayload = await _client!.checkStatus();
-      
-      CopilotStatus newStatus;
-      if (statusPayload.isOk || statusPayload.isAlreadySignedIn) {
-        newStatus = CopilotStatus.signedIn;
-      } else if (statusPayload.isNotAuthorized) {
-        newStatus = CopilotStatus.notAuthorized;
-      } else {
-        newStatus = CopilotStatus.notSignedIn;
-      }
-      
-      emit(state.copyWith(
-        status: newStatus,
-        user: statusPayload.user,
-        isInitialized: true,
-      ));
 
-      await _saveConfig(newStatus == CopilotStatus.signedIn);
-      
-    } catch (e) {
-      debugPrint('Copilot initialization error: $e');
-      if (e is TimeoutException) {
-        emit(state.copyWith(
-          status: CopilotStatus.notSignedIn,
-          isInitialized: true,
-        ));
-      } else {
-        emit(state.copyWith(
-          status: CopilotStatus.error,
-          error: e.toString(),
-        ));
-      }
+      emit(state.copyWith(isLspRunning: true, isLspStarting: false));
+      _touchIdle();
+    } catch (err) {
+      client?.dispose();
+      emit(state.copyWith(isLspStarting: false, error: err.toString()));
     }
   }
 
-  Future<void> _onSignInInitiate(CopilotSignInInitiate event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    emit(state.copyWith(status: CopilotStatus.signingIn));
-    
-    try {
-      final payload = await _client!.signIn();
-      
-      if (payload.isAlreadySignedIn) {
-        emit(state.copyWith(
-          status: CopilotStatus.signedIn,
-          user: payload.user,
-        ));
-        await _saveConfig(true);
-        return;
-      }
-      
-      emit(state.copyWith(
-        signInPayload: payload,
-      ));
-      
-      _expectingSignIn = true;
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-      ));
-    }
-  }
-
-  Future<void> _onSignInConfirm(CopilotSignInConfirm event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      final payload = await _client!.signInConfirm(event.userCode);
-      
-      if (payload.isOk || payload.isAlreadySignedIn) {
-        _expectingSignIn = false;
-        emit(state.copyWith(
-          status: CopilotStatus.signedIn,
-          user: payload.user,
-          signInPayload: null,
-        ));
-        await _saveConfig(true);
-      } else if (payload.isNotAuthorized) {
-        emit(state.copyWith(
-          status: CopilotStatus.notAuthorized,
-          signInPayload: null,
-        ));
-      } else {
-        _expectingSignIn = false;
-        emit(state.copyWith(
-          status: CopilotStatus.notSignedIn,
-          signInPayload: null,
-        ));
-      }
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-        signInPayload: null,
-      ));
-    }
-  }
-
-  Future<void> _onSignOut(CopilotSignOut event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      await _client!.signOut();
-      emit(state.copyWith(
-        status: CopilotStatus.notSignedIn,
-        user: null,
-        signInPayload: null,
-      ));
-      await _saveConfig(false);
-    } catch (e) {
-      emit(state.copyWith(
-        status: CopilotStatus.error,
-        error: e.toString(),
-      ));
-    }
-  }
-
-  Future<void> _onCheckStatus(CopilotCheckStatus event, Emitter<CopilotState> emit) async {
-    if (_client == null) return;
-    
-    try {
-      final payload = await _client!.checkStatus();
-      
-      CopilotStatus newStatus;
-      if (payload.isOk || payload.isAlreadySignedIn) {
-        newStatus = CopilotStatus.signedIn;
-      } else if (payload.isNotAuthorized) {
-        newStatus = CopilotStatus.notAuthorized;
-      } else {
-        newStatus = CopilotStatus.notSignedIn;
-      }
-      
-      emit(state.copyWith(
-        status: newStatus,
-        user: payload.user,
-      ));
-
-      await _saveConfig(newStatus == CopilotStatus.signedIn);
-    } catch (e) {
-      debugPrint('Check status error: $e');
-    }
-  }
-
-  void _onUpdateStatus(CopilotUpdateStatus event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(status: event.status));
-  }
-
-  Future<void> _onSetEnabled(CopilotSetEnabled event, Emitter<CopilotState> emit) async {
-    emit(state.copyWith(isEnabled: event.isEnabled));
-
-    await _saveConfig(state.status == CopilotStatus.signedIn);
-    
-    if (!event.isEnabled) {
-      _completionManager?.cancel();
-    }
-  }
-
-  void _onSetCompletion(CopilotSetCompletion event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(
-      currentCompletion: CopilotCompletionData(
-        text: event.text,
-        displayText: event.displayText,
-        uuid: event.uuid,
-      ),
-    ));
-  }
-
-  void _onClearCompletion(CopilotClearCompletion event, Emitter<CopilotState> emit) {
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  Future<void> _onAcceptCompletion(CopilotAcceptCompletion event, Emitter<CopilotState> emit) async {
-    await _completionManager?.acceptCompletion();
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  Future<void> _onRejectCompletion(CopilotRejectCompletion event, Emitter<CopilotState> emit) async {
-    await _completionManager?.rejectCompletions();
-    emit(state.copyWith(clearCompletion: true));
-  }
-
-  void _onRequestCompletion(CopilotRequestCompletion event, Emitter<CopilotState> emit) {
-    if (!state.isEnabled || state.status != CopilotStatus.signedIn) return;
-    
-    if (event.immediate) {
-      _completionManager?.fetchCompletionsNow(
-        filePath: event.filePath,
-        content: event.content,
-        line: event.line,
-        character: event.character,
-        languageId: event.languageId,
-      );
-    } else {
-      _completionManager?.requestCompletions(
-        filePath: event.filePath,
-        content: event.content,
-        line: event.line,
-        character: event.character,
-        languageId: event.languageId,
-      );
-    }
-  }
-
-  Future<void> _onDispose(CopilotDispose event, Emitter<CopilotState> emit) async {
-    _notificationSubscription?.cancel();
+  void _stopLspNow() {
+    _idleTimer?.cancel();
+    _idleTimer = null;
     _completionManager?.dispose();
     _client?.dispose();
     _client = null;
     _completionManager = null;
-    
+  }
+
+  void _touchIdle() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_lspIdleTimeout, () {
+      if (!isClosed) add(CopilotStopLsp());
+    });
+  }
+
+  void _onStopLsp(CopilotStopLsp e, Emitter<CopilotState> emit) {
+    _stopLspNow();
+    emit(state.copyWith(isLspRunning: false));
+  }
+
+  void _onSetCompletion(CopilotSetCompletion e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(
+      currentCompletion: CopilotCompletionData(
+        text: e.text,
+        displayText: e.displayText,
+        uuid: e.uuid,
+      ),
+    ));
+  }
+
+  void _onClearCompletion(CopilotClearCompletion e, Emitter<CopilotState> emit) {
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  Future<void> _onAcceptCompletion(CopilotAcceptCompletion e, Emitter<CopilotState> emit) async {
+    await _completionManager?.acceptCompletion();
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  Future<void> _onRejectCompletion(CopilotRejectCompletion e, Emitter<CopilotState> emit) async {
+    await _completionManager?.rejectCompletions();
+    emit(state.copyWith(clearCompletion: true));
+  }
+
+  void _onRequestCompletion(CopilotRequestCompletion e, Emitter<CopilotState> emit) {
+    if (!state.isEnabled || state.status != CopilotStatus.signedIn) return;
+    if (_completionManager == null) return;
+
+    _touchIdle();
+    if (e.immediate) {
+      _completionManager!.fetchCompletionsNow(
+        filePath: e.filePath,
+        content: e.content,
+        line: e.line,
+        character: e.character,
+        languageId: e.languageId,
+      );
+    } else {
+      _completionManager!.requestCompletions(
+        filePath: e.filePath,
+        content: e.content,
+        line: e.line,
+        character: e.character,
+        languageId: e.languageId,
+      );
+    }
+  }
+
+  Future<void> _onDispose(CopilotDispose e, Emitter<CopilotState> emit) async {
+    _stopLspNow();
     emit(CopilotState.initial());
   }
 
@@ -1080,19 +1281,13 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
         final config = jsonDecode(configStr) as Map<String, dynamic>;
         final wasSignedIn = config['isSignedIn'] as bool? ?? false;
         final isEnabled = config['isEnabled'] as bool? ?? true;
-        
-        emit(state.copyWith(
-          isEnabled: isEnabled,
-        ));
-        
-        debugPrint('Loaded Copilot config: signedIn=$wasSignedIn, enabled=$isEnabled');
+        emit(state.copyWith(isEnabled: isEnabled));
 
         final storedSignedPref = prefs.getBool(copilotSignedPrefKey);
         if (storedSignedPref == null) {
           await setCopilotSignedPref(wasSignedIn);
         }
       }
-
       await ensureCopilotEnabledPrefInitialized();
       await ensureCopilotSignedPrefInitialized();
     } catch (e) {
@@ -1102,9 +1297,7 @@ class CopilotBloc extends Bloc<CopilotEvent, CopilotState> {
 
   @override
   Future<void> close() {
-    _notificationSubscription?.cancel();
-    _completionManager?.dispose();
-    _client?.dispose();
+    _stopLspNow();
     return super.close();
   }
 }
@@ -1113,78 +1306,25 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
   CopilotChat? _chatClient;
   StreamSubscription? _conversationSubscription;
   bool _isFetchingModels = false;
-
-  static const Set<String> _supportedChatEndpoints = {
-    '/chat/completions',
-    '/responses',
-    '/messages',
-  };
+  Timer? _quotaTimer;
+  DateTime? _lastQuotaFetch;
 
   CopilotChatBloc() : super(CopilotChatState.initial()) {
     on<CopilotChatFetchModels>(_onChatFetchModels);
     on<_CopilotChatInternalUpdateMessages>(_onInternalUpdateMessages);
+    on<CopilotChatRefreshQuota>(_onRefreshQuota);
 
     _initializeChatClient();
   }
 
   CopilotChat? get chatClient => _chatClient;
 
-  String _normalizeEndpoint(String endpoint) {
-    var normalized = endpoint.trim().toLowerCase();
-    if (normalized.isEmpty) return normalized;
-    if (!normalized.startsWith('/')) {
-      normalized = '/$normalized';
-    }
-    if (normalized.startsWith('/v1/')) {
-      normalized = normalized.substring(3);
-    }
-    if (normalized.endsWith('/') && normalized.length > 1) {
-      normalized = normalized.substring(0, normalized.length - 1);
-    }
-    return normalized;
-  }
-
-  bool _isLikelyNonChatModel(Map<String, dynamic> model) {
-    final id = (model['id']?.toString() ?? '').toLowerCase();
-    final name = (model['name']?.toString() ?? '').toLowerCase();
-    final text = '$id $name';
-
-    const blockedTokens = [
-      'embedding',
-      'embed',
-      'text-embedding',
-      'ada',
-      'whisper',
-      'tts',
-      'dall-e',
-      'image',
-      'audio',
-      'moderation',
-      'rerank',
-      'transcribe',
-      'speech',
-    ];
-
-    return blockedTokens.any(text.contains);
-  }
-
   bool _isChatCapableModel(Map<String, dynamic> model) {
-    final pickerEnabled = model['model_picker_enabled'];
-    if (pickerEnabled == false) return false;
+    final caps = model['capabilities'];
+    if (caps is! Map || caps['type'] != 'chat') return false;
 
-    if (_isLikelyNonChatModel(model)) return false;
-
-    final endpointsRaw = model['supported_endpoints'];
-    if (endpointsRaw is List) {
-      final endpoints = endpointsRaw
-          .map((e) => _normalizeEndpoint(e.toString()))
-          .where((e) => e.isNotEmpty)
-          .toSet();
-      if (endpoints.isNotEmpty &&
-          endpoints.intersection(_supportedChatEndpoints).isEmpty) {
-        return false;
-      }
-    }
+    final policy = model['policy'];
+    if (policy is Map && policy['state'] == 'disabled') return false;
 
     return true;
   }
@@ -1195,8 +1335,42 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
       _chatClient = CopilotChat(
         authToken: authContext.authToken,
         initialApiEndpoint: authContext.apiEndpoint,
+        githubToken: authContext.githubToken,
       );
     }
+  }
+
+  Future<void> _onRefreshQuota(
+    CopilotChatRefreshQuota event,
+    Emitter<CopilotChatState> emit,
+  ) async {
+    final last = _lastQuotaFetch;
+    if (!event.force &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 20)) {
+      return;
+    }
+    _lastQuotaFetch = DateTime.now();
+
+    final token = _chatClient?.githubToken;
+    if (token == null) return;
+
+    try {
+      final quota = await CopilotChat.getCopilotQuota(token);
+      if (quota != null) {
+        emit(state.copyWith(quota: quota));
+      }
+    } catch (e) {
+      debugPrint('[Copilot] quota refresh failed: $e');
+    }
+  }
+
+  void _startQuotaPolling() {
+    _quotaTimer?.cancel();
+    _quotaTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => add(CopilotChatRefreshQuota()),
+    );
   }
 
   Future<void> _onChatFetchModels(CopilotChatFetchModels event, Emitter<CopilotChatState> emit) async {
@@ -1214,19 +1388,31 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
       try {
         final models = await _chatClient!.getCopilotModels();
         final data = models['data'] as List<dynamic>? ?? [];
+
         final parsedModels = data
-            .whereType<Map>()
-            .map((model) => Map<String, dynamic>.from(model))
-            .where((model) => model['id'] != null && model['name'] != null)
-            .where(_isChatCapableModel)
-            .toList();
+          .whereType<Map>()
+          .map((model) => Map<String, dynamic>.from(model))
+          .where((model) => model['id'] != null && model['name'] != null)
+          .where(_isChatCapableModel)
+          .toList();
+
+        CopilotQuota? quota;
+        try {
+          quota = await CopilotChat.getCopilotQuota(_chatClient!.githubToken);
+        } catch (e) {
+          debugPrint('[Copilot] quota fetch failed: $e');
+        }
 
         emit(state.copyWith(
           models: parsedModels,
+          quota: quota,
           isFetchingModels: false,
           hasFetchedModels: true,
           error: null,
         ));
+
+        _startQuotaPolling();
+
       } catch (e) {
         debugPrint('Failed to fetch Copilot models: $e');
         emit(state.copyWith(
@@ -1246,6 +1432,7 @@ class CopilotChatBloc extends Bloc<CopilotChatEvent, CopilotChatState> {
 
   @override
   Future<void> close() {
+    _quotaTimer?.cancel();
     _conversationSubscription?.cancel();
     _chatClient?.dispose();
     return super.close();
@@ -1333,21 +1520,23 @@ class TermuxCubit extends Cubit<TermuxState> {
 class CurrentlySelectedTerminalCubit extends Cubit<SelectedTerminalState>{
   CurrentlySelectedTerminalCubit() : super(SelectedTerminalState(null));
 
-  void updateId(int? id, bool isTermux){
-    emit(SelectedTerminalState(id, isTermux: isTermux));
+  void updateId(int? id, bool isTermux, bool isBash){
+    emit(SelectedTerminalState(id, isTermux: isTermux, isBash: isBash));
   }
 }
 
 class SelectedRuntimeEnvironmentCubit extends Cubit<SelectedRunEnvironmentState> {
-  SelectedRuntimeEnvironmentCubit() : super(SelectedRunEnvironmentState(null));
+  SelectedRuntimeEnvironmentCubit() : super(SelectedRunEnvironmentState(null, false));
 
-  void updateId(int? id){
-    emit(SelectedRunEnvironmentState(id));
+  void updateId(int? id, bool isTermux){
+    emit(SelectedRunEnvironmentState(id, isTermux));
   }
 }
 
 class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
   LlamaController? _controller;
+  static const _saf = MethodChannel('roxum/saf');
+  String? _openedModelUri;
 
   LocalLlamaBloc() : super(const LocalLlamaState()) {
     on<LocalLlamaLoadModel>(_onLoadModel);
@@ -1363,28 +1552,25 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
     LocalLlamaLoadModel event,
     Emitter<LocalLlamaState> emit,
   ) async {
-    if (state.loadedModelPath == event.model.modelPath && state.status == LocalLlamaStatus.ready) return;
+    if (state.loadedModelPath == event.model.modelPath &&
+        state.status == LocalLlamaStatus.ready) {
+      return;
+    }
 
-    await _controller?.dispose();
-    _controller = null;
-
-    emit(state.copyWith(
-      status: LocalLlamaStatus.loading,
-      clearError: true,
-    ));
+    await _releaseModel();
+    emit(state.copyWith(status: LocalLlamaStatus.loading, clearError: true));
 
     try {
+      final modelPath = await _resolveModelPath(event.model.modelPath);
+
       _controller = LlamaController();
-
-      GpuInfo? gpuInfo = state.gpuInfo;
-      gpuInfo ??= await _controller!.detectGpu();
-
+      GpuInfo? gpuInfo = state.gpuInfo ?? await _controller!.detectGpu();
       final layers = event.model.gpuLayers == 0
         ? gpuInfo.recommendedGpuLayers
         : event.model.gpuLayers;
 
       await _controller!.loadModel(
-        modelPath: event.model.modelPath,
+        modelPath: modelPath,
         threads: event.model.threads,
         contextSize: event.model.contextSize,
         gpuLayers: layers,
@@ -1397,21 +1583,47 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
         gpuInfo: gpuInfo,
       ));
     } catch (e) {
-      await _controller?.dispose();
-      _controller = null;
+      await _releaseModel();
       emit(state.copyWith(
         status: LocalLlamaStatus.error,
-        error: e.toString(),
+        error: _friendlyError(e),
       ));
     }
+  }
+
+  Future<String> _resolveModelPath(String stored) async {
+    if (!stored.startsWith('content://')) return stored;
+    final fdPath = await _saf.invokeMethod<String>('openModelFd', {'uri': stored});
+    if (fdPath == null) throw StateError('Could not open model file');
+    _openedModelUri = stored;
+    return fdPath;
+  }
+
+  Future<void> _releaseModel() async {
+    await _controller?.dispose();
+    _controller = null;
+    final uri = _openedModelUri;
+    _openedModelUri = null;
+    if (uri != null) {
+      try {
+        await _saf.invokeMethod('closeModelFd', {'uri': uri});
+      } catch (_) {}
+    }
+  }
+
+  String _friendlyError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('OPEN_FAILED') || msg.contains('SecurityException')) {
+      return 'Model file is no longer accessible. Please re-select it.';
+    }
+    return msg;
   }
 
   Future<void> _onUnloadModel(
     LocalLlamaUnloadModel event,
     Emitter<LocalLlamaState> emit,
   ) async {
-    await _controller?.dispose();
-    _controller = null;
+    await _releaseModel();
     emit(const LocalLlamaState());
   }
 
@@ -1441,74 +1653,46 @@ class LocalLlamaBloc extends Bloc<LocalLlamaEvent, LocalLlamaState> {
       emit(state.copyWith(status: LocalLlamaStatus.ready));
     }
   }
-
+  
   @override
   Future<void> close() async {
-    await _controller?.dispose();
+    await _releaseModel();
     return super.close();
   }
 }
 
 class GgufDownloadCubit extends Cubit<GgufDownloadState> {
-  void Function(GgufDownloadTask task)? onTaskCompleted;
+  static const _prefsKey = 'gguf_downloads';
 
-  GgufDownloadCubit({this.onTaskCompleted}) : super(GgufDownloadState.initial()) {
+  void Function(GgufDownloadTask task)? onTaskCompleted;
+  StreamSubscription<Map<String, dynamic>>? _nativeSub;
+
+  GgufDownloadCubit({this.onTaskCompleted})
+      : super(GgufDownloadState.initial()) {
+    _nativeSub = NativeDownloader.updates.listen(_onNativeEvent);
     _loadFromPrefs();
   }
 
-  Future<void> _loadFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final tasksJson = prefs.getString('gguf_downloads');
-    if (tasksJson != null) {
-      final List<dynamic> decoded = jsonDecode(tasksJson);
-      final tasks = decoded.map((e) => GgufDownloadTask.fromJson(e)).toList();
-      for (int i = 0; i < tasks.length; i++) {
-        if (tasks[i].status == GgufDownloadStatus.downloading) {
-          tasks[i] = tasks[i].copyWith(status: GgufDownloadStatus.failed);
-        }
-      }
-      emit(state.copyWith(tasks: tasks));
-    }
+  @override
+  Future<void> close() {
+    _nativeSub?.cancel();
+    return super.close();
   }
 
-  Future<void> _saveToPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final json = jsonEncode(state.tasks.map((t) => t.toJson()).toList());
-    await prefs.setString('gguf_downloads', json);
-  }
+  Future<void> startDownload(GgufModel model) async {
+    final alreadyActive = state.tasks.any((t) {
+      return t.url == model.url &&
+      (t.status == GgufDownloadStatus.downloading || t.status == GgufDownloadStatus.completed);
+    });
+    if (alreadyActive) return;
 
-  Future<int?> _getFileSize(String url) async {
-    try {
-      final response = await http.head(Uri.parse(url));
-      if (response.statusCode == 200) {
-        final length = response.headers['content-length'];
-        if (length != null) return int.tryParse(length);
-      }
-    } catch (e) {
-      debugPrint('HEAD request failed: $e');
-    }
-    return null;
-  }
-
-  void startDownload(GgufModel model) async {
-    if (state.tasks.any((t) => t.url == model.url && 
-        (t.status == GgufDownloadStatus.downloading || t.status == GgufDownloadStatus.completed))) {
-      return;
-    }
-
-    final saveDir = '$filesDir/gguf';
-    if (!Directory(saveDir).existsSync()) {
-      Directory(saveDir).createSync(recursive: true);
-    }
-    final savePath = '$saveDir/${model.fileName}';
-
-    final existing = File(savePath);
-    if (await existing.exists()) await existing.delete();
-
-    final totalBytes = await _getFileSize(model.url);
+    final saveDir = Directory(ggufPath);
+    if (!saveDir.existsSync()) saveDir.createSync();
+    final savePath = '${saveDir.path}/${model.fileName}';
 
     final taskId = DateTime.now().millisecondsSinceEpoch.toString();
-    final task = GgufDownloadTask(
+
+    final entry = GgufDownloadTask(
       taskId: taskId,
       modelName: model.name,
       url: model.url,
@@ -1521,92 +1705,36 @@ class GgufDownloadCubit extends Cubit<GgufDownloadState> {
       paramSize: model.paramSize,
       imageUrl: model.imageUrl,
     );
+    _setTasks([entry, ...state.tasks]);
 
-    final updatedTasks = [task, ...state.tasks];
-    emit(state.copyWith(tasks: updatedTasks));
-    _saveToPrefs();
-
-    FileDownloader.downloadFile(
+    await NativeDownloader.start(
+      taskId: taskId,
       url: model.url,
+      path: savePath,
       name: model.fileName,
-      downloadDestination: DownloadDestinations.appFiles,
-      notificationType: NotificationType.all,
-      onDownloadRequestIdReceived: (downloadId) {
-        emit(state.copyWith(id: downloadId));
-      },
-      onProgress: (fileName, progress) {
-        double realProgress;
-        if (totalBytes != null && progress < 0) {
-          final overflowAbs = 4294967296 - totalBytes;
-          realProgress = (-progress) * overflowAbs / totalBytes;
-        } else {
-          realProgress = progress.clamp(0.0, 100.0);
-        }
-        _updateProgress(taskId, realProgress);
-      },
-
-      onDownloadCompleted: (path) async {
-        final downloadedFile = File(path);
-        if (await downloadedFile.exists()) {
-          await downloadedFile.copy(savePath);
-          await downloadedFile.delete();
-        }
-        _onDownloadComplete(taskId, savePath);
-      },
-      onDownloadError: (error) {
-        _onDownloadError(taskId, error);
-      },
     );
   }
 
-  void _updateProgress(String taskId, double progress) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1) {
-      tasks[index] = tasks[index].copyWith(progress: progress.clamp(0.0, 100.0));
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
-    }
-  }
+  Future<void> deleteTask(String taskId) async {
+    await NativeDownloader.cancel(taskId);
 
-  void _onDownloadComplete(String taskId, String path) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
+    final index = state.tasks.indexWhere((t) => t.taskId == taskId);
     if (index == -1) return;
-    tasks[index] = tasks[index].copyWith(
-      status: GgufDownloadStatus.completed,
-      localPath: path,
-      progress: 100,
-    );
-    emit(state.copyWith(tasks: tasks));
-    _saveToPrefs();
-    onTaskCompleted?.call(tasks[index]);
+
+    final task = state.tasks[index];
+    await _deleteIfExists(task.localPath);
+    await _deleteIfExists('${task.localPath}.part');
+
+    final tasks = List<GgufDownloadTask>.from(state.tasks)..removeAt(index);
+    _setTasks(tasks);
   }
 
-  void _onDownloadError(String taskId, dynamic error) {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1) {
-      tasks[index] = tasks[index].copyWith(status: GgufDownloadStatus.failed);
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
-    }
-  }
+  Future<void> retryDownload(GgufDownloadTask task) async {
+    final tasks = List<GgufDownloadTask>.from(state.tasks)
+      ..removeWhere((t) => t.taskId == task.taskId);
+    _setTasks(tasks);
 
-  void deleteTask(String taskId) async {
-    final tasks = List<GgufDownloadTask>.from(state.tasks);
-    final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index == -1) return;
-    final file = File(tasks[index].localPath);
-    if (await file.exists()) await file.delete();
-    tasks.removeAt(index);
-    emit(state.copyWith(tasks: tasks));
-    _saveToPrefs();
-  }
-
-  void retryDownload(GgufDownloadTask task) {
-    deleteTask(task.taskId);
-    startDownload(
+    await startDownload(
       GgufModel(
         name: task.modelName,
         url: task.url,
@@ -1614,26 +1742,95 @@ class GgufDownloadCubit extends Cubit<GgufDownloadState> {
         quant: task.quant,
         paramSize: task.paramSize,
         imageUrl: task.imageUrl,
-      )
+      ),
     );
   }
 
-  static Future<String> cancelGGUFDownload(int id) async{
-    try {
-      final canceled = await FileDownloader.cancelDownload(id);
-      return "Canceled $canceled";
-    } catch (_) {
-      return "An error occurred";
+  void markTaskRegistered(String taskId) {
+    final index = state.tasks.indexWhere((t) => t.taskId == taskId);
+    if (index == -1 || state.tasks[index].registered) return;
+
+    final tasks = List<GgufDownloadTask>.from(state.tasks);
+    tasks[index] = tasks[index].copyWith(registered: true);
+    _setTasks(tasks);
+  }
+
+  void _onNativeEvent(Map<String, dynamic> e) {
+    final taskId = e['taskId'] as String;
+
+    switch (e['status'] as String) {
+      case 'running':
+        _patch(
+          taskId,
+          status: GgufDownloadStatus.downloading,
+          progress: (e['progress'] as num).toDouble(),
+        );
+      case 'complete':
+        final updated = _patch(
+          taskId,
+          status: GgufDownloadStatus.completed,
+          progress: 100,
+          localPath: e['path'] as String,
+        );
+        if (updated != null) onTaskCompleted?.call(updated);
+      case 'failed':
+      case 'canceled':
+        _patch(taskId, status: GgufDownloadStatus.failed);
     }
   }
 
-  void markTaskRegistered(String taskId) {
+  GgufDownloadTask? _patch(
+    String taskId, {
+    GgufDownloadStatus? status,
+    double? progress,
+    String? localPath,
+  }) {
     final tasks = List<GgufDownloadTask>.from(state.tasks);
     final index = tasks.indexWhere((t) => t.taskId == taskId);
-    if (index != -1 && !tasks[index].registered) {
-      tasks[index] = tasks[index].copyWith(registered: true);
-      emit(state.copyWith(tasks: tasks));
-      _saveToPrefs();
+    if (index == -1) return null;
+
+    tasks[index] = tasks[index].copyWith(
+      status: status,
+      progress: progress?.clamp(0.0, 100.0).toDouble(),
+      localPath: localPath,
+    );
+    _setTasks(tasks);
+    return tasks[index];
+  }
+
+  void _setTasks(List<GgufDownloadTask> tasks) {
+    if (isClosed) return;
+    emit(state.copyWith(tasks: tasks));
+    _saveToPrefs();
+  }
+
+  void _saveToPrefs() {
+    final json = jsonEncode(state.tasks.map((t) => t.toJson()).toList());
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString(_prefsKey, json);
+    });
+  }
+
+  Future<void> _loadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_prefsKey);
+    if (raw == null) return;
+
+    final tasks = (jsonDecode(raw) as List)
+      .map((e) => GgufDownloadTask.fromJson(e))
+      .toList();
+
+    for (var i = 0; i < tasks.length; i++) {
+      if (tasks[i].status == GgufDownloadStatus.downloading) {
+        tasks[i] = tasks[i].copyWith(status: GgufDownloadStatus.failed);
+      }
     }
+
+    if (!isClosed) emit(state.copyWith(tasks: tasks));
+  }
+
+  Future<void> _deleteIfExists(String path) async {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
   }
 }

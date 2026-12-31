@@ -10,16 +10,18 @@ import 'package:llama_flutter_android/llama_flutter_android.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
+import 'package:percent_indicator/percent_indicator.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
 import 'package:roxum/bloc/repo_bloc/repo_bloc.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
-import 'package:roxum/terminal/terminal.dart';
+import 'package:roxum/utils/terminal/terminal.dart';
 import 'package:roxum/utils/agentic_tools.dart';
 import 'package:roxum/utils/ai.dart';
-import 'package:roxum/utils/copilot_chat.dart';
+import 'package:roxum/utils/copilot/copilot_chat.dart';
 import 'package:roxum/utils/functions.dart';
 import 'package:roxum/utils/languages.dart';
 import 'package:roxum/utils/themes.dart';
+import 'package:vscode_material_icon_theme/vscode_material_icon_theme.dart';
 
 class AIChat extends StatefulWidget {
   final String filePath, workspacePath;
@@ -35,10 +37,9 @@ class AIChat extends StatefulWidget {
 
 class _ModelOption {
   final String id, name;
-  final String? provider;
-  final String? rateLabel;
+  final String? provider, rateLabel;
   final Widget icon;
-  final bool isCopilot;
+  final bool isCopilot, outOfCredits, locked, premium;
   _ModelOption({
     required this.id,
     required this.name,
@@ -46,6 +47,9 @@ class _ModelOption {
     this.rateLabel,
     required this.icon,
     this.isCopilot = false,
+    this.outOfCredits = false,
+    this.premium = false,
+    this.locked = false
   });
 }
 
@@ -60,13 +64,11 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   late final AnimationController _statusPulseController;
   http.Client? _currentClient;
-  bool _initialScrollDone = false;
-  bool _requestedCopilotModelRefresh = false;
+  bool _initialScrollDone = false, _requestedCopilotModelRefresh = false;
   PendingEditFile? _pendingEdits;
   Timer? _pendingRefreshTimer;
-  bool _isApplyingPendingAction = false;
-  bool _isPendingPollingActive = false;
-  bool _copilotSignedInFromPrefs = false;
+  bool _isApplyingPendingAction = false, _isPendingPollingActive = false;
+  bool _copilotSignedInFromPrefs = false, isCopilotSelected = false;
   StreamSubscription<CopilotState>? _copilotStateSubscription;
   List<AIConversation>? _pendingEditBaseConversations;
   List<AIConversation>? _pendingEditedConversations;
@@ -332,8 +334,10 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     String? selectedModelId,
     double? scrollOffset,
     bool? isGenerating,
+    bool isCopilot = false
   }) {
     if (!mounted) return;
+    isCopilotSelected = isCopilot;
 
     final bloc = context.read<AIChatUIBloc>();
     final current = bloc.state;
@@ -625,6 +629,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     final List<_ModelOption> models = [];
     
     if (isCopilotAvailable) {
+      final quota = chatState.quota;
       for (final model in chatState.models) {
         final id = model['id'] as String?;
         final name = model['name'] as String?;
@@ -633,6 +638,10 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         final detailParts = <String>[
           if (rateLabel != null && rateLabel.isNotEmpty) rateLabel,
         ];
+        final isPremium = (model['billing'] as Map?)?['is_premium'] == true;
+        final locked = quota != null && CopilotChat.isCopilotModelLocked(model, quota.plan);
+        final outOfCredits = quota != null && isPremium && quota.premiumExhausted;
+
         models.add(_ModelOption(
           id: id,
           name: name,
@@ -645,6 +654,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
             colorFilter: ColorFilter.mode(Colors.green, BlendMode.srcIn),
           ),
           isCopilot: true,
+          premium: isPremium,
+          locked: locked,
+          outOfCredits: outOfCredits
         ));
       }
     }
@@ -655,8 +667,8 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       final provider = (config['apiProvider'] ?? config['provider'] ?? '').toString();
       final isLocalLlama = provider == 'LocalLlama';
       final modelName = (isLocalLlama
-          ? (config['modelName'] ?? config['model'] ?? entry.key)
-          : (config['model'] ?? entry.key)).toString();
+        ? (config['modelName'] ?? config['model'] ?? entry.key)
+        : (config['model'] ?? entry.key)).toString();
 
       Widget icon;
       if (isLocalLlama) {
@@ -715,6 +727,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
           style: TextStyle(color: textColor, fontSize: 13),
           items: models.map((model) {
             return DropdownMenuItem<String>(
+              // enabled: !(model.locked || model.premium),
               value: model.id,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -746,13 +759,104 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                       ),
                     ),
                   ],
+                  if (model.premium) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: .symmetric(horizontal: 5, vertical: 1.5),
+                      margin: .zero,
+                      decoration: BoxDecoration(
+                        color: Colors.deepOrange.withAlpha(30),
+                        borderRadius: .circular(5),
+                      ),
+                      child: Text(
+                        model.outOfCredits ? 'Out of credits' : 'pro',
+                        style: TextStyle(
+                          color: model.outOfCredits ? Colors.amber.shade900 : Colors.amber,
+                          fontSize: 11
+                        )
+                      ),
+                    )
+                  ],
+                  if (model.locked) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: .symmetric(horizontal: 5, vertical: 1.5),
+                      margin: .zero,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withAlpha(75),
+                        borderRadius: .circular(5),
+                      ),
+                      child: Row(
+                        spacing: 3,
+                        children: [
+                          Icon(Icons.lock, size: 12, color: Colors.grey[400]),
+                          Text('locked', style: TextStyle(color: Colors.grey[400], fontSize: 11.5)),
+                        ],
+                      ),
+                    )
+                  ],
                 ],
               ),
             );
           }).toList(),
+
           onChanged: (modelId) {
             if (modelId == null) return;
-            _updateBlocState(selectedModelId: modelId);
+            bool isCopilot = false;
+            final picked = models.firstWhere((m) {
+              final isPicked = m.id == modelId;
+              if (isPicked) isCopilot = m.isCopilot;
+              return isPicked;
+            });
+            if (picked.locked) {
+              final appTheme = context.read<AppThemeCubit>().state.appTheme;
+              showDialog(
+                context: context,
+                builder: (_) => AlertDialog(
+                  titleTextStyle: TextStyle(
+                    color: appTheme.selectScreenCardTextColor,
+                    fontSize: 20
+                  ),
+                  contentTextStyle: TextStyle(
+                    color: appTheme.selectScreenCardTextColor
+                  ),
+                  backgroundColor: appTheme.selectScreenCardsBg,
+                  title: Column(
+                    children: [
+                      Icon(Icons.warning_amber, color: Colors.amber),
+                      Center(child: Text("Model unavailable!")),
+                    ],
+                  ),
+                  content: SizedBox(
+                    height: 100,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const .symmetric(vertical: 12),
+                          child: Text(
+                            picked.locked
+                              ? 'This model needs a different Copilot plan'
+                              : 'Premium credits are used up until the quota resets'
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: ElevatedButton.styleFrom(
+                            padding: .zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: .circular(8)
+                            )
+                          ),
+                          child: Text("Ok"),
+                        )
+                      ]
+                    ),
+                  ),
+                )
+              );
+              return;
+            }
+            _updateBlocState(selectedModelId: modelId, isCopilot: isCopilot);
             final currentModelSelected = Map<String, dynamic>.from(aiState.modelSelected);
             currentModelSelected['chat'] = modelId;
             context.read<AIBloc>().add(ModelSelectEvent(currentModelSelected));
@@ -1056,9 +1160,13 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       final content = markdownBuffer.toString().trim();
       if (content.isNotEmpty) {
         widgets.add(
-          MarkdownBlock(
-            data: content,
-            config: config,
+          SelectableRegion(
+            selectionControls: MaterialTextSelectionControls(),
+            child: MarkdownBlock(
+              selectable: false,
+              data: content,
+              config: config,
+            ),
           ),
         );
       }
@@ -1759,6 +1867,12 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case OpenRouter():
       case FireWorks():
       case AimlApi():
+      case Hopscotch():
+      case MartLLM():
+      case TrustedRouter():
+      case Infer():
+      case GmiCloud():
+      case Bf16():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1829,6 +1943,12 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case OpenRouter():
       case FireWorks():
       case AimlApi():
+      case Hopscotch():
+      case MartLLM():
+      case TrustedRouter():
+      case Infer():
+      case GmiCloud():
+      case Bf16():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {
@@ -2187,7 +2307,6 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         }
       });
       
-      _updateBlocState(isGenerating: false);
     } catch (e, st) {
       _logChatError('sendCopilotChatPrompt', e, st);
       final currentSession = chatSessionBloc.state.currentSession;
@@ -2202,8 +2321,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
           chatSessionBloc.add(UpdateCurrentSession(conversations: updated));
         }
       }
-      
       _updateBlocState(isGenerating: false);
+    } finally {
+      copilotChatBloc.add(CopilotChatRefreshQuota(force: true));
     }
   }
 
@@ -2519,11 +2639,11 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       },
       child: BlocBuilder<AIChatUIBloc, AIChatUIState>(
         builder: (context, aiChatUIState) {
-          return BlocBuilder<AppThemeBloc, AppThemeState>(
+          return BlocBuilder<AppThemeCubit, AppThemeState>(
             builder: (context, appThemeState) {
               return BlocBuilder<AIBloc, AIState>(
                 builder: (context, aiState) {
-                  final Models? chatModel = aiState.chatModel;
+                  final Models? chatModel = aiState.chatModelFor(aiChatUIState.selectedModelId);
                   final bool externalModelConfigured = !(aiState.config.isEmpty || aiState.modelSelected.isEmpty);
 
                   return BlocBuilder<ChatSessionBloc, ChatSessionState>(
@@ -2613,7 +2733,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       textColor, 
                                                       isDark,
                                                       copilotSignedIn,
-                                                      aiChatUIState.selectedModelId,
+                                                      aiChatUIState.selectedModelId ?? aiState.modelSelected['chat'],
                                                     ),
                                                     Row(
                                                       children: [
@@ -2632,6 +2752,66 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                         ),
                                                       ],
                                                     ),
+                                                    if (copilotSignedIn && chatState.quota != null && isCopilotSelected)
+                                                      ((){
+                                                        final quotaInfo = _quotaInfo(chatState.quota!);
+                                                        final days = quotaInfo.resetDate?.difference(DateTime.now()).inDays;
+                                                        final pct = quotaInfo.premiumPercent.isInfinite
+                                                            ? 100.0
+                                                            : quotaInfo.premiumPercent.clamp(0.0, 100.0);
+
+                                                        final color = pct > 70
+                                                          ? Colors.blue
+                                                          : pct > 40
+                                                              ? Colors.yellow
+                                                              : pct > 15
+                                                                  ? Colors.amber
+                                                                  : Colors.red;
+                                                        return  Padding(
+                                                          padding: const EdgeInsets.only(top: 2, left: 4),
+                                                          child: DefaultTextStyle(
+                                                            style: TextStyle(
+                                                              color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150),
+                                                              fontSize: 10,
+                                                              fontWeight: .w600
+                                                            ),
+                                                            child: Column(
+                                                              crossAxisAlignment: .start,
+                                                              children: [
+                                                                Padding(
+                                                                  padding: const .symmetric(horizontal: 10, vertical: 3),
+                                                                  child: Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text("plan ・ ${quotaInfo.plan}"),
+                                                                      Text(quotaInfo.premiumPercent.isInfinite
+                                                                        ? 'Unlimited'
+                                                                        : '${pct.toStringAsFixed(0)}%'),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                                LinearPercentIndicator(
+                                                                  barRadius: .circular(5),
+                                                                  lineHeight: 8,
+                                                                  percent: pct/100,
+                                                                  animation: true,
+                                                                  progressColor: color,
+                                                                ),
+                                                                Padding(
+                                                                  padding: const .symmetric(horizontal: 10, vertical: 3),
+                                                                  child: Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text("Credits used:  ${quotaInfo.credits.used}/${quotaInfo.credits.total}"),
+                                                                      if(days != null) Text("Resets in: $days days"),
+                                                                    ],
+                                                                  ),
+                                                                )
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        );
+                                                      })()
                                                   ],
                                                 ),
                                                 const SizedBox(height: 8),
@@ -2752,12 +2932,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                 SizedBox(
                                                   height: 18,
                                                   width: 18,
-                                                  child: languages.firstWhere(
-                                                    (item) => item.extension.contains(
-                                                      path.extension(widget.filePath).isNotEmpty ? path.extension(widget.filePath).substring(1) : '',
-                                                    ),
-                                                    orElse: () => languages.first,
-                                                  ).icon,
+                                                  child: SvgPicture(fileToIcon(path.basename(widget.filePath))),
                                                 ),
                                                 SizedBox(width: 3),
                                                 Text(
@@ -2788,7 +2963,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                             ),
                                           ),
                                           Expanded(
-                                            child: BlocBuilder<ConfigBloc, ConfigState>(
+                                            child: BlocBuilder<ConfigCubit, ConfigState>(
                                               builder: (context, configState) {
                                                 final theme = getMergedHighlightThemes(
                                                   configState.codeForgeConfig
@@ -2822,8 +2997,9 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                                                       ? fileExtension.substring(1)
                                                       : fileExtension;
                                                     final previewLanguage = languages.singleWhere(
-                                                      (item) => extensionWithoutDot.isNotEmpty &&
-                                                          item.extension.contains(extensionWithoutDot),
+                                                      (item) {
+                                                        return extensionWithoutDot.isNotEmpty && item.extensions.contains(extensionWithoutDot);
+                                                      },
                                                       orElse: () => languages.first,
                                                     );
                                                     final config = isDark
@@ -2964,13 +3140,29 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
     );
   }
 
+  ({String plan, double premiumPercent, DateTime? resetDate, ({String? used, String? total}) credits}) _quotaInfo(CopilotQuota q) {
+    final plan = q.plan;
+    final premiumPercent = q.premiumUnlimited ? double.infinity : q.premiumPercentRemaining ?? 0.0;
+    final used = q.premiumCreditsUsed?.toStringAsFixed(0);
+    final total = q.premiumEntitlement?.toStringAsFixed(0);
+    return (
+      plan: plan,
+      premiumPercent: premiumPercent,
+      resetDate: q.resetDate,
+      credits : (
+        used: used,
+        total: total
+      )
+    );
+  }
+
   void _showHistoryDialog(BuildContext context, AppTheme appTheme, ChatSessionState initialState) {
     showDialog(
       context: context,
       builder: (dialogContext) => BlocBuilder<ChatSessionBloc, ChatSessionState>(
         builder: (context, sessionState) {
           return AlertDialog(
-            backgroundColor: appTheme.isDark ? const Color(0xff1e1e2e) : Colors.white,
+            backgroundColor: appTheme.isDark ? appTheme.selectScreenDrawerBg : Colors.white,
             title: Row(
               children: [
                 Icon(
@@ -3017,8 +3209,8 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
                       final isSelected = sessionState.currentSession?.id == session.id;
                       return Card(
                         color: isSelected
-                          ? (appTheme.isDark ? const Color(0xff3d3d5c) : Colors.blue.withAlpha(30))
-                          : (appTheme.isDark ? const Color(0xff2a2a3e) : Colors.grey.shade100),
+                          ? (appTheme.isDark ? appTheme.editorPageToolSelectedBgColor : Colors.blue.withAlpha(30))
+                          : (appTheme.isDark ? appTheme.selectScreenCardsBg : Colors.grey.shade100),
                         margin: const EdgeInsets.symmetric(vertical: 4),
                         child: ListTile(
                           leading: Icon(

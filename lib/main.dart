@@ -1,20 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:roxum/l10n/app_localizations.dart';
+import 'package:roxum/utils/extension_manager.dart';
+import 'package:roxum/utils/saf_write_back.dart';
 import 'bloc/repo_bloc/repo_bloc.dart';
 import 'bloc/ui_bloc/ui_bloc.dart';
 import 'ui/pages/start_screen.dart';
 import 'ui/widgets/system_edge_gesture_guard.dart';
 import 'utils/functions.dart';
 import 'utils/themes.dart';
-import 'terminal/terminal.dart';
+import 'utils/terminal/terminal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SafWriteBack.instance.loadAll();
+  await Hive.initFlutter();
+  await Hive.openBox('extensionRegistery');
   await migrateSharedStorageRoots();
   final recent = await getRecent();
   final appTheme = await getAppTheme();
@@ -57,13 +63,19 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  static const MethodChannel _systemUiChannel =
-      MethodChannel('roxum/system_ui');
+  static const MethodChannel _systemUiChannel = MethodChannel('roxum/system_ui');
+  final extensionManager = ExtensionManager();
 
   @override
   void initState() {
     super.initState();
     unawaited(_configureSystemUi());
+  }
+
+  @override
+  void dispose() {
+    extensionManager.stop();
+    super.dispose();
   }
 
   Future<void> _configureSystemUi() async {
@@ -79,36 +91,18 @@ class _MainAppState extends State<MainApp> {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => ConfigBloc(codeForgeConfig: jsonDecode(widget.codeForgeConfig))),
-        BlocProvider(create: (_) => FolderBloc()),
+        BlocProvider(create: (_) => ExtensionCubit(ExtensionManagerState(extensionManager))),
+        BlocProvider(create: (_) => ConfigCubit(jsonDecode(widget.codeForgeConfig))),
+        BlocProvider(create: (_) => FolderCubit()),
         BlocProvider(create: (_) => GitCommitBloc()),
         BlocProvider(create: (_) => RecentCubit(RecentState(recent: jsonDecode(widget.recent)))),
-        BlocProvider(create: (_) => AppThemeBloc(appTheme: themeMap[widget.appTheme]!)),
+        BlocProvider(create: (_) => AppThemeCubit(themeMap[widget.appTheme]!)),
         BlocProvider(create: (_) => WebViewBloc()),
-        BlocProvider(create: (_) => MenuSearchBloc()),
-        BlocProvider(create: (_) => DownloadManagerBloc()),
-        BlocProvider(create: (_) => PackageCatalogCubit()),
+        BlocProvider(create: (_) => MenuSearchCubit()),
+        BlocProvider(create: (_) => DownloadManagerCubit()),
         BlocProvider(create: (_) => GithubAuthCubit()),
         BlocProvider(create: (_) => ChatSessionBloc()..add(LoadChatSessions())),
-        BlocProvider(create: (_) => GeneralBloc({"autoSave": jsonDecode(widget.codeForgeConfig)['autoSave'] as bool})),
         BlocProvider(create: (_) => CopilotBloc()),
-        BlocProvider(create: (_) => TerminalSessionBloc(
-          initialFontSize: ((){
-            try {
-              final raw = context.read<ConfigBloc>().state.codeForgeConfig['terminalFontSize'];
-              if (raw is num) return raw.toDouble();
-              if (raw is String) return double.tryParse(raw) ?? 14.0;
-            } catch (_) {}
-            return 14.0;
-          })()
-        )),
-        BlocProvider(create: (context) => AIBloc(
-          jsonDecode(widget.aiConfig),
-          jsonDecode(widget.codeForgeConfig)['isAIEnabled'] as bool,
-          jsonDecode(widget.modelSelected),
-          jsonDecode(widget.codeForgeConfig)['manualCompletion'] as bool,
-          copilotBloc: context.read<CopilotBloc>(),
-        )),
         BlocProvider(create: (_) => CopilotChatBloc()),
         BlocProvider(create: (_) => LocalLlamaBloc()),
         BlocProvider(create: (_) => GgufDownloadCubit()),
@@ -116,8 +110,16 @@ class _MainAppState extends State<MainApp> {
         BlocProvider(create: (_) => TermuxCubit(widget.termuxInfo)),
         BlocProvider(create: (_) => CurrentlySelectedTerminalCubit()),
         BlocProvider(create: (_) => SelectedRuntimeEnvironmentCubit()),
+        BlocProvider(create: (_) => TerminalSessionBloc(initialFontSize: (jsonDecode(widget.codeForgeConfig)['terminalFontSize']) as double? ?? 12)),
+        BlocProvider(create: (context) => AIBloc(
+          jsonDecode(widget.aiConfig),
+          jsonDecode(widget.codeForgeConfig)['isAIEnabled'] as bool,
+          jsonDecode(widget.modelSelected),
+          jsonDecode(widget.codeForgeConfig)['manualCompletion'] as bool,
+          copilotBloc: context.read<CopilotBloc>(),
+        )),
       ],
-      child: BlocBuilder<AppThemeBloc, AppThemeState>(
+      child: BlocBuilder<AppThemeCubit, AppThemeState>(
         builder: (context, appThemeState) {
           context.read<GgufDownloadCubit>().onTaskCompleted = (task) async {
             final result = await GgufModel.registerGgufModelWithAI(task);
@@ -129,6 +131,7 @@ class _MainAppState extends State<MainApp> {
           };
           return MaterialApp(
             onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
+            scaffoldMessengerKey: ExtensionManager.messengerKey,
             theme: ThemeData(
               progressIndicatorTheme: progressTheme,
               popupMenuTheme: appThemeState.appTheme.popupBtnTheme,

@@ -6,10 +6,8 @@ class StackState {
 }
 
 class ConfigState {
-  final double fontSize;
   final Map<String, dynamic> codeForgeConfig;
   const ConfigState({
-    required this.fontSize,
     required this.codeForgeConfig
   });
   ConfigState copyWith({
@@ -17,20 +15,14 @@ class ConfigState {
     Map<String, dynamic>? codeForgeConfig
   }){
     return ConfigState(
-      fontSize: fontSize ?? this.fontSize,
       codeForgeConfig: codeForgeConfig ?? this.codeForgeConfig
     );
   }
 }
 
-class GeneralState{
-  final Map<String, dynamic> generalSettings;
-  GeneralState({required this.generalSettings});
-}
-
 class MenuSearchState {
-  final List<Card> searchedLangs;
-  const MenuSearchState({required this.searchedLangs});
+  final List<LanguageSpec> searchedLangs;
+  const MenuSearchState(this.searchedLangs);
 }
 
 class FindWordState {
@@ -166,6 +158,21 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
     case 'FireWorks': return FireWorks(apiKey: apiKey, model: modelName);
     case 'AI/ML API':
       return AimlApi(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : AimlApi.defaultModel);
+    case 'Hopscotch':
+      return Hopscotch(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Hopscotch.defaultModel);
+    case 'MartLLM':
+      return MartLLM(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : MartLLM.defaultModel);
+    case 'TrustedRouter':
+      return TrustedRouter(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : TrustedRouter.defaultModel);
+    case 'Infer':
+      return Infer(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Infer.defaultModel);
+    case GmiCloud.providerName:
+      return GmiCloud(
+        apiKey: apiKey.trim(),
+        model: modelName.trim().isEmpty ? GmiCloud.defaultModel : modelName.trim(),
+      );
+    case 'bf16.ai':
+      return Bf16(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Bf16.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;
@@ -266,6 +273,14 @@ class AIState {
         }
         return _modelFromConfig(config[modelSelected['chat']] as Map<String, dynamic>);
       })();
+
+  Models? chatModelFor(String? selectedId) {
+    if (selectedId == null || selectedId.isEmpty || selectedId == modelSelected['chat']) {
+      return chatModel;
+    }
+    final selected = config[selectedId];
+    return selected is Map<String, dynamic> ? _modelFromConfig(selected) : null;
+  }
 
   AIState copyWith({
     Map<String, dynamic>? config,
@@ -463,62 +478,6 @@ class DownloadManagerState {
   }
 }
 
-class PackageCatalogState {
-  final List<RunTime> runtimes;
-  final List<Extension> extensions;
-  final Set<String> runtimeUpdates;
-  final Set<String> extensionUpdates;
-  final bool isSyncing;
-  final bool remoteFetchFailed;
-  final bool usedRemote;
-
-  const PackageCatalogState({
-    required this.runtimes,
-    required this.extensions,
-    required this.runtimeUpdates,
-    required this.extensionUpdates,
-    required this.isSyncing,
-    required this.remoteFetchFailed,
-    required this.usedRemote,
-  });
-
-  factory PackageCatalogState.initial() {
-    return const PackageCatalogState(
-      runtimes: [],
-      extensions: [],
-      runtimeUpdates: {},
-      extensionUpdates: {},
-      isSyncing: false,
-      remoteFetchFailed: false,
-      usedRemote: false,
-    );
-  }
-
-  PackageCatalogState copyWith({
-    List<RunTime>? runtimes,
-    List<Extension>? extensions,
-    Set<String>? runtimeUpdates,
-    Set<String>? extensionUpdates,
-    bool? isSyncing,
-    bool? remoteFetchFailed,
-    bool? usedRemote,
-  }) {
-    return PackageCatalogState(
-      runtimes: runtimes ?? this.runtimes,
-      extensions: extensions ?? this.extensions,
-      runtimeUpdates: runtimeUpdates ?? this.runtimeUpdates,
-      extensionUpdates: extensionUpdates ?? this.extensionUpdates,
-      isSyncing: isSyncing ?? this.isSyncing,
-      remoteFetchFailed: remoteFetchFailed ?? this.remoteFetchFailed,
-      usedRemote: usedRemote ?? this.usedRemote,
-    );
-  }
-
-  bool get hasUpdates => runtimeUpdates.isNotEmpty || extensionUpdates.isNotEmpty;
-
-  int get totalUpdateCount => runtimeUpdates.length + extensionUpdates.length;
-}
-
 enum CopilotStatus {
   notInitialized,
   initializing,
@@ -587,6 +546,8 @@ class CopilotState {
   final String? error;
   final bool isInitialized;
   final bool isEnabled;
+  final bool isLspRunning;
+  final bool isLspStarting;
   final CopilotSignInPayload? signInPayload;
   final CopilotCompletionData? currentCompletion;
 
@@ -596,13 +557,13 @@ class CopilotState {
     this.error,
     this.isInitialized = false,
     this.isEnabled = true,
+    this.isLspRunning = false,
+    this.isLspStarting = false,
     this.signInPayload,
     this.currentCompletion,
   });
 
-  factory CopilotState.initial() => CopilotState(
-    status: CopilotStatus.notInitialized,
-  );
+  factory CopilotState.initial() => CopilotState(status: CopilotStatus.notInitialized);
 
   bool get isSignedIn => status == CopilotStatus.signedIn;
   bool get canUseCompletion => isSignedIn && isEnabled;
@@ -610,20 +571,26 @@ class CopilotState {
   CopilotState copyWith({
     CopilotStatus? status,
     String? user,
+    bool clearUser = false,
     String? error,
     bool? isInitialized,
     bool? isEnabled,
+    bool? isLspRunning,
+    bool? isLspStarting,
     CopilotSignInPayload? signInPayload,
+    bool clearSignInPayload = false,
     CopilotCompletionData? currentCompletion,
     bool clearCompletion = false,
   }) {
     return CopilotState(
       status: status ?? this.status,
-      user: user ?? this.user,
+      user: clearUser ? null : (user ?? this.user),
       error: error,
       isInitialized: isInitialized ?? this.isInitialized,
       isEnabled: isEnabled ?? this.isEnabled,
-      signInPayload: signInPayload ?? this.signInPayload,
+      isLspRunning: isLspRunning ?? this.isLspRunning,
+      isLspStarting: isLspStarting ?? this.isLspStarting,
+      signInPayload: clearSignInPayload ? null : (signInPayload ?? this.signInPayload),
       currentCompletion: clearCompletion ? null : (currentCompletion ?? this.currentCompletion),
     );
   }
@@ -631,10 +598,9 @@ class CopilotState {
 
 class CopilotChatState {
   final List<CopilotChatMessage> chatMessages;
-  final bool isChatStreaming;
-  final bool isFetchingModels;
-  final bool hasFetchedModels;
+  final bool isChatStreaming, isFetchingModels, hasFetchedModels;
   final List<Map<String, dynamic>> models;
+  final CopilotQuota? quota;
   final String? error;
 
   CopilotChatState({
@@ -643,6 +609,7 @@ class CopilotChatState {
     this.isFetchingModels = false,
     this.hasFetchedModels = false,
     this.models = const [],
+    this.quota,
     this.error,
   });
 
@@ -654,6 +621,7 @@ class CopilotChatState {
     bool? isFetchingModels,
     bool? hasFetchedModels,
     List<Map<String, dynamic>>? models,
+    CopilotQuota? quota,
     String? error,
   }) {
     return CopilotChatState(
@@ -662,6 +630,7 @@ class CopilotChatState {
       isFetchingModels: isFetchingModels ?? this.isFetchingModels,
       hasFetchedModels: hasFetchedModels ?? this.hasFetchedModels,
       models: models ?? this.models,
+      quota: quota ?? this.quota,
       error: error,
     );
   }
@@ -681,18 +650,25 @@ class TermuxState {
 
 class SelectedTerminalState {
   final int? currentlySelectedID;
-  final bool isTermux;
+  final bool isTermux, isBash;
 
   const SelectedTerminalState(
     this.currentlySelectedID,
-    {this.isTermux = false}
+    {
+      this.isTermux = false,
+      this.isBash = false
+    }
   );
 }
 
 class SelectedRunEnvironmentState {
-  final int? currentlyRuntimeID;
+  final int? currentRuntimeID;
+  final bool isTermux;
 
-  const SelectedRunEnvironmentState(this.currentlyRuntimeID);
+  const SelectedRunEnvironmentState(
+    this.currentRuntimeID,
+    this.isTermux
+  );
 }
 
 enum LocalLlamaStatus { idle, loading, ready, generating, error }
@@ -748,4 +724,10 @@ class GgufDownloadState {
       id: id ?? this.id
     );
   }
+}
+
+class ExtensionManagerState {
+  final ExtensionManager extManager;
+
+  new(this.extManager);
 }

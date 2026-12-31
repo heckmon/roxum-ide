@@ -1,0 +1,44 @@
+---
+title: events
+sidebar_position: 5
+description: Listen for editor and workspace events, and custom events.
+---
+
+# events
+
+Event listeners fire when something changes in the app. Each `on` call returns a `Disposable`.
+
+```ts
+import * as roxum from "roxum";
+```
+
+## Workspace events
+
+Listen through the `workspace` namespace. See [workspace](./workspace) for the full list of listeners and their payloads.
+
+```ts
+context.subscriptions.push(
+  roxum.workspace.onDidOpenTextDocument((doc) => console.log("opened", doc.fileName)),
+  roxum.workspace.onDidCloseTextDocument((id) => console.log("closed", id)),
+  roxum.workspace.onDidChangeTextDocument((event) => console.log("changed", event.document.path)),
+);
+```
+
+## Custom events
+
+```ts
+roxum.events.on(event: string, callback: (data: unknown) => void): Disposable
+```
+
+Custom events are delivered only to listeners in the same extension runtime. They are not a way to send data between the app and your webview. Use [webview messages](./webviews) for that.
+
+```ts
+const sub = roxum.events.on("my-extension.refresh", (data) => {
+  console.log("refresh requested", data);
+});
+context.subscriptions.push(sub);
+```
+
+## Cleanup
+
+Always add listeners to `context.subscriptions`. The host disposes them on unload, so you do not need to remove them in `deactivate()`.

@@ -9,12 +9,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import androidx.annotation.NonNull
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -26,20 +33,14 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
-import com.google.android.play.core.splitcompat.SplitCompat
+import org.json.JSONObject
+import com.roxum.downloader.DownloadPlugin
 
 class MainActivity : FlutterActivity() {
     private val TAG = "MainActivity"
@@ -49,18 +50,20 @@ class MainActivity : FlutterActivity() {
     private val PFD_EVENTS_CHANNEL = "roxum/pfd_events"
     private val SYSTEM_UI_CHANNEL = "roxum/system_ui"
     private val PICK_DIR_REQUEST = 9001
-
+    private val PICK_FILE_REQUEST = 9002
+    private val CREATE_FILE_REQUEST = 9003
+    private val applyNavigation = Runnable { applyImmersiveNavigation() }
+    private val pendingOpenFiles = Collections.synchronizedList(mutableListOf<String>())
+    private val modelFds = mutableMapOf<String, ParcelFileDescriptor>()
+    private var pendingCreateResult: MethodChannel.Result? = null
+    private var pendingCreateBytes: ByteArray? = null
+    private var pendingSafFileResult: MethodChannel.Result? = null
     private var immersiveNavigationEnabled = false
     private var imeVisible = false
-    private var systemNavigationBarVisible =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+    private var systemNavigationBarVisible = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
     private var consumingBarTouch = false
-    private val applyNavigation = Runnable { applyImmersiveNavigation() }
-
     private var pendingSafResult: MethodChannel.Result? = null
     private var pfdEventSink: EventChannel.EventSink? = null
-    private val pendingOpenFiles = Collections.synchronizedList(mutableListOf<String>())
-    private lateinit var splitInstallService: SplitInstallService
 
     private data class ProgressDialogHandle(
         val dialog: AlertDialog,
@@ -69,14 +72,8 @@ class MainActivity : FlutterActivity() {
         val percentView: TextView,
     )
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(newBase)
-        SplitCompat.installActivity(this)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        splitInstallService = SplitInstallService(applicationContext)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
                 val hidden =
@@ -174,7 +171,6 @@ class MainActivity : FlutterActivity() {
         return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
-    /** Keeps touches in the visible navigation bar band out of the app. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!immersiveNavigationEnabled || imeVisible) {
             consumingBarTouch = false
@@ -223,16 +219,14 @@ class MainActivity : FlutterActivity() {
             controller.hide(WindowInsetsCompat.Type.navigationBars())
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            val hidden =
-                window.decorView.systemUiVisibility and
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
+            val hidden = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0
             systemNavigationBarVisible = !hidden
         }
     }
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-
+        DownloadPlugin.register(flutterEngine, applicationContext)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CORE_CHANNEL
@@ -247,6 +241,10 @@ class MainActivity : FlutterActivity() {
                 "getExtMediaPath" -> {
                     val mediaDir = context.getExternalMediaDirs().firstOrNull()
                     result.success(mediaDir?.absolutePath ?: "")
+                }
+                "getExtFilePath" -> {
+                    val fileDir = getExternalFilesDir(null)
+                    result.success(fileDir?.absolutePath ?: "")
                 }
                 else ->
                     result.notImplemented()
@@ -302,6 +300,40 @@ class MainActivity : FlutterActivity() {
             SAF_CHANNEL
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "createSafFile" -> {
+                    if (pendingCreateResult != null) {
+                        result.error("BUSY", "Picker already active", null)
+                        return@setMethodCallHandler
+                    }
+                    val name = call.argument<String>("fileName") ?: "file"
+                    pendingCreateBytes = call.argument<ByteArray>("bytes")
+                    pendingCreateResult = result
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, name)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, CREATE_FILE_REQUEST)
+                }
+
+                "pickSafFile" -> {
+                    if (pendingSafFileResult != null) {
+                        result.error("BUSY", "Picker already active", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingSafFileResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        )
+                    }
+                    startActivityForResult(intent, PICK_FILE_REQUEST)
+                }
 
                 "pickSafDir" -> {
                     if (pendingSafResult != null) {
@@ -312,6 +344,28 @@ class MainActivity : FlutterActivity() {
                     launchSafPicker()
                 }
 
+               "readSafFileToLocal" -> {
+                    val uriStr = call.argument<String>("uri")
+                    val localPath = call.argument<String>("localPath")
+                    if (uriStr == null || localPath == null) {
+                        result.error("BAD_ARGS", "uri and localPath are required", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val input = contentResolver.openInputStream(Uri.parse(uriStr))
+                                ?: throw IllegalStateException("Unable to open SAF input stream for $uriStr")
+                            val target = File(localPath)
+                            target.parentFile?.mkdirs()
+                            input.use { src -> target.outputStream().use { out -> src.copyTo(out) } }
+                            runOnUiThread { result.success(true) }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "readSafFileToLocal failed", e)
+                            runOnUiThread { result.error("READ_FAILED", e.message ?: e.javaClass.simpleName, null) }
+                        }
+                    }.start()
+                }
+                
                 "cloneSafDir" -> {
                     val uriStr = call.argument<String>("uri")
                     if (uriStr == null) {
@@ -333,6 +387,29 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }.start()
+                }
+
+                "openModelFd" -> {
+                    val uriStr = call.argument<String>("uri")
+                    if (uriStr == null) {
+                        result.error("BAD_ARGS", "uri required", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val pfd = contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")
+                            ?: throw IllegalStateException("Unable to open model")
+                        modelFds[uriStr]?.close()
+                        modelFds[uriStr] = pfd
+                        result.success("/proc/self/fd/${pfd.fd}")
+                    } catch (e: Exception) {
+                        result.error("OPEN_FAILED", e.message, null)
+                    }
+                }
+
+                "closeModelFd" -> {
+                    val uriStr = call.argument<String>("uri")
+                    modelFds.remove(uriStr)?.close()
+                    result.success(null)
                 }
 
                 "syncImportedItem" -> {
@@ -374,70 +451,6 @@ class MainActivity : FlutterActivity() {
                 pfdEventSink = null
             }
         })
-
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            PFD_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "isModuleInstalled" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-                    result.success(splitInstallService.isModuleInstalled(moduleName))
-                }
-
-                "installModule" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-
-                    splitInstallService.installModule(moduleName) { state ->
-                        runOnUiThread {
-                            pfdEventSink?.success(state)
-                        }
-                    }
-
-                    result.success(true)
-                }
-
-                "uninstallModule" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    if (moduleName.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName is required", null)
-                        return@setMethodCallHandler
-                    }
-                    splitInstallService.uninstallModule(moduleName)
-                    result.success(true)
-                }
-
-                "copyModuleAssetToPath" -> {
-                    val moduleName = call.argument<String>("moduleName")
-                    val assetName = call.argument<String>("assetName")
-                    val targetPath = call.argument<String>("targetPath")
-                    if (moduleName.isNullOrBlank() || assetName.isNullOrBlank() || targetPath.isNullOrBlank()) {
-                        result.error("BAD_ARGS", "moduleName, assetName and targetPath are required", null)
-                        return@setMethodCallHandler
-                    }
-                    try {
-                        val copied = copyModuleAssetToPath(moduleName, assetName, targetPath)
-                        if (!copied) {
-                            result.error("ASSET_NOT_FOUND", "Could not find $assetName in module $moduleName assets", null)
-                            return@setMethodCallHandler
-                        }
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("COPY_FAILED", e.message, null)
-                    }
-                }
-
-                else -> result.notImplemented()
-            }
-        }
     }
 
     override fun onDestroy() {
@@ -445,15 +458,19 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             window.decorView.setOnSystemUiVisibilityChangeListener(null)
         }
-        splitInstallService.unregisterListener()
-        pfdEventSink = null
         super.onDestroy()
     }
+
+    private fun uriHash(s: String): String = java.security.MessageDigest.getInstance("SHA-1")
+        .digest(s.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+        .take(16)
 
     private fun launchSafPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
             )
         }
@@ -466,6 +483,51 @@ class MainActivity : FlutterActivity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == CREATE_FILE_REQUEST) {
+            val result = pendingCreateResult
+            val bytes = pendingCreateBytes
+            pendingCreateResult = null
+            pendingCreateBytes = null
+            val uri = data?.data
+            if (result == null) return
+            if (resultCode != Activity.RESULT_OK || uri == null || bytes == null) {
+                result.success(null)
+                return
+            }
+            try {
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Unable to open output")
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                result.success(uri.toString())
+            } catch (e: Exception) {
+                result.error("WRITE_FAILED", e.message, null)
+            }
+            return
+        }
+
+        if (requestCode == PICK_FILE_REQUEST) {
+            val result = pendingSafFileResult
+            pendingSafFileResult = null
+            val uri = data?.data
+            if (result == null) return
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                result.success(null)
+                return
+            }
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            result.success(mapOf(
+                "uri" to uri.toString(),
+                "name" to (queryDisplayName(uri) ?: "file"),
+            ))
+            return
+        }
 
         if (requestCode != PICK_DIR_REQUEST) return
 
@@ -484,7 +546,7 @@ class MainActivity : FlutterActivity() {
 
         contentResolver.takePersistableUriPermission(
             uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
 
         result.success(uri.toString())
@@ -492,17 +554,19 @@ class MainActivity : FlutterActivity() {
 
 
     private fun cloneSafDir(treeUri: Uri, progress: ProgressDialogHandle): String {
-        val src = DocumentFile.fromTreeUri(this, treeUri)
-            ?: throw IllegalArgumentException("Invalid SAF tree URI")
+        val src = DocumentFile.fromTreeUri(this, treeUri) ?: throw IllegalArgumentException("Invalid SAF tree URI")
 
         val projectsRoot = File("/storage/emulated/0/Android/media/$packageName/Projects")
         if (!projectsRoot.exists()) projectsRoot.mkdirs()
 
-        val target = File(projectsRoot, src.name ?: "ImportedProject")
+        val name = src.name ?: "ImportedProject"
+        val target = uniqueProjectDir(projectsRoot, name, treeUri.toString())
         val totalBytes = calculateDocumentBytes(src)
         val copiedBytes = AtomicLong(0L)
+        val manifest = mutableMapOf<String, String>()
+
         updateProgressDialog(progress, "Importing folder...", 0L, totalBytes)
-        copySafRecursive(src, target, progress, totalBytes, copiedBytes)
+        copySafRecursive(src, target, progress, totalBytes, copiedBytes, manifest)
         writeSourceMetadata(
             File(target, ".roxum_source.json"),
             treeUri.toString(),
@@ -510,8 +574,18 @@ class MainActivity : FlutterActivity() {
             "directory",
             target.absolutePath,
         )
-
+        writeManifest(File(target, ".roxum_manifest.json"), manifest)
         return target.absolutePath
+    }
+
+    private fun writeManifest(file: File, manifest: Map<String, String>) {
+        val json = JSONObject()
+        manifest.forEach { (localPath, uri) ->
+            if (!localPath.contains("/.git/") && !localPath.endsWith("/.git")) {
+                json.put(localPath, uri)
+            }
+        }
+        file.writeText(json.toString())
     }
 
     private fun calculateDocumentBytes(src: DocumentFile): Long {
@@ -528,14 +602,17 @@ class MainActivity : FlutterActivity() {
         progress: ProgressDialogHandle,
         totalBytes: Long?,
         copiedBytes: AtomicLong,
+        manifest: MutableMap<String, String>,
     ) {
         if (src.isDirectory) {
             if (!dest.exists()) dest.mkdirs()
             src.listFiles().forEach { child ->
                 val childDest = File(dest, child.name ?: "unknown")
-                copySafRecursive(child, childDest, progress, totalBytes, copiedBytes)
+                copySafRecursive(child, childDest, progress, totalBytes, copiedBytes, manifest)
             }
         } else {
+            dest.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            manifest[dest.absolutePath] = src.uri.toString()
             dest.parentFile?.let {
                 if (!it.exists()) it.mkdirs()
             }
@@ -556,10 +633,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun syncFileToUri(localFile: File, sourceUri: Uri) {
+        val bytes = localFile.readBytes()
         contentResolver.openOutputStream(sourceUri, "wt")?.use { output ->
-            localFile.inputStream().use { input ->
-                input.copyTo(output)
-            }
+            output.write(bytes)
         } ?: throw IllegalStateException("Unable to open SAF output stream")
     }
 
@@ -610,32 +686,6 @@ class MainActivity : FlutterActivity() {
                 input.copyTo(output)
             }
         } ?: throw IllegalStateException("Unable to open SAF output stream for $name")
-    }
-
-    private fun copyModuleAssetToPath(moduleName: String, assetName: String, targetPath: String): Boolean {
-        splitInstallService.refreshSplitCompat()
-        SplitCompat.installActivity(this)
-
-        val candidates = listOf(
-            "assets/$assetName",
-            assetName,
-            "$moduleName/$assetName",
-        )
-
-        val inputStream = candidates.firstNotNullOfOrNull { candidate ->
-            runCatching { assets.open(candidate) }.getOrNull()
-        } ?: throw Exception("Asset '$assetName' not found in any candidate path: ${candidates.joinToString()}")
-
-        val outputFile = File(targetPath)
-        outputFile.parentFile?.mkdirs()
-
-        inputStream.use { input ->
-            FileOutputStream(outputFile).use { output ->
-                input.copyTo(output)
-            }
-        }
-
-        return true
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -916,6 +966,22 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun uniqueProjectDir(root: File, baseName: String, treeUri: String): File {
+        val existing = root.listFiles()?.firstOrNull { dir ->
+            val meta = File(dir, ".roxum_source.json")
+            meta.exists() && JSONObject(meta.readText()).optString("sourceUri") == treeUri
+        }
+        if (existing != null) return existing
+
+        var candidate = File(root, baseName)
+        var i = 2
+        while (candidate.exists()) {
+            candidate = File(root, "$baseName-$i")
+            i++
+        }
+        return candidate
     }
 
     private fun buildUniqueFile(directory: File, baseName: String): File {

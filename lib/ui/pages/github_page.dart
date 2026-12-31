@@ -323,7 +323,7 @@ class _GithubPageState extends State<GithubPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.read<AppThemeBloc>().state.appTheme;
+    final appTheme = context.read<AppThemeCubit>().state.appTheme;
     
     return Scaffold(
       backgroundColor: appTheme.isDark ? const Color(0xff1a1a1a) : const Color(0xfff5f5f5),

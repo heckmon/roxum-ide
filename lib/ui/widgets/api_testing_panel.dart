@@ -199,8 +199,7 @@ class APITesting extends StatelessWidget {
                                   style: TextStyle(
                                     color: appTheme.selectScreenCardTextColor,
                                   ),
-                                  controller: paramControllers.keys
-                                      .toList()[index],
+                                  controller: paramControllers.keys.toList()[index],
                                   textAlignVertical: TextAlignVertical.top,
                                   decoration: const InputDecoration(
                                     contentPadding: EdgeInsets.symmetric(
@@ -224,8 +223,7 @@ class APITesting extends StatelessWidget {
                                   style: TextStyle(
                                     color: appTheme.selectScreenCardTextColor,
                                   ),
-                                  controller: paramControllers.values
-                                      .toList()[index],
+                                  controller: paramControllers.values.toList()[index],
                                   textAlignVertical: TextAlignVertical.top,
                                   decoration: const InputDecoration(
                                     contentPadding: EdgeInsets.symmetric(
@@ -259,9 +257,7 @@ class APITesting extends StatelessWidget {
                                   context.read<ApiBloc>().add(
                                     GetParams(params: params),
                                   );
-                                  String baseUrl = apiUrlController.text.split(
-                                    '?',
-                                  )[0];
+                                  String baseUrl = apiUrlController.text.split('?')[0];
                                   String queryString = '';
                                   if (params.isNotEmpty) {
                                     queryString = params.entries.map((entry) =>'${entry.key}=${entry.value}').join('&');
