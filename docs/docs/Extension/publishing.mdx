@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 # Publishing an extension
 
-Roxum extensions are published through the public registry at [roxum-core/roxum-extensions](https://github.com/roxum-core/roxum-extensions) (the actual repo name may differ; check before you publish). The registry does not host your code. It records where your extension lives, which commit to use, and nothing else. Your code stays in your own repository, and the Roxum IDE downloads it from there.
+Roxum extensions are published through the public registry at [roxum-extensions](https://github.com/heckmon/roxum-extensions). The registry does not host your code. It records where your extension lives, which commit to use, and nothing else. Your code stays in your own repository, and the Roxum IDE downloads it from there.
 
 This page covers the whole process: project setup, what the build produces, how to submit an entry, what the automated checks enforce, how updates and removals work, and how to fix the most common errors.
 
@@ -45,9 +45,9 @@ Before you submit, make sure that:
 Create a project with the Roxum CLI:
 
 ```bash
-bunx roxum-dev init my-extension
+npx @roxum/extension-sdk init my-extension
 cd my-extension
-bun install
+npm install
 ```
 
 The generator writes a `package.json`, a `tsconfig.json`, a `src/extension.ts` entry point, a `panels/` folder, and a `.gitignore`.
@@ -58,11 +58,11 @@ A typical `package.json` looks like this:
 
 ```json
 {
-  "name": "roxum-python",
+  "name": "roxum-js",
   "version": "0.1.0",
   "publisher": "heckmon",
-  "displayName": "Roxum Python",
-  "description": "Python runtime and language support for Roxum IDE",
+  "displayName": "Roxum ESLint",
+  "description": "JS runtime and language support for Roxum IDE",
   "icon": "assets/icon.svg",
   "main": "dist/extension.js",
   "private": true,
@@ -77,8 +77,8 @@ A typical `package.json` looks like this:
     "contributes": {
       "sidebarPanels": [
         {
-          "id": "heckmon.roxum-python.panel",
-          "title": "roxum-python",
+          "id": "heckmon.roxum-js.panel",
+          "title": "roxum-js",
           "html": "panels/index.html"
         }
       ]
@@ -109,7 +109,7 @@ Fields you leave out are simply not published. Nothing is written as `null`.
 ### Build the extension
 
 ```bash
-bun run build
+npm run build
 ```
 
 This runs the typecheck, then bundles `src/extension.ts` into `dist/extension.js`. The bundle is a single ES module that targets the QuickJS engine used by the IDE. Node and Bun APIs are not available at runtime, so do not import them.
@@ -144,7 +144,8 @@ To make sure the commit exists on GitHub, check it from another clone or open it
 
 ## Monorepos and subdirectories
 
-Several extensions can share one repository. Put each extension in its own folder, with its own `package.json`:
+Several extensions can share one repository. Put each extension in its own folder, with its own `package.json`.  
+This is how the roxum-core repo hosts multiple extension:
 
 ```
 roxum-core/
@@ -180,8 +181,16 @@ Create `extensions/<name>.json` with exactly these fields:
 
 ```json
 {
-  "repo": "https://github.com/heckmon/roxum-core",
-  "path": "roxum-python",
+  "repo": "https://github.com/<usernam>/<my-extension>",
+  "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
+}
+```
+
+If you have a single mono repo with multiple extensions like the [roxum-core](https://github,com/heckmon/roxum-core), specify the path. For example:
+```json
+{
+  "repo": "https://github.com/<usernam>/<repo>",
+  "path": "my-ext1",
   "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
 }
 ```

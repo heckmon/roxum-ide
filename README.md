@@ -7,57 +7,26 @@
 # Roxum IDE
 
 Roxum IDE is a mobile-first code editor and mini IDE for Android, built with Flutter.
-It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runtime downloads, and deep customization in one app.
+It comes with a full blown alpine linux backend, Git/GitHub tooling, AI assistance, and deep customization in one app.
 
 #### Roxum uses the powerful [code_forge](https://github.com/heckmon/code_forge) package as the editor engine.
+
+## Availability
+Currently, roxum is available in playstore and github releases only, and will be pubslished in F-droid and other app stores soon. <br>
 
 <a href="https://play.google.com/store/apps/details?id=com.roxum">
   <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="60">
 </a>
 
-> [!NOTE]
-> The current version has several issues and is quite bulky for non-playstore users.
->
-> The upcoming v3.0.0 release aims to address these issues. However, some planned changes may conflict with Google Play policies. Consequently, future versions of Roxum may move from the Play Store to F-Droid and GitHub Releases.
-
 ---
 
-<details>
-<summary><h2>What's coming in v3.0.0?</h2></summary>
-
-### rox – The Roxum Package Manager
-
-- Install a wide range of Linux tools instead of being restricted to predefined compilers.
-- This approach may conflict with [Google Play policies](https://support.google.com/googleplay/android-developer/answer/16559646).
-
-### Custom Extension Support
-
-- Build custom extensions, similar to VS Code.
-- Install extensions developed by other users through the in-app extension store.
-- Lua will be the extension scripting language, similar to Neovim.
-
-</details>
-
+## What's new in 3.0.0:
+  - Replaced bundled compilers and runtimes with [Alpine linux](https://alpinelinux.org/).
+  - VSCode like js/ts extension API. Create and publish your own extensions to the [roxum-registery](https://github.com/heckmon/roxum-extensions).
+  - Fixed copilot auth errors and added new usage indicator.
+  - Added third party AI providers via #71, #72, #73, #75, #76 and #77.
 ---
 
-## Feature list:
-- **Completely free and open source.**
-- **Built-in Termux support for using Termux as a backend.**
-- **Download or load local GGUF LLM models for offline chat and code completion.**
-- **Offline compilers and extensions for popular languages.**
-- **245 built-in themes and, an option for creating custom themes.**
-- **Built-in terminal.**
-- **A powerful editor backend using rope and sum tree data structures, similar to the zed editor.**
-- **AI Code Completion.**
-- **LSP support (suggesions, completions, error highlighting, hover info, etc).**
-- **Git and Github intergration.**
-- **SSH support for connecting with remote systems.**  
-- **Intergrate with external AI providers for agentic editing.**
-
-## What's new in 2.14.1:
-  - ENHANCEMENT: Added AI/ML API via [#68](https://github.com/heckmon/roxum-ide/pull/68).
-
----
 ### Gallery
 
  <table>
@@ -68,8 +37,8 @@ It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runt
     <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/rt-roxum.jpg" width="100%"></td>
   </tr>
   <tr>
-    <td><img src="https://lh3.googleusercontent.com/o8_GNH3SBQnbnrJWduWE9xbW-RF8NBO3iphBx1mEc_gVYbSkyAGZyy5zEcMTGupt_1oCQipOpZMwbjlhJgbjyEs" width="100%"></td>
-    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/ext.jpg" width="100%"></td>
+    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/alpine.jpg" width="100%"></td>
+    <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/mktplace.jpg" width="100%"></td>
     <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/diag.jpg" width="100%"></td>
     <td><img src="https://raw.githubusercontent.com/heckmon/android-arm64-shared-libraries/refs/heads/main/scrnshots/accnt.jpg" width="100%"></td>
   </tr>
@@ -89,56 +58,23 @@ It combines editing, terminal workflows, Git/GitHub tooling, AI assistance, runt
 </table> 
 
 ---
-<br>
-
-# If playstore isn't accessible in your country:
-## Download the full apk from [releases](https://github.com/heckmon/roxum-ide/releases)
-
-#### OR
 
 ## Build from source
 
-This section is intended for users from countries like China where the Play Store isn't accessible. Otherwise, it is recommended to download the full-featured APK from the Play Store as mentioned above.<br>
-
 Clone this repo, then:
-
-Make sure that [git-lfs](https://git-lfs.com/) is installed in your system and accessible via the `path`. Don't skip this step; the compilers and interpreters are stored in the GitHub large file storage.
-#### 1) Build the app as an `aab` bundle.
-
-> [!NOTE]
-> 
-> To include all compilers, interpreters and extensions in the build, we build it as a standalone `aab` file, which is bigger compared to the APK downloaded from the Play Store. The Play Store build is smaller because these external dependencies are downloaded on demand when the user requests the particular compiler/interpreter/extension.
 
 Make sure to install necessary Flutter and Android development tools before starting.
 
-### With flutter
+### To run the app in an emulator or physical device:
 ```bash
 flutter run
 ```
----
-### OR
 
-### With gradlew
-
+### To build the apk:
 ```bash
-cd android && ./gradlew -Ptarget-platform=android-arm64 :app:bundleRelease
+flutter build apk --release
 ```
-This will generate the output file in `build/app/outputs/bundle/release/app-release.aab`
-
-#### 2) Creating APK from AAB
-To install aab in your device, it needs to be converted to apk first. For that, download the latest bundletool from the official repo:
-https://github.com/google/bundletool/releases
-
-Then build the APK:
-```bash
-java -jar path/to/bundletool.jar build-apks --bundle=your_app/build/app/outputs/bundle/release/app-release.aab --output=output.apks --mode=universal
-```
-This will generate a file called output.apks in the current directory
-#### 3) Then install the apks:
-Make sure that you are connected to an emulator or physical device via `adb`.
-```bash
-java -jar /path/to/bundletool.jar install-apks --apks=output.apks
-```
+This will generate the apk in the `build` directory.
 ---
 
 Special Thanks ♥️
