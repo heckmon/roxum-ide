@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          lfs: true
+          fetch-depth: 0
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -46,7 +46,7 @@ jobs:
 
           content = Path("pubspec.yaml").read_text()
           match = re.search(
-              r"(?m)^version:\s*[\"']?([^\"'\s#]+)",
+              r"(?m)^version:\s*['\"]?([^'\"\s#]+)",
               content
           )
 
@@ -106,64 +106,56 @@ jobs:
 
           echo "Release signing configured."
 
-      - name: Build Release AAB
+      - name: Build Release APK
         run: |
           set -e
 
-          chmod +x android/gradlew
+          flutter build apk --release
 
-          cd android
-          ./gradlew :app:bundleRelease
-
-      - name: Download Bundletool
-        run: |
-          set -e
-
-          URL=$(curl -fsSL \
-            https://api.github.com/repos/google/bundletool/releases/latest \
-            | jq -r '.assets[] |
-              select(.name | test("^bundletool-all-.*\\.jar$")) |
-              .browser_download_url' | head -n 1)
-
-          test -n "$URL"
-          test "$URL" != "null"
-
-          curl -fL "$URL" -o bundletool.jar
-
-      - name: Build Universal APK
-        env:
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ALIAS }}
-        run: |
-          set -e
-
-          KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
-          SIGNED_AAB="build/app/outputs/bundle/release/app-release.aab"
-
-          printf '%s' "$KEY_STORE_PASSWORD" > "$RUNNER_TEMP/ks-pass"
-          printf '%s' "$KEY_PASSWORD" > "$RUNNER_TEMP/key-pass"
-
-          test -f "$SIGNED_AAB"
-          test -f "$KEYSTORE_PATH"
-
-          java -jar bundletool.jar build-apks \
-            --bundle="$SIGNED_AAB" \
-            --output=output.apks \
-            --mode=universal \
-            --ks="$KEYSTORE_PATH" \
-            --ks-pass=file:"$RUNNER_TEMP/ks-pass" \
-            --ks-key-alias="$KEY_ALIAS" \
-            --key-pass=file:"$RUNNER_TEMP/key-pass" \
-            --overwrite
-
-          unzip -p output.apks universal.apk > roxum-full.apk
+          cp build/app/outputs/flutter-apk/app-release.apk roxum-full.apk
 
           test -s roxum-full.apk
 
-          APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/apksigner"
+      - name: Build Release App Bundle
+        run: |
+          set -e
 
-          "$APKSIGNER" verify --verbose roxum-full.apk
+          flutter build appbundle --release
+
+          test -s build/app/outputs/bundle/release/app-release.aab
+
+      - name: Generate Release Notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+
+          mkdir -p distribution/whatsnew
+
+          gh api \
+            "repos/${{ github.repository }}/releases/generate-notes" \
+            -f tag_name="${{ github.ref_name }}" \
+            > "$RUNNER_TEMP/release-notes.json"
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.json"
+          data = json.loads(path.read_text())
+
+          notes = data.get("body", "").strip()
+
+          if not notes:
+              notes = "See the commits for details about this release."
+
+          Path("distribution/whatsnew/whatsnew-en-US").write_text(
+              notes + "\n"
+          )
+
+          print(notes)
+          PY
 
       - name: Publish to Google Play
         uses: r0adkll/upload-google-play@v1
@@ -177,7 +169,7 @@ jobs:
 
           whatsNewDirectory: distribution/whatsnew
 
-      - name: Publish Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -186,5 +178,5 @@ jobs:
           generate_release_notes: false
           draft: false
           files: |
-            build/app/outputs/bundle/release/app-release.aab
             roxum-full.apk
+            build/app/outputs/bundle/release/app-release.aab
