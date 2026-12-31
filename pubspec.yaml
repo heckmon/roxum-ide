@@ -8,11 +8,11 @@ environment:
 
 dependencies:
   android_intent_plus: ^6.0.0
-  archive: ^4.8.0
+  archive: ^4.8.3
   bloc: ^9.2.3
   code_forge: ^12.4.1
   cryptography: ^2.9.0
-  dartssh2: ^4.5.0
+  dartssh2: ^4.6.0
   diff_match_patch: ^0.4.1
   equatable: ^3.0.0
   flterm: ^0.0.6
@@ -26,7 +26,7 @@ dependencies:
   flutter_svg: ^2.6.0
   flutter_web_auth_2: ^6.1.0
   font_awesome_flutter: ^11.0.0
-  hive_ce_flutter: ^2.6.4
+  hive_ce_flutter: ^2.8.0
   html: ^0.15.8
   http: ^1.7.0
   intl: ^0.20.2
@@ -35,7 +35,7 @@ dependencies:
   markdown_widget: ^2.3.2+8
   material_ui: any
   path: ^1.9.0
-  percent_indicator: ^4.2.5
+  percent_indicator: ^4.2.6
   permission_handler: ^13.1.1
   re_highlight: ^0.0.3
   shared_preferences: ^2.5.6
@@ -44,7 +44,7 @@ dependencies:
   url_launcher: ^6.3.3
   vector_math: ^2.4.4
   vscode_material_icon_theme: ^5.37.0
-  zikzak_inappwebview: ^6.8.0
+  zikzak_inappwebview: ^6.8.2
 
 dev_dependencies:
   flutter_lints: ^6.0.0

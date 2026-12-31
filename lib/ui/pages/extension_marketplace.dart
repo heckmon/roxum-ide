@@ -184,7 +184,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                                 )
                               else
                                 for (final ext in filtered)
-                                  _ExtensionCard(ext: ext, appTheme: appTheme),
+                                  _ExtensionCard(key: ValueKey(ext.id), ext: ext, appTheme: appTheme),
                             ],
                           );
                         },
@@ -416,14 +416,23 @@ Widget? _buildIcon(String? icon) {
   return null;
 }
 
-class _ExtensionCard extends StatelessWidget {
-  const _ExtensionCard({required this.ext, required this.appTheme});
+class _ExtensionCard extends StatefulWidget {
+  const _ExtensionCard({super.key, required this.ext, required this.appTheme});
 
   final Extension ext;
   final AppTheme appTheme;
 
   @override
+  State<_ExtensionCard> createState() => _ExtensionCardState();
+}
+
+class _ExtensionCardState extends State<_ExtensionCard> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final ext = widget.ext;
+    final appTheme = widget.appTheme;
     final manager = context.read<ExtensionCubit>().state.extManager;
 
     return AnimatedBuilder(
@@ -439,13 +448,9 @@ class _ExtensionCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  enabled: !busy,
-                  onTap: busy ? null : () => _showDetails(context, manager),
+                  onTap: () => _showDetails(context, manager),
                   leading: _buildIcon(ext.icon),
-                  title: Text(
-                    ext.name,
-                    maxLines: 1, overflow: .ellipsis
-                  ),
+                  title: Text(ext.name, maxLines: 1, overflow: .ellipsis),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 3),
                     child: Column(
@@ -476,22 +481,48 @@ class _ExtensionCard extends StatelessWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(ext.author,
-                                  style: TextStyle(
-                                      color: Colors.blue.shade600,
-                                      fontSize: 12)),
+                                style: TextStyle(
+                                  color: Colors.blue.shade600,
+                                  fontSize: 12)
+                                ),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  trailing: installed
-                    ? IconButton(
-                        tooltip: 'Uninstall',
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () => _uninstall(context, manager),
+                  trailing: busy
+                      ? IconButton(
+                          tooltip: _expanded ? 'Hide logs' : 'Show logs',
+                          icon: AnimatedRotation(
+                            turns: _expanded ? 0.5 : 0,
+                            duration: const Duration(milliseconds: 200),
+                            child: Icon(
+                              Icons.expand_more,
+                              color: appTheme.selectScreenCardTextColor,
+                            ),
+                          ),
+                          onPressed: () => setState(() => _expanded = !_expanded),
+                        )
+                      : installed
+                          ? IconButton(
+                              tooltip: 'Uninstall',
+                              icon: const Icon(Icons.delete_outline, color: Colors.red),
+                              onPressed: () => _uninstall(context, manager),
+                            )
+                          : null,
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeInOut,
+                  alignment: Alignment.topCenter,
+                  child: busy && _expanded
+                    ? _InstallLogPanel(
+                        extId: ext.id,
+                        manager: manager,
+                        appTheme: appTheme,
                       )
-                    : null,
+                    : const SizedBox.shrink(),
                 ),
                 if (busy)
                   Padding(
@@ -510,12 +541,12 @@ class _ExtensionCard extends StatelessWidget {
   }
 
   Future<void> _uninstall(BuildContext context, ExtensionManager manager) async {
-    final messenger = ScaffoldMessenger.of(context);
+    if (!await _confirmUninstall(context, widget.ext, widget.appTheme)) return;
     try {
-      await manager.uninstallExtension(ext.id);
-      messenger.showSnackBar(SnackBar(content: Text('Uninstalled ${ext.name}')));
+      await manager.uninstallExtension(widget.ext.id);
+      ExtensionManager.showInfoMessage('Uninstalled ${widget.ext.name}');
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red));
+      ExtensionManager.showErrorMessage('Failed: $e');
     }
   }
 
@@ -523,9 +554,9 @@ class _ExtensionCard extends StatelessWidget {
     showDialog(
       context: context,
       builder: (_) => _ExtensionDetailsDialog(
-        ext: ext,
+        ext: widget.ext,
         manager: manager,
-        appTheme: appTheme,
+        appTheme: widget.appTheme,
       ),
     );
   }
@@ -656,6 +687,7 @@ class _ExtensionDetailsDialogState extends State<_ExtensionDetailsDialog> {
                   manager: manager,
                   fullWidth: true,
                   enabled: !_loading && _manifestError == null,
+                  appTheme: appTheme,
                 ),
               ),
             ],
@@ -879,12 +911,14 @@ class _ExtensionDetailsDialogState extends State<_ExtensionDetailsDialog> {
 class _ExtensionAction extends StatelessWidget {
   final Extension ext;
   final ExtensionManager manager;
+  final AppTheme appTheme;
   final bool fullWidth;
   final bool enabled;
-  
+
   const _ExtensionAction({
     required this.ext,
     required this.manager,
+    required this.appTheme,
     this.fullWidth = false,
     this.enabled = true,
   });
@@ -902,8 +936,7 @@ class _ExtensionAction extends StatelessWidget {
           button = FilledButton.icon(
             onPressed: null,
             icon: const SizedBox(
-              width: 16,
-              height: 16,
+              width: 16, height: 16,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             label: const Text('Installing…'),
@@ -913,49 +946,48 @@ class _ExtensionAction extends StatelessWidget {
             style: OutlinedButton.styleFrom(
               side: BorderSide(color: Colors.red.shade900),
               backgroundColor: Colors.red.withAlpha(18),
-              shape: RoundedRectangleBorder(
-                borderRadius: .circular(8),
-              )
+              shape: RoundedRectangleBorder(borderRadius: .circular(8)),
             ),
-            onPressed: () => _run(
-              context,
-              () => manager.uninstallExtension(ext.id),
-              'Uninstalled ${ext.name}',
-            ),
+            onPressed: () async {
+              if (!await _confirmUninstall(context, ext, appTheme) && !context.mounted) return;
+              await _run(
+                context,
+                () => manager.uninstallExtension(ext.id),
+                'Uninstalled ${ext.name}',
+              );
+            },
             icon: const Icon(Icons.delete_outline, color: Colors.red),
-            label: Text(
-              'Uninstall',
-              style: TextStyle(
-                color: Colors.grey[400]
-              ),
-            ),
+            label: Text('Uninstall', style: TextStyle(color: Colors.grey[400])),
           );
         } else {
           button = FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: Colors.blue.shade700,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: .circular(8))
+              shape: RoundedRectangleBorder(borderRadius: .circular(8)),
             ),
             onPressed: enabled
-              ? () => _run(context,
-                () => manager.installExtension(ext),
-                'Installed ${ext.name}',
-              )
-            : null,
+                ? () => _run(
+                      context,
+                      () => manager.installExtension(ext),
+                      'Installed ${ext.name}',
+                    )
+                : null,
             icon: const Icon(Icons.download),
             label: const Text('Install'),
           );
         }
 
-        return fullWidth
-          ? SizedBox(width: double.infinity, child: button)
-          : button;
+        return fullWidth ? SizedBox(width: double.infinity, child: button) : button;
       },
     );
   }
 
-  Future<void> _run(BuildContext context, Future<void> Function() action, String success) async {
+  Future<void> _run(
+    BuildContext context,
+    Future<void> Function() action,
+    String success,
+  ) async {
     try {
       await action();
       ExtensionManager.showInfoMessage(success);
@@ -963,4 +995,128 @@ class _ExtensionAction extends StatelessWidget {
       ExtensionManager.showErrorMessage("Failed: $e");
     }
   }
+}
+
+class _InstallLogPanel extends StatefulWidget {
+  const _InstallLogPanel({
+    required this.extId,
+    required this.manager,
+    required this.appTheme,
+  });
+
+  final String extId;
+  final ExtensionManager manager;
+  final AppTheme appTheme;
+
+  @override
+  State<_InstallLogPanel> createState() => _InstallLogPanelState();
+}
+
+class _InstallLogPanelState extends State<_InstallLogPanel> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _autoScroll() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      // Only auto-scroll if the user is already near the bottom,
+      // so scrolling up to read older lines isn't yanked back.
+      if (pos.pixels >= pos.maxScrollExtent - 40) {
+        pos.jumpTo(pos.maxScrollExtent);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final log = widget.manager.installLogFor(widget.extId);
+
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: log,
+      builder: (context, lines, _) {
+        _autoScroll();
+
+        return Container(
+          height: 220,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0D1117),          // GitHub-Actions-ish dark
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: lines.isEmpty
+              ? Center(
+                  child: Text(
+                    'Waiting for output…',
+                    style: TextStyle(
+                      color: Colors.grey[600],
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  controller: _scrollController,
+                  child: SelectableText(
+                    lines.join('\n'),
+                    style: TextStyle(
+                      color: Colors.green[300],
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}
+
+Future<bool> _confirmUninstall(
+  BuildContext context,
+  Extension ext,
+  AppTheme appTheme,
+) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: appTheme.selectScreenCardsBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(
+        'Uninstall ${ext.name}?',
+        style: TextStyle(color: appTheme.selectScreenCardTextColor),
+      ),
+      content: Text(
+        'Are you sure you want to uninstall this extension? This cannot be undone.',
+        style: TextStyle(color: appTheme.selectScreenCardTextColor.withAlpha(200)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(
+            'Cancel',
+            style: TextStyle(color: appTheme.selectScreenCardTextColor.withAlpha(200)),
+          ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.red.shade700,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Uninstall'),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
 }

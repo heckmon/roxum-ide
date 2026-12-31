@@ -9,12 +9,13 @@ class AlpineLspSession {
 
   final StreamController<Uint8List> _in = StreamController();
   final StreamController<Uint8List> _out = StreamController();
+  final StreamController<Uint8List> _rawOut = StreamController.broadcast();
   final StreamController<String> _jsonIn = StreamController<String>();
   final BytesBuilder _rx = BytesBuilder(copy: false);
   final Completer<int?> _exit = Completer<int?>();
-
   final List<Uint8List> _rawChunks = [];
 
+  Stream<Uint8List> get rawOutput => _rawOut.stream;
   Future<int?> get exitCode => _exit.future;
 
   AlpineLspSession._(this.channelId, {this.captureRaw = false}) {
@@ -50,6 +51,7 @@ class AlpineLspSession {
   }
 
   void _onBytes(Uint8List chunk) {
+    if (!_rawOut.isClosed) _rawOut.add(chunk);
     _rx.add(chunk);
     final all = _rx.takeBytes();
     var off = 0;
@@ -125,6 +127,7 @@ class AlpineLspSession {
     Alpine._lspChannels.remove(channelId);
     if (!_in.isClosed) _in.close();
     if (!_out.isClosed) _out.close();
+    if (!_rawOut.isClosed) _rawOut.close(); 
 
     final frame = Uint8List(1);
     frame[0] = channelId;

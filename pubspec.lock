@@ -29,10 +29,10 @@ packages:
     dependency: "direct main"
     description:
       name: archive
-      sha256: "57670d6054bd89d25a1ad52c56ffb8e126e2bef28302e0d36c9a1368a7e74cce"
+      sha256: "391f231752160a87b9952569cbc03a4001a7bd8782fa9429ea6c4bde077af9b9"
       url: "https://pub.dev"
     source: hosted
-    version: "4.8.0"
+    version: "4.8.3"
   args:
     dependency: transitive
     description:
@@ -205,10 +205,10 @@ packages:
     dependency: "direct main"
     description:
       name: dartssh2
-      sha256: a38dc02ab063ebfb07332a59b9be89f0c2611b8559b4d64d2b51ac944f775407
+      sha256: "2ff9b39f5ea830fa7d967155434734827f96752379e2e55bda0647ae3f671a6a"
       url: "https://pub.dev"
     source: hosted
-    version: "4.5.0"
+    version: "4.6.0"
   dartx:
     dependency: transitive
     description:
@@ -489,18 +489,18 @@ packages:
     dependency: transitive
     description:
       name: hive_ce
-      sha256: d453c86c2b4712a486a1b7550d1adfd1f3886f37aa26e14066753bda79ad3aef
+      sha256: "603673b46af7fb669838b3a0640c4e9d1c45fefdd55e10082ddf8dd1efdded3d"
       url: "https://pub.dev"
     source: hosted
-    version: "2.26.7"
+    version: "2.28.2"
   hive_ce_flutter:
     dependency: "direct main"
     description:
       name: hive_ce_flutter
-      sha256: "31d1983106ed341439894acb9cc4f6cc66aecdb595dd3385b9aa2c69357268b9"
+      sha256: "025e6421811e8794840f171df74950820308c9c36b0dd5c0ac82ae3da2775a0e"
       url: "https://pub.dev"
     source: hosted
-    version: "2.6.4"
+    version: "2.8.0"
   hooks:
     dependency: transitive
     description:
@@ -898,10 +898,10 @@ packages:
     dependency: "direct main"
     description:
       name: percent_indicator
-      sha256: "157d29133bbc6ecb11f923d36e7960a96a3f28837549a20b65e5135729f0f9fd"
+      sha256: d37b685ac820f0d7e504026a4c2cebdc2884474da7e37a86a0f955a30b30bdf4
       url: "https://pub.dev"
     source: hosted
-    version: "4.2.5"
+    version: "4.2.6"
   permission_handler:
     dependency: "direct main"
     description:
@@ -1463,74 +1463,74 @@ packages:
     dependency: "direct main"
     description:
       name: zikzak_inappwebview
-      sha256: "825f85bfc6bd815f1af495859235d56994790fd75f7cd665c32ac4537d45f88c"
+      sha256: "1aadb392c937aae95407c8f6de122609146b196802633826cb884faea97d604f"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_android:
     dependency: transitive
     description:
       name: zikzak_inappwebview_android
-      sha256: "88c81706fa91c4bf2c2c803cc950425fafc9c85cb76ebb6ca62fdd7b50479cab"
+      sha256: "6004fc5646c1c9771aa05405c8c7aceab291988a267012382f75fe9efd237713"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_ios:
     dependency: transitive
     description:
       name: zikzak_inappwebview_ios
-      sha256: f99d0676d1853f0286b1d88fdf5d89e7fe07bbcf789d6bebfd8f4b3863f196aa
+      sha256: f4107c9d1e68687ba5eadc3d59e7d1f9e42e51e68179eeb8de280b53a0af4121
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_linux:
     dependency: transitive
     description:
       name: zikzak_inappwebview_linux
-      sha256: "1cb85b10d869a596963b74cf44d0176e4b37fb12616b82ddcd42861090a88e3e"
+      sha256: "7581a11bc17143cb6e93d592e8706d6a41f3197f3bc2794645dba4409124f5b5"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_macos:
     dependency: transitive
     description:
       name: zikzak_inappwebview_macos
-      sha256: "7a1deb52413aaf11200647499cddf2256b81981ea3b7d23b0c794f674c89509a"
+      sha256: "357273257ef67c265f08303ac199e6ab08d339dab9943664b845406fb0ef8fb1"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_platform_interface:
     dependency: transitive
     description:
       name: zikzak_inappwebview_platform_interface
-      sha256: "9b58933787551385c21370602854974b1895efd8c17dfebe5d32a8e75fb10aed"
+      sha256: "72dd3e09e193c067ff4ae867222623e9cc3d8568928d3584c12eedc3c0bc02b1"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_web:
     dependency: transitive
     description:
       name: zikzak_inappwebview_web
-      sha256: de08b48d559440e4e3f694f562e950ed837819c0c9c426c485d01c1931ace29a
+      sha256: "1931d05595bd2fa7ab481a4007ddf12b8aae1b7068289bbe129ace1da4ee4798"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_inappwebview_windows:
     dependency: transitive
     description:
       name: zikzak_inappwebview_windows
-      sha256: "832901a8677a1345385c83c4473596470d967348f94a3828d7e023dded889b02"
+      sha256: "0204633be18438d692df7997d1b7a111088d54e2122a2aac34c2144df99a46a6"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zikzak_webview_windows:
     dependency: transitive
     description:
       name: zikzak_webview_windows
-      sha256: e0757e185810984c740db267db1199ce1ea028ea195cd0e5ba60c6d6088003d5
+      sha256: "8edb97754d77293abee9d8f2f4aa59c1de00a7baf695f29722e57a9053b26c9f"
       url: "https://pub.dev"
     source: hosted
-    version: "6.8.0"
+    version: "6.8.2"
   zorphy:
     dependency: transitive
     description:

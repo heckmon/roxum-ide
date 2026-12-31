@@ -28,9 +28,11 @@ class ExtensionManager {
   final Map<String, Future<void>> _lspInstalls = {};
   final Map<String, int> extensionSubscriptions = {};
   final Map<String, String> _viewerHtml = {}, _extensionEnv = {}, _devDirs = {};
+  final Map<String, ValueNotifier<List<String>>> _installLogs = {};
   final Set<String> _lspUninstalling = {};
   final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
   final ValueNotifier<Set<String>> installedIds = ValueNotifier(const {}),  busyIds = ValueNotifier(const {});
+
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
@@ -52,6 +54,10 @@ class ExtensionManager {
   Future<void> _writeChain = Future.value();
   Process? _process;
   bool _isReady = false;
+
+  ValueNotifier<List<String>> installLogFor(String id) {
+    return _installLogs.putIfAbsent(id, () => ValueNotifier(const []));
+  }
 
   set context(BuildContext ctx) {
     _context = ctx;
@@ -544,12 +550,17 @@ class ExtensionManager {
     required List<LanguageSpec> langs,
   }) async {
     final bin = command.trim().split(RegExp(r'\s+')).first;
+    final log = installLogFor(extId);
+    log.value = [];
 
     final session = await AlpineLspSession.spawn(
-      argv: ['sh', '-c', install],
+      argv: ['sh', '-c', '$install 2>&1'],
       cwd: _alpineHome,
       env: _lspEnv,
     );
+
+    final logSub = _captureLogs(session, log);
+
     try {
       final code = await session.exitCode.timeout(const Duration(minutes: 10));
       if (code != 0) {
@@ -558,6 +569,7 @@ class ExtensionManager {
     } on TimeoutException {
       throw StateError('LSP install timed out after 10 minutes');
     } finally {
+      await logSub.cancel();
       session.dispose();
     }
 
@@ -618,8 +630,10 @@ class ExtensionManager {
   }
 
   Future<void> _runLspUninstallCommand(String extensionId, String uninstall) async {
+    final log = installLogFor(extensionId);
+    log.value = [];
     final session = await AlpineLspSession.spawn(
-      argv: ['sh', '-c', uninstall],
+      argv: ['sh', '-c', '$uninstall 2>&1'],
       cwd: '/mnt/roxum/root/home',
       env: {
         'HOME': '/mnt/roxum/root/home',
@@ -628,6 +642,8 @@ class ExtensionManager {
                 ':/mnt/roxum/root/home/.cargo/bin',
       },
     );
+
+    final logSub = _captureLogs(session, log);
 
     showMessage(
       "Uninstalling $extensionId",
@@ -650,8 +666,27 @@ class ExtensionManager {
     } catch (e) {
       debugPrint("Failed to uninstall LSP server: $e");
     } finally {
+      await logSub.cancel();
       session.dispose();
     }
+  }
+
+  StreamSubscription<Uint8List> _captureLogs(
+    AlpineLspSession session,
+    ValueNotifier<List<String>> log,
+  ) {
+    var buf = '';
+    final ansi = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
+
+    return session.rawOutput.listen((bytes) {
+      final text = utf8.decode(bytes, allowMalformed: true);
+      buf += text.replaceAll(ansi, '').replaceAll('\r', '\n');
+      final parts = buf.split('\n');
+      buf = parts.removeLast();
+      final lines = parts.where((l) => l.trim().isNotEmpty).toList();
+      if (lines.isEmpty) return;
+      log.value = [...log.value, ...lines];
+    });
   }
 
   CodeForgeController ctrlFor(String path) {

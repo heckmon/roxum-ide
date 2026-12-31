@@ -227,16 +227,32 @@ class _ExtensionDebuggerState extends State<ExtensionDebugger> {
                 appTheme: appTheme,
                 title: 'Setup the development machine',
                 children: [
-                  const _Step(1, 'Install the SDK in your extension project.'),
+                  const _Step(1, 'Initialize the extension project.'),
                   _CommandBox(
-                    'npm i -D @roxum/extension-sdk esbuild',
+                    'npx @roxum/extension-sdk init <project name>',
                     onCopy: _copy,
                   ),
-                  const _Step(2, 'Start the dev server. It prints a token.'),
+                  const _Step(2, 'Go to the project directory and install the dependecies.'),
+                  _CommandBox(
+                    'cd <project name>\n'
+                    'npm i',
+                    onCopy: _copy,
+                  ),
+                  const _Step(3, 'Start the dev server. It prints a token. Paste it in the token field.'),
                   _CommandBox('npx roxum-dev --port 7878', onCopy: _copy),
-                  const _Step(3, 'Same Wi-Fi: enter your laptop\'s LAN IP above.'),
-                  const _Step(4, 'Enter the token and press Connect.'),
-                  const _Step(5, 'Save any file in your project. It is pushed automatically.'),
+                  const _Step(4,
+                    'Make sure to connect the phone and your development machine in the same network,\n'
+                    'and get the IP address the development machine and paste it the above field.'
+                  ),
+                  _CommandBox(
+                    '# windows\n'
+                    'ipconfig\n'
+                    '\n'
+                    '# Linux\n'
+                    'ifconfig',
+                    onCopy: _copy),
+                  const _Step(5, 'Press Connect.'),
+                  const _Step(6, 'File changes are automatically hot reloaded, no need to reinstall the extension.'),
                   const SizedBox(height: 8),
                   const Text(
                     'Dev extensions have the same permissions as installed ones. '

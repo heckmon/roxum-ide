@@ -150,6 +150,15 @@ int main() {
     "LocalLlama"
   ];
 
+  final thirdParties = {
+    "Hopscotch": "71",
+    "MartLLM": "72",
+    "TrustedRouter": "73",
+    "Infer": "76",
+    GmiCloud.providerName: "77",
+    "bf16.ai": "75",
+  };
+
   @override
   void initState() {
     super.initState();
@@ -682,7 +691,6 @@ int main() {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header
                 Row(
                   children: [
                     Container(
@@ -750,7 +758,6 @@ int main() {
                 ),
                 const SizedBox(height: 24),
 
-                // User info
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
@@ -1048,7 +1055,7 @@ int main() {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 backgroundColor: appThemeState.appTheme.isDark
-                    ? const Color(0xff181A26)
+                    ? const Color.fromARGB(255, 32, 32, 32)
                     : Colors.white,
                 child: Container(
                   width: 400,
@@ -1057,7 +1064,7 @@ int main() {
                     borderRadius: BorderRadius.circular(20),
                     gradient: LinearGradient(
                       colors: appThemeState.appTheme.isDark
-                          ? [const Color(0xff181A26), const Color(0xff1e1f2b)]
+                          ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
                           : [Colors.white, Colors.grey[100]!],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -1088,7 +1095,7 @@ int main() {
                             DropdownButtonFormField<String>(
                               initialValue: provider,
                               dropdownColor: appThemeState.appTheme.isDark
-                                  ? const Color(0xff181A26)
+                                  ? const Color.fromARGB(255, 32, 32, 32)
                                   : Colors.white,
                               hint: Text(
                                 'Select a Provider',
@@ -1244,7 +1251,7 @@ int main() {
                               DropdownButtonFormField<String>(
                                 initialValue: customHttpMethod,
                                 dropdownColor: appThemeState.appTheme.isDark
-                                    ? const Color(0xff181A26)
+                                    ? const Color.fromARGB(255, 32, 32, 32)
                                     : Colors.white,
                                 decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.http, color: Colors.lightBlue),
@@ -1280,7 +1287,7 @@ int main() {
                               DropdownButtonFormField<String>(
                                 initialValue: customToolCallingMethod,
                                 dropdownColor: appThemeState.appTheme.isDark
-                                    ? const Color(0xff181A26)
+                                    ? const Color.fromARGB(255, 32, 32, 32)
                                     : Colors.white,
                                 decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.hub_outlined, color: Colors.lightBlue),
@@ -1497,7 +1504,7 @@ int main() {
         return StatefulBuilder(
           builder: (context, setDstate) {
             return Dialog(
-              backgroundColor: appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+              backgroundColor: appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
               constraints: BoxConstraints(maxHeight: 600),
               child: Container(
                 padding: EdgeInsets.all(20),
@@ -2588,7 +2595,7 @@ int main() {
                                                                 await showDialog(
                                                                   context: context,
                                                                   builder: (context) => AlertDialog(
-                                                                    backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                                    backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                                     title: Text(
                                                                       'Delete theme $themeName?',
                                                                       style: TextStyle(
@@ -4099,7 +4106,7 @@ int main() {
                                                       context: context,
                                                       builder:(context) => StatefulBuilder(
                                                         builder: (context, setTempState) => Dialog(
-                                                          backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                          backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                           constraints: BoxConstraints(maxHeight: 580),
                                                           child: DefaultTextStyle.merge(
                                                             style: TextStyle(
@@ -4961,7 +4968,7 @@ int main() {
                                                                     await showDialog(
                                                                       context: context,
                                                                       builder:(context) => AlertDialog(
-                                                                        backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                                        backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                                         icon: Icon(Icons.error, size: 30),
                                                                         iconColor: Colors.red,
                                                                         title: Text("Failed to connect !"),
@@ -5106,7 +5113,7 @@ int main() {
                                               shape: RoundedRectangleBorder(
                                                 borderRadius: BorderRadius.circular(20),
                                               ),
-                                              backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                              backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                               child: Container(
                                                 width: 400,
                                                 padding: const EdgeInsets.all(20),
@@ -5114,7 +5121,7 @@ int main() {
                                                   borderRadius: BorderRadius.circular(20),
                                                   gradient: LinearGradient(
                                                     colors: appThemeState.appTheme.isDark
-                                                      ? [const Color(0xff181A26), const Color(0xff1e1f2b)]
+                                                      ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
                                                       : [Colors.white, Colors.grey[100]!],
                                                     begin: Alignment.topLeft,
                                                     end: Alignment.bottomRight,
@@ -5144,7 +5151,7 @@ int main() {
                                                         children: [
                                                           DropdownButtonFormField<String>(
                                                             initialValue: provider,
-                                                            dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                            dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                             hint: Text(
                                                               "Select a Provider",
                                                               style: TextStyle(
@@ -5166,15 +5173,82 @@ int main() {
                                                             ),
                                                             items: List.generate(
                                                               models.length,
-                                                              (index) => DropdownMenuItem(
-                                                                value: models[index],
-                                                                child: Text(
-                                                                  models[index],
-                                                                  style: TextStyle(
-                                                                    color: appThemeState.appTheme.selectScreenCardTextColor
-                                                                  ),
-                                                                )
-                                                              )
+                                                              (index) {
+                                                                final appTheme = appThemeState.appTheme;
+                                                                return DropdownMenuItem(
+                                                                  value: models[index],
+                                                                  child: thirdParties.keys.contains(models[index])
+                                                                  ? Row(
+                                                                    mainAxisAlignment: .spaceBetween,
+                                                                    children: [
+                                                                      Text(
+                                                                        models[index],
+                                                                        style: TextStyle(
+                                                                          color: appThemeState.appTheme.selectScreenCardTextColor
+                                                                        ),
+                                                                      ),
+                                                                      Padding(
+                                                                        padding: const .symmetric(horizontal: 6.5),
+                                                                        child: IconButton(
+                                                                          onPressed: (){
+                                                                            showDialog(
+                                                                              context: context,
+                                                                              builder:(_) => Padding(
+                                                                                padding: const .all(5.0),
+                                                                                child: Dialog(
+                                                                                  shape: RoundedRectangleBorder(
+                                                                                    borderRadius: .circular(10)
+                                                                                  ),
+                                                                                  insetPadding: const .all(5),
+                                                                                  child: Container(
+                                                                                    color: appTheme.editorPageDrawerBg,
+                                                                                    child: Padding(
+                                                                                      padding: const .all(8.0),
+                                                                                      child: RichText(
+                                                                                        text: TextSpan(
+                                                                                          style: TextStyle(
+                                                                                            color: appTheme.selectScreenCardTextColor
+                                                                                          ),
+                                                                                          children: [
+                                                                                            TextSpan(text: 'This is a third party model added to Roxum on the PR '),
+                                                                                            TextSpan(
+                                                                                              text: '#${thirdParties[models[index]]}',
+                                                                                              style: TextStyle(color: Colors.blue, decoration: .underline),
+                                                                                              recognizer: TapGestureRecognizer()..onTap = () => launchUrl(
+                                                                                                Uri.parse("https://github.com/heckmon/roxum-ide/pull/${thirdParties[models[index]]}")
+                                                                                              )
+                                                                                            ),
+                                                                                            TextSpan(text: '.\nPlease verify it yourself before using.')
+                                                                                          ]
+                                                                                        )
+                                                                                      ),
+                                                                                    ),
+                                                                                  ),
+                                                                                ),
+                                                                              ),
+                                                                            );
+                                                                          },
+                                                                          style: IconButton.styleFrom(
+                                                                            foregroundColor: Colors.blue,
+                                                                            visualDensity: .compact,
+                                                                            backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
+                                                                            shape: RoundedRectangleBorder(
+                                                                              borderRadius: .circular(6)
+                                                                            )
+                                                                          ),
+                                                                          icon: Icon(Icons.info_outline)
+                                                                        ),
+                                                                      )
+                                                                    ],
+                                                                  )
+                                                                  : Text(
+                                                                      models[index],
+                                                                      style: TextStyle(
+                                                                        color: appThemeState.appTheme.selectScreenCardTextColor
+                                                                      ),
+                                                                  )
+                                                                );
+                                                              }
                                                             ),
                                                             onChanged: (val){
                                                               setDialogState(() {
@@ -5233,7 +5307,7 @@ int main() {
                                                             const SizedBox(height: 15),
                                                             DropdownButtonFormField<String>(
                                                               initialValue: customHttpMethod,
-                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                               decoration: InputDecoration(
                                                                 prefixIcon: Icon(Icons.http, color: Colors.lightBlue),
                                                                 border: OutlineInputBorder(
@@ -5261,7 +5335,7 @@ int main() {
                                                             const SizedBox(height: 15),
                                                             DropdownButtonFormField<String>(
                                                               initialValue: customToolCallingMethod,
-                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                                              dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                                               decoration: InputDecoration(
                                                                 prefixIcon: Icon(Icons.hub_outlined, color: Colors.lightBlue),
                                                                 labelText: 'Agentic Tool Protocol',
@@ -5625,7 +5699,7 @@ int main() {
                                                         await showDialog(
                                                           context: context,
                                                           builder: (context) => AlertDialog(
-                                                            backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                                            backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                                             title: Text(
                                                               'Delete model ${e.key}?',
                                                               style: TextStyle(
@@ -5799,7 +5873,7 @@ int main() {
                                     showDialog(
                                       context: context,
                                       builder: (contex) => AlertDialog(
-                                        backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : null,
+                                        backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : null,
                                         title: Card(
                                           color: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 35, 37, 54) : Colors.grey[400],
                                           child: Padding(
@@ -5844,12 +5918,12 @@ int main() {
                                                       value: 'copilot',
                                                       title: Text('Copilot'),
                                                       subtitle: Text('Copilot service'),
-                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color(0xff181a26),
+                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color.fromARGB(255, 32, 32, 32),
                                                     ),
                                                   ...aiState.config.entries.map((entry) => RadioListTile<String>(
                                                       value: entry.key,
                                                       title: Text(entry.key),
-                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color(0xff181a26),
+                                                      activeColor: appThemeState.appTheme.isDark ? const Color(0xffb0c6fe) : const Color.fromARGB(255, 32, 32, 32),
                                                     )),
                                                 ],
                                               ),
@@ -5943,7 +6017,7 @@ int main() {
                               builder: (context, setState) {
                                 final excludeScrollCtrl = ScrollController();
                                 return AlertDialog(
-                                  backgroundColor: appThemeState.appTheme.isDark ? const Color(0xff181A26) : Colors.white,
+                                  backgroundColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
                                   title: Text(
                                     "Configure LSP Features",
                                     style: TextStyle(color: appThemeState.appTheme.selectScreenCardTextColor),
