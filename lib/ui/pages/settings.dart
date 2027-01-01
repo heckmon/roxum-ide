@@ -146,6 +146,7 @@ int main() {
     "Infer",
     GmiCloud.providerName,
     "bf16.ai",
+    "AI API (aiapi.network)",
     "Custom",
     "LocalLlama"
   ];
@@ -1003,6 +1004,7 @@ int main() {
   }
 
   void _updateGmiFields(String? previous, String? next) {
+    if (previous != null && previous != next && next == 'AI API (aiapi.network)') apiController.clear();
     final wasGmi = previous == GmiCloud.providerName;
     final isGmi = next == GmiCloud.providerName;
     if (wasGmi == isGmi) return;

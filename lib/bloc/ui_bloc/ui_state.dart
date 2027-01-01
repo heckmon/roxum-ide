@@ -173,6 +173,8 @@ Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
       );
     case 'bf16.ai':
       return Bf16(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : Bf16.defaultModel);
+    case 'AI API (aiapi.network)':
+      return AiApiNetwork(apiKey: apiKey, model: modelName.isNotEmpty ? modelName : AiApiNetwork.defaultModel);
     case 'LocalLlama':
       final path = (modelConfig['modelPath'] ?? '').toString().trim();
       if (path.isEmpty) return null;
