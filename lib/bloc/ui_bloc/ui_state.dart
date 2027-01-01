@@ -141,10 +141,45 @@ String _extractCustomModelText(dynamic response) {
   return response.toString();
 }
 
+  Models? _buildExtensionProvider(
+    LlmProviderContribution ext,
+    String apiKey,
+    String modelName,
+  ) {
+    switch (ext.type) {
+      case 'openai-compatible':
+        return ExtensionOpenAiProvider(
+          baseUrl: ext.baseUrl,
+          apiKey: apiKey,
+          model: modelName.isNotEmpty ? modelName : (ext.defaultModel ?? ''),
+          displayName: ext.displayName,
+          extensionKey: ext.key,
+        );
+
+      case 'anthropic-messages':
+      case 'gemini-function-calling':
+      case 'scripted':
+        debugPrint(
+          '[Roxum] provider "${ext.displayName}" uses type '
+          '"${ext.type}" which is not implemented yet',
+        );
+        return null;
+
+      default:
+        debugPrint('[Roxum] unknown provider type: ${ext.type}');
+        return null;
+    }
+  }
+
 Models? _modelFromConfig(Map<String, dynamic> modelConfig) {
   final provider = (modelConfig['provider'] ?? modelConfig['apiProvider'] ?? '').toString();
   final apiKey = (modelConfig['apiKey'] ?? '').toString();
   final modelName = (modelConfig['modelName'] ?? modelConfig['model'] ?? '').toString();
+
+  final ext = ExtensionManager.instance.resolveLlmProvider(provider);
+  if (ext != null) {
+    return _buildExtensionProvider(ext, apiKey, modelName);
+  }
 
   switch (provider) {
     case 'Gemini': return Gemini(apiKey: apiKey, model: modelName);

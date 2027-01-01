@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:roxum/utils/constants.dart';
 import 'package:roxum/utils/functions.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../bloc/ui_bloc/ui_bloc.dart';
 import 'alpine/alpine.dart';
@@ -24,16 +25,22 @@ class ExtensionManager {
   static const _alpinePath =
     '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
     ':/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin';
-  Map<String, String> get _lspEnv => {'HOME': _alpineHome, 'PATH': _alpinePath};
+
+  static BuildContext? _context;
+  static ExtensionManager? _instance;
   final Map<String, Future<void>> _lspInstalls = {};
   final Map<String, int> extensionSubscriptions = {};
   final Map<String, String> _viewerHtml = {}, _extensionEnv = {}, _devDirs = {};
   final Map<String, ValueNotifier<List<String>>> _installLogs = {};
   final Set<String> _lspUninstalling = {};
   final ValueNotifier<List<SidebarPanel>> sidebarPanels = ValueNotifier(const []);
+  final ValueNotifier<List<LlmProviderContribution>> llmProviders = ValueNotifier(const []);
   final ValueNotifier<Set<String>> installedIds = ValueNotifier(const {}),  busyIds = ValueNotifier(const {});
   final ValueNotifier<Map<String, String>> installedCommits = ValueNotifier(const {});
-
+  final Map<String, String> _viewerIcons = {};
+  final Map<String, Completer<dynamic>> _pendingCommands = {};
+  final Map<String, StreamController<dynamic>> _webviewStreams = {};
+  final Completer<void> _ready = Completer<void>();
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
@@ -41,30 +48,34 @@ class ExtensionManager {
   List<ActiveEditor>? activeEditors;
   String? currentProjectRoot;
   List<FileContextAction> fileActions = const [];
-
+  Map<String, String> get _lspEnv => {'HOME': _alpineHome, 'PATH': _alpinePath};
   Future<void> Function(String viewType, String filePath, String? title, String? iconPath)? webviewOpenHandler;
-
-  final Completer<void> _ready = Completer<void>();
-  final Map<String, String> _viewerIcons = {};
-  final Map<String, Completer<dynamic>> _pendingCommands = {};
-  final Map<String, StreamController<dynamic>> _webviewStreams = {};
   int _commandSeq = 0;
-  static BuildContext? _context;
   String? _lastActiveId;
   Set<String> _lastOpenIds = {};
   Future<void> _writeChain = Future.value();
   Process? _process;
   bool _isReady = false;
-
   ValueNotifier<List<String>> installLogFor(String id) {
     return _installLogs.putIfAbsent(id, () => ValueNotifier(const []));
+  }
+
+  static ExtensionManager get instance {
+    final i = _instance;
+    if (i == null) {
+      throw StateError('ExtensionManager.instance accessed before construction');
+    }
+    return i;
+  }
+
+  new() {
+    _instance = this;
   }
 
   set context(BuildContext ctx) {
     _context = ctx;
   }
   
-  new();
 
   static Future<String?> fetchRegistry() async {
     try {
@@ -302,8 +313,8 @@ class ExtensionManager {
       }
 
       final main = manifest['main'] as String?;
-      if (main == null || !files.containsKey(main)) {
-        throw StateError('"main" is missing from the package: $main');
+      if (main != null && !files.containsKey(main)) {
+        throw StateError('"main" is set to $main, but the package does not contain it');
       }
 
       final box = await _openInstallBox();
@@ -328,8 +339,10 @@ class ExtensionManager {
         await file.writeAsBytes(entry.value);
       }
 
-      await _hostCall({'type': 'hostLoad', 'extId': id, 'dir': dir, 'main': main});
-      loaded = true;
+      if (main != null) {
+        await _hostCall({'type': 'hostLoad', 'extId': id, 'dir': dir, 'main': main});
+      }
+      loaded = main != null;
 
       final lspInstall = _lspInstalls.remove(id);
       if (lspInstall != null) await lspInstall;
@@ -382,6 +395,21 @@ class ExtensionManager {
       }
 
       await box.delete(id);
+      final referenced = <String>[];
+      for (final p in llmProviders.value.where((p) => p.extensionId == id)) {
+        final prefs = await SharedPreferences.getInstance();
+        final aiConfig = jsonDecode(prefs.getString('aiConfig') ?? '{}') as Map;
+        aiConfig.forEach((modelId, cfg) {
+          if ((cfg as Map)['provider'] == p.displayName) {
+            referenced.add(modelId.toString());
+          }
+        });
+      }
+      if (referenced.isNotEmpty) {
+        showWarningMessage(
+          "Uninstalled $id — ${referenced.length} saved model(s) now point at a missing provider",
+        );
+      }
       await _refreshInstalledIds();
       _loadContributions();
       debugPrint('[Roxum] uninstalled $id');
@@ -482,7 +510,6 @@ class ExtensionManager {
     }
 
     final main = manifest['main'] as String?;
-    if (main == null || main.isEmpty) throw ArgumentError('package.json has no "main"');
     final version = DateTime.now().millisecondsSinceEpoch;
     final dir = path.join(devExtensionDir, '$id@$version');
 
@@ -500,12 +527,9 @@ class ExtensionManager {
       }
     }
 
-    await _hostCall({
-      'type': 'hostLoad',
-      'extId': id,
-      'dir': dir,
-      'main': main,
-    });
+    if (main != null) {
+      await _hostCall({'type': 'hostLoad', 'extId': id, 'dir': dir, 'main': main});
+    }
 
     _devDirs[id] = dir;
     _loadContributions();
@@ -902,6 +926,13 @@ class ExtensionManager {
     );
   }
 
+  LlmProviderContribution? resolveLlmProvider(String displayName) {
+    for (final p in llmProviders.value) {
+      if (p.displayName == displayName) return p;
+    }
+    return null;
+  }
+
   List<Directory> _contributionDirs() {
     final dirs = <Directory>[];
     final root = Directory(extensionDir);
@@ -916,6 +947,7 @@ class ExtensionManager {
     _viewerHtml.clear();
     _viewerIcons.clear();
     final panels = <SidebarPanel>[];
+    final providers = <LlmProviderContribution>[];
 
     final actions = <FileContextAction>[];
     for (final dir in _contributionDirs()) {
@@ -973,9 +1005,50 @@ class ExtensionManager {
           extensionId: extensionId,
         ));
       }
+
+      for (final raw in (contributes['llmProviders'] as List? ?? const []).whereType<Map>()) {
+        final id = raw['id']?.toString();
+        final displayName = raw['displayName']?.toString();
+        final baseUrl = raw['baseUrl']?.toString();
+        if (id == null || displayName == null || baseUrl == null) {
+          debugPrint('[Roxum] $extensionId: llmProvider missing id/displayName/baseUrl');
+          continue;
+        }
+
+        final uri = Uri.tryParse(baseUrl);
+        if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+          debugPrint('[Roxum] $extensionId: llmProvider "$id" invalid baseUrl');
+          continue;
+        }
+        final isLocal = uri.host == 'localhost' || uri.host == '127.0.0.1';
+        if (uri.scheme != 'https' && !isLocal) {
+          debugPrint('[Roxum] $extensionId: llmProvider "$id" must use https');
+          continue;
+        }
+
+        if (providers.any((p) => p.displayName == displayName)) {
+          debugPrint('[Roxum] $extensionId: duplicate llmProvider "$displayName" skipped');
+          continue;
+        }
+
+        providers.add(LlmProviderContribution(
+          id: id,
+          extensionId: extensionId,
+          displayName: displayName,
+          type: raw['type']?.toString() ?? 'openai-compatible',
+          baseUrl: baseUrl,
+          defaultModel: raw['defaultModel']?.toString(),
+          requiresApiKey: raw['requiresApiKey'] != false,
+          apiKeyLabel: raw['apiKeyLabel']?.toString() ?? 'API Key',
+          vendor: raw['vendor']?.toString(),
+          homepage: raw['homepage']?.toString(),
+          iconPath: _existingAsset(dir.path, raw['icon']?.toString()),
+        ));
+      }
     }
     fileActions = actions;
     sidebarPanels.value = List.unmodifiable(panels);
+    llmProviders.value = List.unmodifiable(providers);
   }
 
   String? _existingAsset(String baseDir, String? rel) {
@@ -1457,6 +1530,37 @@ Future<dynamic> _dispatchAlpine(String name, Map<String, dynamic> p) async {
     _isReady = false;
     _process = null;
   }
+}
+
+class LlmProviderContribution {
+  final String id;
+  final String extensionId;
+  final String displayName;
+  final String type;
+  final String baseUrl;
+  final String? defaultModel;
+  final bool requiresApiKey;
+  final String? apiKeyLabel;
+  final String? vendor;
+  final String? homepage;
+  final String? iconPath;
+
+  const LlmProviderContribution({
+    required this.id,
+    required this.extensionId,
+    required this.displayName,
+    required this.type,
+    required this.baseUrl,
+    this.defaultModel,
+    this.requiresApiKey = true,
+    this.apiKeyLabel,
+    this.vendor,
+    this.homepage,
+    this.iconPath,
+  });
+
+  String get key => '$extensionId:$id';
+  bool get isVerifiedExtension => false;
 }
 
 class SidebarPanel {

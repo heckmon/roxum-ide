@@ -17,12 +17,12 @@ const double _searchRowHeight = 64;
 const List<String> _categories = ['ALL', 'THEMES', 'ICON THEMES', 'LSP', 'TERMINAL', 'UTILS'];
 
 String _categoryLabel(ExtensionCategory c) => switch (c) {
-      ExtensionCategory.theme => 'THEMES',
-      ExtensionCategory.iconTheme => 'ICON THEMES',
-      ExtensionCategory.lsp => 'LSP',
-      ExtensionCategory.terminal => 'TERMINAL',
-      ExtensionCategory.utils => 'UTILS',
-    };
+  ExtensionCategory.theme => 'THEMES',
+  ExtensionCategory.iconTheme => 'ICON THEMES',
+  ExtensionCategory.lsp => 'LSP',
+  ExtensionCategory.terminal => 'TERMINAL',
+  ExtensionCategory.utils => 'UTILS',
+};
 
 class ExtensionMarketplace extends StatefulWidget {
   const ExtensionMarketplace({super.key});
@@ -109,8 +109,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                       child: FutureBuilder<String?>(
                         future: _registryFuture,
                         builder: (_, registrySnapshot) {
-                          final appTheme =
-                              context.read<AppThemeCubit>().state.appTheme;
+                          final appTheme = context.read<AppThemeCubit>().state.appTheme;
 
                           if (registrySnapshot.connectionState ==
                               ConnectionState.waiting) {
@@ -134,10 +133,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                           }
 
                           final parsed = jsonDecode(registrySnapshot.data!);
-                          final extensions =
-                              (parsed['extensions'] as List<dynamic>?)
-                                      ?.cast<Map<String, dynamic>>() ??
-                                  [];
+                          final extensions = (parsed['extensions'] as List<dynamic>?)?.cast<Map<String, dynamic>>() ?? [];
                           final int? count = parsed['count'];
 
                           if (count == null || extensions.isEmpty) {
@@ -152,8 +148,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                           final query = _searchController.text.trim().toLowerCase();
 
                           final filtered = decoded.where((ext) {
-                            if (_selectedCategory != 'ALL' &&
-                                _categoryLabel(ext.category) != _selectedCategory) {
+                            if (_selectedCategory != 'ALL' && _categoryLabel(ext.category) != _selectedCategory) {
                               return false;
                             }
                             if (query.isEmpty) return true;
@@ -168,8 +163,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                                 height: 50,
                                 padding: const EdgeInsets.symmetric(horizontal: 20),
                                 margin: const EdgeInsets.symmetric(vertical: 10),
-                                color: appTheme.editorPageToolSelectedBgColor
-                                    .withAlpha(150),
+                                color: appTheme.editorPageToolSelectedBgColor.withAlpha(150),
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   'SHOWING ${filtered.length} EXTENSIONS',
@@ -641,9 +635,7 @@ class _ExtensionDetailsDialogState extends State<_ExtensionDetailsDialog> {
       style: TextStyle(color: appTheme.selectScreenCardTextColor),
       child: Dialog(
         clipBehavior: .antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: .circular(20)
-        ),
+        shape: RoundedRectangleBorder(borderRadius: .circular(20)),
         backgroundColor: appTheme.selectScreenCardsBg,
         insetPadding: const .all(20),
         child: ConstrainedBox(
@@ -661,7 +653,22 @@ class _ExtensionDetailsDialogState extends State<_ExtensionDetailsDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildHeader(ext, appTheme),
+                      Row(
+                        children: [
+                          Expanded(child: _buildHeader(ext, appTheme)),
+                          IconButton(
+                            onPressed: () => launchUrl(Uri.parse(ext.repoUrl)),
+                            icon: Icon(Icons.open_in_new),
+                            style: IconButton.styleFrom(
+                              foregroundColor: appTheme.selectScreenCardTextColor,
+                              backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: .circular(8)
+                              )
+                            ),
+                          )
+                        ],
+                      ),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 6,

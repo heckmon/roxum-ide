@@ -158,6 +158,7 @@ int main() {
     "Infer": "76",
     GmiCloud.providerName: "77",
     "bf16.ai": "75",
+    "AI API (aiapi.network)": "81"
   };
 
   @override
@@ -1025,18 +1026,18 @@ int main() {
   }) async {
     final isEditing = editingModelId != null && existingConfig != null;
     String? provider = isEditing
-        ? (existingConfig['provider']?.toString() ?? existingConfig['apiProvider']?.toString())
-        : null;
+      ? (existingConfig['provider']?.toString() ?? existingConfig['apiProvider']?.toString())
+      : null;
     String customHttpMethod = isEditing
-        ? (existingConfig['httpMethod']?.toString() ?? 'POST')
-        : 'POST';
+      ? (existingConfig['httpMethod']?.toString() ?? 'POST')
+      : 'POST';
     String customToolCallingMethod = isEditing
-        ? (existingConfig['toolCallingMethod']?.toString() ?? 'openAiCompatible')
-        : 'openAiCompatible';
+      ? (existingConfig['toolCallingMethod']?.toString() ?? 'openAiCompatible')
+      : 'openAiCompatible';
 
     modelNameController.text = isEditing
-        ? (existingConfig['modelName']?.toString() ?? existingConfig['model']?.toString() ?? '')
-        : '';
+      ? (existingConfig['modelName']?.toString() ?? existingConfig['model']?.toString() ?? '')
+      : '';
     apiController.text = isEditing ? (existingConfig['apiKey']?.toString() ?? '') : '';
     modelIdController.text = isEditing ? editingModelId : '';
     _updateGmiFields(null, provider);
@@ -1057,8 +1058,8 @@ int main() {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 backgroundColor: appThemeState.appTheme.isDark
-                    ? const Color.fromARGB(255, 32, 32, 32)
-                    : Colors.white,
+                  ? const Color.fromARGB(255, 32, 32, 32)
+                  : Colors.white,
                 child: Container(
                   width: 400,
                   padding: const EdgeInsets.all(20),
@@ -1066,8 +1067,8 @@ int main() {
                     borderRadius: BorderRadius.circular(20),
                     gradient: LinearGradient(
                       colors: appThemeState.appTheme.isDark
-                          ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
-                          : [Colors.white, Colors.grey[100]!],
+                        ? [const Color.fromARGB(255, 32, 32, 32), const Color(0xff1e1f2b)]
+                        : [Colors.white, Colors.grey[100]!],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -1192,8 +1193,8 @@ int main() {
                                 ),
                                 labelText: 'API Key',
                                 hintText: isCustomProvider
-                                    ? 'Optional: Bearer token for the custom endpoint'
-                                    : 'API key for the corresponding provider',
+                                  ? 'Optional: Bearer token for the custom endpoint'
+                                  : 'API key for the corresponding provider',
                                 hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
                                 labelStyle: TextStyle(
                                   color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150),
@@ -1253,8 +1254,8 @@ int main() {
                               DropdownButtonFormField<String>(
                                 initialValue: customHttpMethod,
                                 dropdownColor: appThemeState.appTheme.isDark
-                                    ? const Color.fromARGB(255, 32, 32, 32)
-                                    : Colors.white,
+                                  ? const Color.fromARGB(255, 32, 32, 32)
+                                  : Colors.white,
                                 decoration: InputDecoration(
                                   prefixIcon: Icon(Icons.http, color: Colors.lightBlue),
                                   border: OutlineInputBorder(
@@ -1398,17 +1399,18 @@ int main() {
                               final modelName = modelNameController.text.trim();
                               final apiKey = apiController.text.trim();
                               final enteredModelId = modelIdController.text.trim();
-                              final targetModelId =
-                                enteredModelId.isNotEmpty
-                                  ? enteredModelId
-                                  : (isEditing ? editingModelId : '$modelName-${DateTime.now().millisecondsSinceEpoch}');
-
+                              final targetModelId = enteredModelId.isNotEmpty
+                                ? enteredModelId
+                                : (isEditing ? editingModelId : '$modelName-${DateTime.now().millisecondsSinceEpoch}');
+                              
+                              final meta = ExtensionManager.instance.resolveLlmProvider(selectedProvider);
                               final newModelConfig = <String, dynamic>{
                                 'provider': selectedProvider,
                                 'apiProvider': selectedProvider,
                                 'modelName': modelName,
                                 'model': modelName,
                                 'apiKey': apiKey,
+                                if (meta != null) 'providerExtensionKey': meta.key,
                                 if (selectedProvider == 'Custom') ...{
                                   'url': customUrlController.text.trim(),
                                   'httpMethod': customHttpMethod,
@@ -2238,6 +2240,97 @@ int main() {
       builder: (ctx) => AlpineDiskDialog(theme: theme),
     );
   }
+
+  void _showExtensionProviderInfo(
+    BuildContext context,
+    LlmProviderContribution ext,
+    AppTheme appTheme,
+  ) {
+  showDialog(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      child: Container(
+        color: appTheme.editorPageDrawerBg,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.extension, color: appTheme.selectScreenCardTextColor, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    ext.displayName,
+                    style: TextStyle(
+                      color: appTheme.selectScreenCardTextColor,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Provided by extension: ${ext.extensionId}',
+              style: TextStyle(
+                color: appTheme.selectScreenCardTextColor.withAlpha(180),
+                fontSize: 13,
+              ),
+            ),
+            if (ext.vendor != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Vendor: ${ext.vendor}',
+                style: TextStyle(
+                  color: appTheme.selectScreenCardTextColor.withAlpha(180),
+                  fontSize: 13,
+                ),
+              ),
+            ],
+            if (ext.homepage != null) ...[
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: () => launchUrl(Uri.parse(ext.homepage!)),
+                child: Text(
+                  ext.homepage!,
+                  style: const TextStyle(
+                    color: Colors.blue,
+                    decoration: TextDecoration.underline,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Text(
+              'This provider is not part of Roxum core. '
+              'Your API key and prompts will be sent directly to '
+              '${ext.baseUrl}. Verify the extension and the provider '
+              'before sending credentials.',
+              style: TextStyle(
+                color: appTheme.selectScreenCardTextColor.withAlpha(200),
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close', style: TextStyle(color: Colors.blue)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
   @override
   void dispose() {
@@ -5151,114 +5244,187 @@ int main() {
                                                       key: _formKey,
                                                       child: Column(
                                                         children: [
-                                                          DropdownButtonFormField<String>(
-                                                            initialValue: provider,
-                                                            dropdownColor: appThemeState.appTheme.isDark ? const Color.fromARGB(255, 32, 32, 32) : Colors.white,
-                                                            hint: Text(
-                                                              "Select a Provider",
-                                                              style: TextStyle(
-                                                                color: appThemeState.appTheme.selectScreenCardTextColor.withAlpha(150),
-                                                              ),
-                                                            ),
-                                                            decoration: InputDecoration(
-                                                              prefixIcon: Icon(Icons.business, color: Colors.lightBlue),
-                                                              border: OutlineInputBorder(
-                                                                borderRadius: BorderRadius.circular(5)
-                                                              ),
-                                                              focusedBorder: OutlineInputBorder(
-                                                                borderRadius: BorderRadius.circular(5),
-                                                                borderSide: BorderSide(
-                                                                  color: Colors.lightBlue,
-                                                                  width: 2,
-                                                                )
-                                                              ),
-                                                            ),
-                                                            items: List.generate(
-                                                              models.length,
-                                                              (index) {
-                                                                final appTheme = appThemeState.appTheme;
-                                                                return DropdownMenuItem(
-                                                                  value: models[index],
-                                                                  child: thirdParties.keys.contains(models[index])
-                                                                  ? Row(
-                                                                    mainAxisAlignment: .spaceBetween,
-                                                                    children: [
-                                                                      Text(
-                                                                        models[index],
-                                                                        style: TextStyle(
-                                                                          color: appThemeState.appTheme.selectScreenCardTextColor
-                                                                        ),
+                                                          ValueListenableBuilder<List<LlmProviderContribution>>(
+                                                            valueListenable: ExtensionManager.instance.llmProviders,
+                                                            builder: (context, extensionLLms, _) {
+                                                              final appTheme = appThemeState.appTheme;
+                                                              final metaByName = {for (final p in extensionLLms) p.displayName: p};
+                                                              final allNames = <String>[
+                                                                ...models.where((m) => !metaByName.containsKey(m)),
+                                                                ...extensionLLms.map((p) => p.displayName),
+                                                              ];
+
+                                                              return DropdownButtonFormField<String>(
+                                                                isExpanded: true,
+                                                                initialValue: provider,
+                                                                dropdownColor: appTheme.isDark
+                                                                  ? const Color.fromARGB(255, 32, 32, 32)
+                                                                  : Colors.white,
+                                                                hint: Text(
+                                                                  "Select a Provider",
+                                                                  style: TextStyle(color: appTheme.selectScreenCardTextColor.withAlpha(150)),
+                                                                ),
+                                                                decoration: InputDecoration(
+                                                                  prefixIcon: const Icon(Icons.business, color: Colors.lightBlue),
+                                                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(5)),
+                                                                  focusedBorder: OutlineInputBorder(
+                                                                    borderRadius: BorderRadius.circular(5),
+                                                                    borderSide: const BorderSide(color: Colors.lightBlue, width: 2),
+                                                                  ),
+                                                                ),
+                                                                items: allNames.map((name) {
+                                                                  final ext = metaByName[name];
+                                                                  final prNumber = thirdParties[name];
+                                                                  
+                                                                  if (ext != null) {
+                                                                    return DropdownMenuItem<String>(
+                                                                      value: name,
+                                                                      child: Row(
+                                                                        mainAxisAlignment: .spaceBetween,
+                                                                        children: [
+                                                                          Flexible(
+                                                                            child: Text(
+                                                                              name,
+                                                                              overflow: TextOverflow.ellipsis,
+                                                                              style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                                                            ),
+                                                                          ),
+                                                                          const SizedBox(width: 6),
+                                                                          Container(
+                                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                                            decoration: BoxDecoration(
+                                                                              color: Colors.blue.withValues(alpha: 0.15),
+                                                                              borderRadius: BorderRadius.circular(6),
+                                                                              border: Border.all(color: Colors.blue, width: 1),
+                                                                            ),
+                                                                            child: const Text(
+                                                                              'via extension',
+                                                                              style: TextStyle(
+                                                                                color: Colors.blue,
+                                                                                fontSize: 10,
+                                                                                fontWeight: FontWeight.w600,
+                                                                                height: 1.2,
+                                                                              ),
+                                                                            ),
+                                                                          ),
+                                                                          IconButton(
+                                                                            onPressed: () => _showExtensionProviderInfo(context, ext, appTheme),
+                                                                            style: IconButton.styleFrom(
+                                                                              foregroundColor: Colors.blue,
+                                                                              visualDensity: VisualDensity.compact,
+                                                                              backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
+                                                                              shape: RoundedRectangleBorder(
+                                                                                borderRadius: BorderRadius.circular(6),
+                                                                              ),
+                                                                            ),
+                                                                            icon: const Icon(Icons.info_outline, size: 18),
+                                                                          ),
+                                                                        ],
                                                                       ),
-                                                                      Padding(
-                                                                        padding: const .symmetric(horizontal: 6.5),
-                                                                        child: IconButton(
-                                                                          onPressed: (){
-                                                                            showDialog(
-                                                                              context: context,
-                                                                              builder:(_) => Padding(
-                                                                                padding: const .all(5.0),
-                                                                                child: Dialog(
-                                                                                  shape: RoundedRectangleBorder(
-                                                                                    borderRadius: .circular(10)
-                                                                                  ),
-                                                                                  insetPadding: const .all(5),
-                                                                                  child: Container(
-                                                                                    color: appTheme.editorPageDrawerBg,
-                                                                                    child: Padding(
-                                                                                      padding: const .all(8.0),
-                                                                                      child: RichText(
-                                                                                        text: TextSpan(
-                                                                                          style: TextStyle(
-                                                                                            color: appTheme.selectScreenCardTextColor
+                                                                    );
+                                                                  }
+
+                                                                  if (prNumber != null) {
+                                                                    return DropdownMenuItem<String>(
+                                                                      value: name,
+                                                                      child: Row(
+                                                                        mainAxisAlignment: .spaceBetween,
+                                                                        children: [
+                                                                          Flexible(
+                                                                            child: Text(
+                                                                              name,
+                                                                              overflow: TextOverflow.ellipsis,
+                                                                              style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                                                            ),
+                                                                          ),
+                                                                          Padding(
+                                                                            padding: const EdgeInsets.symmetric(horizontal: 6.5),
+                                                                            child: IconButton(
+                                                                              onPressed: () {
+                                                                                showDialog(
+                                                                                  context: context,
+                                                                                  builder: (_) => Padding(
+                                                                                    padding: const EdgeInsets.all(5.0),
+                                                                                    child: Dialog(
+                                                                                      shape: RoundedRectangleBorder(
+                                                                                        borderRadius: BorderRadius.circular(10),
+                                                                                      ),
+                                                                                      insetPadding: const EdgeInsets.all(5),
+                                                                                      child: Container(
+                                                                                        color: appTheme.editorPageDrawerBg,
+                                                                                        padding: const EdgeInsets.all(8.0),
+                                                                                        child: RichText(
+                                                                                          text: TextSpan(
+                                                                                            style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                                                                            children: [
+                                                                                              const TextSpan(
+                                                                                                text: 'This is a third party model added to Roxum on the PR ',
+                                                                                              ),
+                                                                                              TextSpan(
+                                                                                                text: '#$prNumber',
+                                                                                                style: const TextStyle(
+                                                                                                  color: Colors.blue,
+                                                                                                  decoration: TextDecoration.underline,
+                                                                                                ),
+                                                                                                recognizer: TapGestureRecognizer()
+                                                                                                  ..onTap = () => launchUrl(
+                                                                                                    Uri.parse(
+                                                                                                      "https://github.com/heckmon/roxum-ide/pull/$prNumber",
+                                                                                                    ),
+                                                                                                  ),
+                                                                                              ),
+                                                                                              const TextSpan(
+                                                                                                text: '.\nPlease verify it yourself before using.',
+                                                                                              ),
+                                                                                            ],
                                                                                           ),
-                                                                                          children: [
-                                                                                            TextSpan(text: 'This is a third party model added to Roxum on the PR '),
-                                                                                            TextSpan(
-                                                                                              text: '#${thirdParties[models[index]]}',
-                                                                                              style: TextStyle(color: Colors.blue, decoration: .underline),
-                                                                                              recognizer: TapGestureRecognizer()..onTap = () => launchUrl(
-                                                                                                Uri.parse("https://github.com/heckmon/roxum-ide/pull/${thirdParties[models[index]]}")
-                                                                                              )
-                                                                                            ),
-                                                                                            TextSpan(text: '.\nPlease verify it yourself before using.')
-                                                                                          ]
-                                                                                        )
+                                                                                        ),
                                                                                       ),
                                                                                     ),
                                                                                   ),
+                                                                                );
+                                                                              },
+                                                                              style: IconButton.styleFrom(
+                                                                                foregroundColor: Colors.blue,
+                                                                                visualDensity: VisualDensity.compact,
+                                                                                backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
+                                                                                shape: RoundedRectangleBorder(
+                                                                                  borderRadius: BorderRadius.circular(6),
                                                                                 ),
                                                                               ),
-                                                                            );
-                                                                          },
-                                                                          style: IconButton.styleFrom(
-                                                                            foregroundColor: Colors.blue,
-                                                                            visualDensity: .compact,
-                                                                            backgroundColor: appTheme.selectScreenCardTextColor.withAlpha(50),
-                                                                            shape: RoundedRectangleBorder(
-                                                                              borderRadius: .circular(6)
-                                                                            )
+                                                                              icon: const Icon(Icons.info_outline),
+                                                                            ),
                                                                           ),
-                                                                          icon: Icon(Icons.info_outline)
-                                                                        ),
-                                                                      )
-                                                                    ],
-                                                                  )
-                                                                  : Text(
-                                                                      models[index],
-                                                                      style: TextStyle(
-                                                                        color: appThemeState.appTheme.selectScreenCardTextColor
+                                                                        ],
                                                                       ),
-                                                                  )
-                                                                );
-                                                              }
-                                                            ),
-                                                            onChanged: (val){
-                                                              setDialogState(() {
-                                                                _updateGmiFields(provider, val);
-                                                                provider = val;
-                                                              });
+                                                                    );
+                                                                  }
+
+                                                                  return DropdownMenuItem<String>(
+                                                                    value: name,
+                                                                    child: Text(
+                                                                      name,
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(color: appTheme.selectScreenCardTextColor),
+                                                                    ),
+                                                                  );
+                                                                }).toList(),
+                                                                onChanged: (val) {
+                                                                  setDialogState(() {
+                                                                    _updateGmiFields(provider, val);
+                                                                    provider = val;
+                                                                    if (val != null && modelNameController.text.trim().isEmpty) {
+                                                                      final ext = ExtensionManager.instance.resolveLlmProvider(val);
+                                                                      final def = ext?.defaultModel;
+                                                                      if (def != null && def.isNotEmpty) {
+                                                                        modelNameController.text = def;
+                                                                      }
+                                                                    }
+                                                                  });
+                                                                },
+                                                                validator: (value) => value == null ? "Select a valid provider" : null,
+                                                              );
                                                             },
-                                                            validator: (value) => value == null ? "Select a valid provider" : null,
                                                           ),
                                                           const SizedBox(height: 15),
                                                           settingsTextField(

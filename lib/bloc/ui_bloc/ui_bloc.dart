@@ -296,7 +296,6 @@ class ActiveEditorBloc extends Bloc<EditorEvent, ActiveEditorState>{
     }
 
     final startup = startLspServer(
-      ext: ext,
       executable: executable,
       args: args,
       workspacePath: rootDir,

@@ -35,12 +35,16 @@ my-extension/
 ├─ tsconfig.json       # type-checks src/ against the Roxum API
 ├─ src/
 │  └─ extension.ts     # entry point
-└─ panels/
-   ├─ index.html       # sidebar panel
-   ├─ styles.css
-   ├─ main.js
-   └─ tsconfig.json
 ```
+
+### Recommended: Choose the correct template
+
+Use the `--template` flag with the `init` command to generate the corresponding template structucre for your extension category.
+```bash
+npx -y @roxum/extension-sdk@latest init my-extension --template lsp
+```
+Available templates are: `default`, `skeleton`, `lsp`, `webview`, `llmprovider`. Defaults to `default`.
+
 
 If `typecheck` fails right after `init`, confirm `npm install` finished, then restart the TypeScript server in your editor.  
 If you have an icon for your extension, include it in the project repo and make sure to set the `icon` path in the manifest.
@@ -170,6 +174,7 @@ Before you submit an extension:
 - The extension loads on a device with no errors in the debugger log.
 - The manifest `name` matches the registry `name`, and the `publisher` matches your GitHub account.
 - `main`, every `html`, and every `icon` exist in the repository.
+- Run `npm run build` and make sure it produces `dist/extension.js`. Also the `dist/` directory **should** be version controlled and **should not** be added into `.gitignore`
 
 Keep the extension in a public GitHub repository and submit its entry to the registry.  
 See the [publishing](../publishing) section for details.

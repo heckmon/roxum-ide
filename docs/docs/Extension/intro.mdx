@@ -13,6 +13,10 @@ The extension API follows the same disposable-subscription based format of VSCod
 The [extension SDK](https://www.npmjs.com/package/@roxum/extension-sdk) is available in npm and Roxum provides a hot reload feature to the code changes on the spot.  
 See the [developing](./developing-extensions/working) steps.
 
+## Types of extensions:
+There are two types of extensions. Extensions that need an extension.ts file and the ones don't need it.  
+Extension categories like llmprovider and themes(coming soon) don't need js/ts. A valid package.json is mandatory for all extensions.
+
 ## Currently supported features
 - ### Snackbar messages
     - Show info, warning, and error.
@@ -36,6 +40,10 @@ See the [developing](./developing-extensions/working) steps.
     - Read and write environment variables.
     - The alpine is sandboxed and will not affect the host system
     - See [alpine](./developing-extensions/APIs/alpine) API.
+    <br />
+- ### External LLM Providers
+    - Provide external LLM providers for AI chat and code completion.
+    - See the [llm](./developing-extensions/APIs/llm) section in the API.
 
 
 ## Upcoming features

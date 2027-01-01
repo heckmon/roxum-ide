@@ -204,8 +204,8 @@ sealed class Models {
             }
             calls.add({
               'id': (callId != null && callId.isNotEmpty)
-                  ? callId
-                  : 'gemini_call_${DateTime.now().millisecondsSinceEpoch}_$i',
+                ? callId
+                : 'gemini_call_${DateTime.now().millisecondsSinceEpoch}_$i',
               'type': 'function',
               'function': {
                 'name': name,
@@ -456,9 +456,9 @@ sealed class Models {
     final rawAnyOf = source['anyOf'];
     if (rawAnyOf is List) {
       final anyOf = rawAnyOf
-          .map((value) => _toGeminiSchema(value, depth: depth + 1))
-          .where((value) => value.isNotEmpty)
-          .toList();
+        .map((value) => _toGeminiSchema(value, depth: depth + 1))
+        .where((value) => value.isNotEmpty)
+        .toList();
       if (anyOf.isNotEmpty) {
         schema['anyOf'] = anyOf;
       }
@@ -475,9 +475,9 @@ sealed class Models {
     final rawPropertyOrdering = source['propertyOrdering'];
     if (rawPropertyOrdering is List) {
       final ordering = rawPropertyOrdering
-          .map((value) => value.toString())
-          .where((value) => value.isNotEmpty)
-          .toList();
+        .map((value) => value.toString())
+        .where((value) => value.isNotEmpty)
+        .toList();
       if (ordering.isNotEmpty) {
         schema['propertyOrdering'] = ordering;
       }
@@ -886,6 +886,39 @@ class Claude extends Models {
         {"role": "user", "content": code},
       ],
     };
+  }
+}
+
+class ExtensionOpenAiProvider extends OpenAiCompatible {
+  @override
+  final String baseUrl;
+  @override
+  final String apiKey;
+  @override
+  final String model;
+
+  final String displayName;
+  final String extensionKey;
+
+  ExtensionOpenAiProvider({
+    required this.baseUrl,
+    required this.apiKey,
+    required this.model,
+    required this.displayName,
+    required this.extensionKey,
+  });
+
+  @override
+  String responseParser(dynamic response) {
+    try {
+      return response["choices"][0]["message"]["content"];
+    } catch (e) {
+      throw FormatException(
+        "[$displayName] Failed to parse AI response: $e\n"
+        "Provider key: $extensionKey\n"
+        "Response: $response",
+      );
+    }
   }
 }
 

@@ -429,7 +429,7 @@ async function discoverExtensions() {
       continue;
     }
 
-    if (!manifest.name || !manifest.main) {
+    if (!manifest.name) {
       logger.log(`Skipping invalid extension: ${name}`);
       continue;
     }
@@ -439,9 +439,12 @@ async function discoverExtensions() {
       logger.warn(`Skipping extension with unexpected directory name: ${name}`);
       continue;
     }
-    const id = name.slice(0, atIndex);
 
-    found.push({ id, path: extensionPath, main: manifest.main });
+    found.push({
+      id: name.slice(0, atIndex),
+      path: extensionPath,
+      main: manifest.main ?? null,
+    });
   }
 
   return found;
@@ -491,6 +494,10 @@ async function start() {
   const installed = await discoverExtensions();
 
   for (const extension of installed) {
+    if (!extension.main) {
+      logger.log(`${extension.id}: manifest only, no code to load`);
+      continue;
+    }
     try {
       await loadExtension(extension.id, extension.path, extension.main);
     } catch (error) {

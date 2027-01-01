@@ -1,5 +1,2 @@
-What's new in 3.0.0:
-  - Replaced bundled compilers and runtimes with [Alpine linux](https://alpinelinux.org/).
-  - VSCode like js/ts extension API. Create and publish your own extensions to the [roxum-registery](https://github.com/heckmon/roxum-extensions).
-  - Fixed copilot auth errors and added new usage indicator.
-  - Added third party AI providers via #71, #72, #73, #75, #76 and #77.
+What's new in 3.0.1:
+  - Added extension API support for LLM Providers.

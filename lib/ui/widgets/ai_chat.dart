@@ -1860,20 +1860,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
         }
         
       case OpenAI():
-      case Grok():
-      case DeepSeek():
-      case TogetherAi():
-      case Perplexity():
-      case OpenRouter():
-      case FireWorks():
-      case AimlApi():
-      case Hopscotch():
-      case MartLLM():
-      case TrustedRouter():
-      case Infer():
-      case GmiCloud():
-      case Bf16():
-      case AiApiNetwork():
+      case OpenAiCompatible():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1937,20 +1924,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
           "messages": messages,
         };
       case OpenAI():
-      case Grok():
-      case DeepSeek():
-      case TogetherAi():
-      case Perplexity():
-      case OpenRouter():
-      case FireWorks():
-      case AimlApi():
-      case Hopscotch():
-      case MartLLM():
-      case TrustedRouter():
-      case Infer():
-      case GmiCloud():
-      case Bf16():
-      case AiApiNetwork():
+      case OpenAiCompatible():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {

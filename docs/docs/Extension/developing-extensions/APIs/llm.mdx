@@ -1,0 +1,38 @@
+---
+title: llmprovider
+sidebar_position: 5
+description: Listen for editor and workspace events, and custom events.
+---
+
+# Add an LLM Provider
+
+Add any LLM Provider to the Roxum AI Providers drop down.
+
+**The LLM Providers don't need the `extension.ts` file. A valid `package.json` with the following format is required:**
+
+Running `npx @roxum/extension-sdk init --template llmprovider` will create this:
+
+```json
+{
+    "name": "ABCD-chat",
+    "displayName": "ABCD Chat",
+    "version": "1.0.0",
+    "publisher": "abcdefg",
+    "roxum": {
+        "contributes": {
+            "llmProviders": [
+                {
+                    "id": "abcd",
+                    "displayName": "ABCD Chat",
+                    "type": "scripted",
+                    "baseUrl": "https://api.acme.example/v2",
+                    "defaultModel": "deepseek-chat-1",
+                    "requiresApiKey": true,
+                },
+            ],
+        },
+    },
+}
+```
+
+Update the parameters accordingly.
