@@ -2031,7 +2031,6 @@ bool isLspServerAvailable({
 }
 
 Future<LspConfig?> startLspServer({
-  required String ext,
   required String? executable,
   required List<String> args,
   required String workspacePath,
@@ -2049,7 +2048,10 @@ Future<LspConfig?> startLspServer({
       env: {
         'HOME': '/mnt/roxum/root/home',
         'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:'
-            '/mnt/roxum/root/home/.local/bin:/mnt/roxum/root/home/.cargo/bin',
+            '/mnt/roxum/root/home/.local/bin:/opt/rust/cargo/bin',
+        'RUSTUP_HOME': '/opt/rust/rustup',
+        'CARGO_HOME': '/opt/rust/cargo',
+        'RA_LOG': 'rust_analyzer=debug,vfs=debug,ide=info',
         ...?environment,
       },
     );
@@ -2060,7 +2062,6 @@ Future<LspConfig?> startLspServer({
       channel: lspSession.jsonChannel,
       workspacePath: workspacePath,
       languageId: langId.toLowerCase(),
-      capabilities: capabilities ?? LspClientCapabilities(),
       responseTimeout: const Duration(seconds: 60),
     );
   } catch (e) {
