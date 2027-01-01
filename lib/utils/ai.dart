@@ -1027,6 +1027,23 @@ class Bf16 extends OpenAiCompatible {
   Bf16({required this.apiKey, this.model = defaultModel});
 }
 
+/// AI API (https://aiapi.network): OpenAI-compatible API for models from
+/// several labs with one key. Model ids are plain names, like
+/// `deepseek-v4.1-flash`, see https://aiapi.network/models
+class AiApiNetwork extends OpenAiCompatible {
+  static const String defaultModel = "deepseek-v4.1-flash";
+
+  /// These models think by default, and the thinking counts against `max_tokens`.
+  bool get canTurnThinkingOff =>
+      const {"deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6.1-terra"}.contains(model);
+
+  @override
+  String get baseUrl => "https://api.aiapi.network/v1";
+  @override
+  final String apiKey, model;
+  AiApiNetwork({required this.apiKey, this.model = defaultModel});
+}
+
 class CustomModel extends Models {
   @override
   final ToolCallingMethod toolCallingMethod;

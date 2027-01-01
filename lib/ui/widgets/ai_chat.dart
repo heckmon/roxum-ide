@@ -1873,6 +1873,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Infer():
       case GmiCloud():
       case Bf16():
+      case AiApiNetwork():
       case CustomModel():
         for (final line in chunk.split('\n')) {
           if (line.startsWith('data: ')) {
@@ -1949,6 +1950,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
       case Infer():
       case GmiCloud():
       case Bf16():
+      case AiApiNetwork():
         final messages = _buildChatHistory(history);
         messages.add({"role": "user", "content": prompt});
         return {
@@ -2174,6 +2176,7 @@ class _AIChatState extends State<AIChat> with SingleTickerProviderStateMixin {
             ],
             "max_tokens": 50,
             "temperature": 0.7,
+            if (chatModel is AiApiNetwork && chatModel.canTurnThinkingOff) "reasoning_effort": "none",
           };
       }
       
