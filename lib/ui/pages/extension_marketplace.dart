@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:roxum/bloc/ui_bloc/ui_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../utils/dev_bridge.dart';
 import '../../utils/extension_manager.dart';
 import '../../utils/themes.dart';
 import 'extension_debugger.dart';
@@ -57,12 +56,7 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) {
           final extManager = context.read<ExtensionCubit>().state.extManager;
-          return ExtensionDebugger(
-            bridge: DevBridge(
-              onInstall: (id, files) => extManager.installDevExtension(id, files),
-              onUnload: (id) => extManager.unloadDevExtension(id),
-            ),
-          );
+          return ExtensionDebugger(bridge: extManager.devBridge);
         },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return SizeTransition(sizeFactor: animation, child: child);
@@ -103,6 +97,35 @@ class _ExtensionMarketplaceState extends State<ExtensionMarketplace> {
                         selectedCategory: _selectedCategory,
                         onCategorySelected: (c) => setState(() => _selectedCategory = c),
                         onOpenDebugger: () => _openDebugger(context),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const .only(right: 20),
+                        child: Row(
+                          spacing: 3,
+                          mainAxisAlignment: .end,
+                          children: [
+                            Text(
+                              "Want to publish an extensions here?",
+                              style: TextStyle(
+                                color: appTheme.selectScreenCardTextColor.withAlpha(220),
+                                fontSize: 9
+                              )
+                            ),
+                            InkWell(
+                              onTap: () => launchUrl(Uri.parse('https://heckmon.github.io/roxum-ide/docs/Extension/intro')),
+                              child: Text(
+                                "See docs",
+                                style: TextStyle(
+                                  color: Colors.blue,
+                                  decoration: .underline,
+                                  fontSize: 9
+                                )
+                              ),
+                            )
+                          ]
+                        ),
                       ),
                     ),
                     SliverToBoxAdapter(

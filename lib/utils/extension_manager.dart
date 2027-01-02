@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../bloc/ui_bloc/ui_bloc.dart';
 import 'alpine/alpine.dart';
+import 'dev_bridge.dart';
 import 'languages.dart';
 
 class ExtensionManager {
@@ -41,6 +42,11 @@ class ExtensionManager {
   final Map<String, Completer<dynamic>> _pendingCommands = {};
   final Map<String, StreamController<dynamic>> _webviewStreams = {};
   final Completer<void> _ready = Completer<void>();
+  late final devBridge = DevBridge(
+    onInstall: installDevExtension,
+    onUnload: unloadDevExtension,
+    onDisconnected: unloadAllDevExtensions,
+  );
   String? viewerHtmlPath(String viewType) => _viewerHtml[viewType];
   Future<void> Function(String path)? openFileHandler;
   Future<void> Function(String id)? closeEditorHandler;
@@ -544,6 +550,10 @@ class ExtensionManager {
       await _hostCall({'type': 'hostUnload', 'extId': id});
     }
 
+    if (dir != null) {
+      await _restoreInstalled(id);
+    }
+
     _loadContributions();
 
     if (dir != null) {
@@ -553,6 +563,26 @@ class ExtensionManager {
         debugPrint('[Roxum] could not delete $dir: $e');
       }
     }
+  }
+
+  Future<void> unloadAllDevExtensions() async {
+    for (final id in _devDirs.keys.toList()) {
+      try {
+        await unloadDevExtension(id);
+      } catch (e) {
+        debugPrint('[Roxum] failed to unload dev extension $id: $e');
+      }
+    }
+  }
+
+  Future<void> _restoreInstalled(String id) async {
+    final box = await _openInstallBox();
+    final entry = box.get(id) as Map?;
+    final dir = entry?['dir'] as String?;
+    final main = entry?['main'] as String?;
+    if (dir == null || !Directory(dir).existsSync()) return;
+    if (main == null) return;
+    await _hostCall({'type': 'hostLoad', 'extId': id, 'dir': dir, 'main': main});
   }
 
   Future<void> _pruneDevVersions(String id, {required String keep, required int count}) async {

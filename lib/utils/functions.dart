@@ -2062,6 +2062,7 @@ Future<LspConfig?> startLspServer({
       channel: lspSession.jsonChannel,
       workspacePath: workspacePath,
       languageId: langId.toLowerCase(),
+      capabilities: capabilities ?? LspClientCapabilities(),
       responseTimeout: const Duration(seconds: 60),
     );
   } catch (e) {

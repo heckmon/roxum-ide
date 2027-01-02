@@ -16,10 +16,19 @@ class ExtensionDebugger extends StatefulWidget {
 }
 
 class _ExtensionDebuggerState extends State<ExtensionDebugger> {
-  final _host = TextEditingController();
-  final _port = TextEditingController(text: '7878');
-  final _token = TextEditingController();
+  late final TextEditingController _host;
+  late final TextEditingController _port;
+  late final TextEditingController _token;
   String? _formError;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.bridge;
+    _host = TextEditingController(text: b.lastHost ?? '');
+    _port = TextEditingController(text: '${b.lastPort ?? 7878}');
+    _token = TextEditingController(text: b.lastToken ?? '');
+  }
 
   @override
   void dispose() {
@@ -217,7 +226,7 @@ class _ExtensionDebuggerState extends State<ExtensionDebugger> {
                         trailing: IconButton(
                           icon: const Icon(Icons.stop_circle_outlined),
                           tooltip: 'Unload',
-                          onPressed: connected ? () => bridge.onUnload?.call(id) : null,
+                          onPressed: connected ? () => bridge.unloadExtension(id) : null,
                         ),
                       ),
                 ],
@@ -242,7 +251,7 @@ class _ExtensionDebuggerState extends State<ExtensionDebugger> {
                   _CommandBox('npx roxum-dev --port 7878', onCopy: _copy),
                   const _Step(4,
                     'Make sure to connect the phone and your development machine in the same network,\n'
-                    'and get the IP address the development machine and paste it the above field.'
+                    'and get the IP address of the development machine and paste it the above field.'
                   ),
                   _CommandBox(
                     '# windows\n'

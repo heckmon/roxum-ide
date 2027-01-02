@@ -6193,7 +6193,7 @@ int main() {
                                   content: SizedBox(
                                     height: 400,
                                     width: 350,
-                                    child: RawScrollbar(
+                                    child: languages.any((lang) => lang.lspExecutable != null) ? RawScrollbar(
                                       thumbVisibility: true,
                                       controller: excludeScrollCtrl,
                                       child: ListView(
@@ -6271,8 +6271,15 @@ int main() {
                                             ),
                                           );
                                         }).toList(),
+                                      )
+                                    ) : Center(
+                                        child: Text(
+                                          "No LSP servers installed, go to the extension market place.",
+                                          style: TextStyle(
+                                            color: appThemeState.appTheme.selectScreenCardTextColor
+                                          ),
+                                        )
                                       ),
-                                    ),
                                   ),
                                   actions: [
                                     TextButton(

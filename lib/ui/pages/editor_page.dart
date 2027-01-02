@@ -1420,9 +1420,7 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
           storedData.insert(0, dataToInsert);
           final List<dynamic> uniqueData = [];
           Map<String, dynamic>? normalizeRecentEntry(dynamic rawEntry) {
-            if (rawEntry is Map &&
-                rawEntry['type'] is String &&
-                rawEntry['path'] is String) {
+            if (rawEntry is Map && rawEntry['type'] is String && rawEntry['path'] is String) {
               return {
                 'type': rawEntry['type'],
                 'path': rawEntry['path'],
@@ -1459,30 +1457,26 @@ class _EditorPageState extends State<EditorPage> with TickerProviderStateMixin, 
             context.read<RecentCubit>().addRecentItems(uniqueData);
           }
         })(),
-        uiBloc.state.codeForgeConfig['enableLSP'] &&
-            !widget.isProject &&
-            !(widget.file != null && isPreviewFilePath(widget.file!.path))
-            ? (() async {
-                final initialPath =
-                    widget.file?.path ??
-                    '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
-                final languageId = _lspLanguageIdForPath(
-                  widget.languageDetails!,
-                  initialPath,
-                );
-                
-                return _activeEditorBloc.getOrStartSharedLspConfig(
-                  languageId: languageId,
-                  ext: lspServerExtForFilePath(initialPath),
-                  executable: widget.languageDetails!.lspExecutable,
-                  args: widget.languageDetails!.args,
-                  capabilities: _getLspCapabilities(
-                    uiBloc.state.codeForgeConfig,
-                    widget.languageDetails!.name.toLowerCase(),
-                  ),
-                );
-              })()
-            : Future.value(null),
+        uiBloc.state.codeForgeConfig['enableLSP'] && !widget.isProject && !(widget.file != null && isPreviewFilePath(widget.file!.path))
+          ? (() async {
+              final initialPath = widget.file?.path ?? '${widget.rootDir}/temp.${widget.languageDetails!.extensions[0]}';
+              final languageId = _lspLanguageIdForPath(
+                widget.languageDetails!,
+                initialPath,
+              );
+              
+              return _activeEditorBloc.getOrStartSharedLspConfig(
+                languageId: languageId,
+                ext: lspServerExtForFilePath(initialPath),
+                executable: widget.languageDetails!.lspExecutable,
+                args: widget.languageDetails!.args,
+                capabilities: _getLspCapabilities(
+                  uiBloc.state.codeForgeConfig,
+                  widget.languageDetails!.name.toLowerCase(),
+                ),
+              );
+            })()
+          : Future.value(null),
       ]),
       builder: (context, snapshot) {
         if (snapshot.hasError && !widget.isProject) {

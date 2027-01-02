@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../constants.dart';
+
 enum AuthStatus { signedIn, notSignedIn, notAuthorized, unknown }
 
 class CopilotAuthException implements Exception {
@@ -113,7 +115,7 @@ class CopilotAuth {
             'Authorization': 'token $oauthToken',
             'Accept': 'application/json',
             'X-GitHub-Api-Version': '2025-04-01',
-            'User-Agent': 'Roxum/3.0.0',
+            'User-Agent': 'Roxum/$appVersion',
           },
         )
         .timeout(const Duration(seconds: 15));

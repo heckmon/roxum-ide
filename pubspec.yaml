@@ -1,7 +1,7 @@
 name: roxum
 description: "A minimal and powerful IDE for Android."
 publish_to: 'none'
-version: 3.0.1+52
+version: 3.0.2+53
 
 environment:
   sdk: ^3.14.4

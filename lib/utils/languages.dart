@@ -276,7 +276,7 @@ final langc = LanguageSpec(
   details:'A powerful, low-level language widely used in system programming.',
   language: builtinAllLanguages['c'],
   helloWorld:'#include <stdio.h> \n\nint main(){\n  printf("Hello, World!");\n  return 0;\n}',
-  packages: ['gcc', 'musl-dev'],
+  packages: ['build-base', 'musl-dev', 'linux-headers'],
   binaries: ['gcc'],
   command: 'gcc {file} -o {out} && {out}',
 );
@@ -293,7 +293,7 @@ final langcpp = LanguageSpec(
   details:'A high-performance language used for system programming and games.',
   language: builtinAllLanguages['cpp'],
   helloWorld:'#include <iostream> \n\nint main(){\n  std::cout << "Hello, World!" << std::endl;\n  return 0; }',
-  packages: ['g++', 'musl-dev'],
+  packages: ['build-base', 'musl-dev', 'linux-headers'],
   binaries: ['g++'],
   command: 'g++ {file} -o {out} && {out}',
 );
@@ -434,27 +434,14 @@ final langrust = LanguageSpec(
   details: 'Focused on performance, safety, and concurrency.',
   language: builtinAllLanguages['rust'],
   helloWorld: 'fn main(){\n println!("Hello, World!");\n}',
-  packages: ['gcc', 'musl-dev'],
+  packages: ['build-base', 'musl-dev', 'linux-headers'],
   binaries: ['rustc', 'cargo'],
   installCommand: r'''
 if [ ! -x /opt/rust/cargo/bin/rustc ]; then
   echo "Installing Rust via rustup..." >&2
-  export CARGO_HOME=/opt/rust/cargo
-  export RUSTUP_HOME=/opt/rust/rustup
-  mkdir -p /opt/rust
-
-  wget -q -O /tmp/rustup-init \
-    "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-musl/rustup-init" \
-    || { echo "Rustup download failed." >&2; exit 127; }
-
-  chmod +x /tmp/rustup-init
-  /tmp/rustup-init -y --default-toolchain stable --profile minimal --no-modify-path \
-    || { echo "Rustup install failed." >&2; exit 127; }
-  rm -f /tmp/rustup-init
-
-  ln -sf /opt/rust/cargo/bin/rustc /usr/local/bin/rustc
-  ln -sf /opt/rust/cargo/bin/cargo /usr/local/bin/cargo
-fi
+  apk add rustup
+  rustup-init -y --profile minimal
+  . /opt/rust/cargo/env
 ''',
   command: 'rustc {file} -o /tmp/prog && /tmp/prog',
 );

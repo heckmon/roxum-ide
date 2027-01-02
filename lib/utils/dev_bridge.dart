@@ -4,8 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'constants.dart';
-
 enum BridgeStatus { disconnected, connecting, connected, error }
 
 class LogEntry {
@@ -16,17 +14,23 @@ class LogEntry {
 }
 
 class DevBridge {
-  DevBridge({this.onInstall, this.onUnload});
+  DevBridge({this.onInstall, this.onUnload, this.onDisconnected});
 
   final Future<void> Function(String id, List<Map<String, dynamic>> files)? onInstall;
   final Future<void> Function(String id)? onUnload;
+  final Future<void> Function()? onDisconnected;
 
   final status = ValueNotifier<BridgeStatus>(BridgeStatus.disconnected);
   final error = ValueNotifier<String?>(null);
   final logs = ValueNotifier<List<LogEntry>>(const []);
   final installed = ValueNotifier<List<String>>(const []);
 
+  String? lastHost;
+  int? lastPort;
+  String? lastToken;
+
   WebSocket? _socket;
+  int _generation = 0;
   static const _maxLogs = 500;
 
   Future<void> connect({
@@ -35,38 +39,68 @@ class DevBridge {
     required String token,
   }) async {
     await disconnect();
+    final generation = ++_generation;
+
+    lastHost = host;
+    lastPort = port;
+    lastToken = token;
     status.value = BridgeStatus.connecting;
     error.value = null;
 
     try {
-      final socket = await WebSocket.connect('ws://$host:$port').timeout(const Duration(seconds: 5));
+      final socket = await WebSocket.connect('ws://$host:$port')
+          .timeout(const Duration(seconds: 5));
+
+      if (generation != _generation) {
+        await socket.close();
+        return;
+      }
+
       _socket = socket;
       _send({
         'type': 'hello',
         'token': token,
         'apiVersion': 1,
-        'appVersion': appVersion,
+        'appVersion': 'dev',
       });
       socket.listen(
         _onData,
-        onDone: () => _onClosed(),
+        onDone: _onClosed,
         onError: (Object e) => _fail('$e'),
         cancelOnError: true,
       );
       _log('info', 'Connected to $host:$port, waiting for welcome');
     } catch (e) {
-      _fail('$e');
+      if (generation == _generation) _fail('$e');
     }
   }
 
   Future<void> disconnect() async {
+    _generation++;
     final socket = _socket;
-    _socket = null;
-    await socket?.close();
-    if (status.value != BridgeStatus.disconnected) {
-      _log('info', 'Disconnected');
+
+    if (socket == null) {
+      if (status.value != BridgeStatus.disconnected) {
+        status.value = BridgeStatus.disconnected;
+      }
+      return;
     }
+
+    _socket = null;
     status.value = BridgeStatus.disconnected;
+    _log('info', 'Disconnected');
+    await socket.close();
+    await _cleanup();
+  }
+
+  Future<void> unloadExtension(String id) async {
+    try {
+      await onUnload?.call(id);
+      installed.value = installed.value.where((e) => e != id).toList();
+      _log('info', '$id unloaded');
+    } catch (e) {
+      _log('error', 'unload $id failed: $e');
+    }
   }
 
   void clearLogs() => logs.value = const [];
@@ -96,7 +130,9 @@ class DevBridge {
         await _runAndReport(id, () async {
           _log('info', 'Installing $id (${files.length} files)');
           await onInstall?.call(id, files);
-          installed.value = {...installed.value, id}.toList();
+          if (!installed.value.contains(id)) {
+            installed.value = [...installed.value, id];
+          }
         });
         break;
 
@@ -129,18 +165,30 @@ class DevBridge {
   }
 
   void _onClosed() {
+    if (_socket == null) return;
     _socket = null;
-    if (status.value != BridgeStatus.disconnected) {
-      _log('warn', 'Connection closed');
-      status.value = BridgeStatus.disconnected;
-    }
+    _log('warn', 'Connection closed');
+    status.value = BridgeStatus.disconnected;
+    unawaited(_cleanup());
   }
 
   void _fail(String message) {
+    final hadSession = _socket != null;
     _socket = null;
     error.value = message;
     status.value = BridgeStatus.error;
     _log('error', message);
+    if (hadSession) unawaited(_cleanup());
+  }
+
+  Future<void> _cleanup() async {
+    installed.value = const [];
+    try {
+      await onDisconnected?.call();
+      _log('info', 'Dev extensions unloaded');
+    } catch (e) {
+      _log('error', 'Failed to unload dev extensions: $e');
+    }
   }
 
   void _log(String level, String text) {
