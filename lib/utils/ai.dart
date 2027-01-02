@@ -950,6 +950,11 @@ class Perplexity extends OpenAiCompatible {
   @override
   String get baseUrl => "https://api.perplexity.ai";
   @override
+  Map<String, String> get headers => {
+    ...super.headers,
+    "X-Pplx-Integration": "roxum-ide",
+  };
+  @override
   final String apiKey, model;
   Perplexity({required this.apiKey, required this.model});
 }
